@@ -19,6 +19,7 @@ const app = document.getElementById("app");
 const tabs = document.getElementById("tabs");
 let state = null;
 let tab = "services";
+let role = { manage: false, store: true }; // GET role: management (manage.js) and whether the store is open
 
 function h(tag, attrs, ...kids) {
   const el = document.createElement(tag);
@@ -46,6 +47,9 @@ const IC = {
   users: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75",
   chat: "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z",
   card: "M2 6h20v12H2zM2 10h20M6 15h4",
+  pause: "M8 5v14M16 5v14",
+  play: "M7 4l13 8-13 8z",
+  globe: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20",
   link: "M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.5 1.5M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.5-1.5",
 };
 
@@ -108,18 +112,69 @@ function spark(days) {
 }
 
 function statusPill(sv) {
-  const map = { active: ["good", sv.online ? "آنلاین" : "فعال"], ended: ["bad", "حجم تمام شد"], expired: ["bad", "منقضی"], disabled: ["warn", "غیرفعال"] };
+  const map = { active: ["good", sv.online ? "آنلاین" : "فعال"], ended: ["bad", "حجم تمام شد"], expired: ["bad", "منقضی"], disabled: ["warn", "غیرفعال"], paused: ["warn", "خاموش"] };
   const [cls, label] = map[sv.status] || ["", sv.status];
   return h("span", { class: "pill " + cls }, sv.status === "active" ? h("span", { class: sv.online ? "dot live" : "dot" }) : null, label);
 }
 
+// Telegram's back button closes the top sheet, then leaves a management
+// page for "more"; it hides when there is nothing to go back to.
+const sheets = [];
+function backTarget() {
+  for (let i = sheets.length - 1; i >= 0; i--) if (!sheets[i].el.isConnected) sheets.splice(i, 1);
+  return sheets.length || (tab === "manage" && typeof M === "object" && !["dash", "users", "inbox", "more"].includes(M.view));
+}
+function syncBack() { try { backTarget() ? tg.BackButton.show() : tg.BackButton.hide(); } catch {} }
+try {
+  tg.BackButton.onClick(() => {
+    backTarget();
+    const top = sheets.pop();
+    if (top) top.close();
+    else if (tab === "manage" && typeof mSet === "function") mSet("more");
+    syncBack();
+  });
+} catch {}
 function sheet(...content) {
   const back = h("div", { class: "sheet-back", onclick: (e) => { if (e.target === back) close(); } });
-  const close = () => { back.classList.add("out"); setTimeout(() => back.remove(), 180); try { tg && tg.BackButton.hide(); } catch {} };
+  const close = () => {
+    if (back.classList.contains("out")) return;
+    back.classList.add("out"); setTimeout(() => { back.remove(); syncBack(); }, 180);
+    const i = sheets.findIndex((x) => x.el === back);
+    if (i >= 0) sheets.splice(i, 1);
+  };
   back.append(h("div", { class: "sheet", role: "dialog", "aria-modal": "true" }, h("div", { class: "grip", "aria-hidden": "true" }), ...content));
   document.body.append(back);
-  try { tg.BackButton.show(); tg.BackButton.onClick(close); } catch {}
+  sheets.push({ el: back, close });
+  syncBack();
   return close;
+}
+
+// A short tour, once per app part (and again from its "راهنما" button).
+const TOURS = {
+  shop: [["سرویس‌ها", "سرویس‌ها و سفارش‌هایتان در یک صفحه است؛ روی هر سرویس بزنید تا مصرف، QR، تمدید و آموزش اتصال را ببینید."],
+    ["خرید", "پلن را انتخاب کنید، اگر کد تخفیف دارید بزنید و با کیف پول یا کارت‌به‌کارت بپردازید؛ رسید را همین‌جا بفرستید."],
+    ["کیف پول", "کیف پول را شارژ کنید تا خرید و تمدید فوری و بدون انتظار انجام شود."],
+    ["وصل نمی‌شوید؟", "روی سرویس، «آموزش اتصال / وصل نمی‌شوم» را بزنید؛ اگر درست نشد با یک دکمه به پشتیبانی خبر بدهید."]],
+  manage: [["داشبورد", "اعتبار، فروش و درآمد امروز و ماه، و ساخت کاربر با یک لمس."],
+    ["کاربرها", "جست‌وجو، روشن و خاموش با سوییچ، تمدید، افزودن حجم و روز، و کار گروهی."],
+    ["صندوق", "رسیدهای پرداخت را ببینید و با یک لمس تأیید کنید؛ پیام خودکار به مشتری می‌رود."],
+    ["بیشتر", "ربات، کارت‌ها، پلن‌ها، کد تخفیف، تیکت‌ها، مشتری‌ها، زیرمجموعه‌ها، گزارش و تنظیمات؛ همه همین‌جا."]],
+};
+function tour(name, force) {
+  const key = "tour_" + name + "_v1";
+  try { if (!force && localStorage.getItem(key)) return; localStorage.setItem(key, "1"); } catch { if (!force) return; }
+  const steps = TOURS[name];
+  let i = 0;
+  const box = h("div", {});
+  const draw = () => {
+    const [t, d] = steps[i];
+    box.replaceChildren(h("div", { class: "tour-dots" }, steps.map((_, k) => h("i", { class: k === i ? "on" : "" }))),
+      h("h2", {}, t), h("p", {}, d),
+      h("div", { class: "row" }, i ? btn("قبلی", "ghost", () => { i--; draw(); }) : null,
+        i < steps.length - 1 ? btn("بعدی", "primary", () => { i++; draw(); }) : btn("شروع کنیم", "primary", () => close(), "check")));
+  };
+  draw();
+  const close = sheet(h("div", { class: "tour" }, h("div", { class: "muted small" }, "راهنمای سریع"), box));
 }
 
 function btn(label, cls, onclick, ic) {
@@ -152,7 +207,254 @@ function serviceCard(sv) {
     h("div", { class: "actions" },
       btn("اتصال و QR", "primary", () => connect(sv), "qr"),
       btn("کپی لینک", "", () => copy(sv.sub_url), "copy"),
-      state.products.length ? btn("تمدید", "", () => renew(sv), "renew") : null));
+      state.products.length ? btn("تمدید", "", () => renew(sv), "renew") : null),
+    sv.paused ? h("div", { class: "paused-note" }, "🔌 این سرویس را خودتان خاموش کرده‌اید؛ با دکمهٔ زیر همان لحظه وصل می‌شود.") : null,
+    sv.enabled || sv.paused ? btn(sv.enabled ? "خاموش کردن موقت" : "روشن کردن دوباره", sv.enabled ? "ghost block danger" : "primary block", () => powerService(sv, !sv.enabled), sv.enabled ? "pause" : "play") : null,
+    btn("انتخاب کشورها", "ghost block", () => serversSheet(sv), "globe"),
+    btn("آموزش اتصال / وصل نمی‌شوم", "ghost block", () => helpSheet(sv), "chat"));
+}
+
+// powerService turns the customer's own service off (after asking) or back on.
+function powerService(sv, on) {
+  const go = async () => {
+    try {
+      await api("POST", "service/power", { service: sv.email, on });
+      haptic("success"); toast(on ? "سرویس روشن شد ✅" : "سرویس خاموش شد 🔌");
+      document.querySelectorAll(".sheet-back").forEach((e) => e.remove()); syncBack();
+      load(false);
+    } catch (e) { haptic("error"); toast(e.message); }
+  };
+  if (on) { go(); return; }
+  const close = sheet(h("h2", {}, "🔌 خاموش کردن موقت"),
+    h("p", {}, "سرویس ", ltr(sv.email), " خاموش می‌شود و تا وقتی خودتان روشنش نکنید وصل نمی‌شود."),
+    h("p", { class: "muted small" }, "⚠️ زمان سرویس در این مدت متوقف نمی‌شود؛ حجم مصرف نمی‌شود."),
+    h("div", { class: "row" }, btn("خاموش شود", "danger", () => { close(); go(); }, "pause"), btn("انصراف", "", () => close())));
+}
+
+// serversSheet: which countries this service's link lists (GET/POST servers).
+async function serversSheet(sv) {
+  let d;
+  try { d = await api("GET", `servers?service=${encodeURIComponent(sv.email)}`); } catch (e) { toast(e.message); return; }
+  const list = d.servers || [];
+  if (!list.length) { toast("برای این سرویس کشوری برای انتخاب نیست."); return; }
+  const on = Object.fromEntries(list.map((x) => [x.id, !x.hidden]));
+  const count = h("span", { class: "muted small" });
+  const box = h("div", { class: "srv-list" });
+  const draw = () => {
+    const n = Object.values(on).filter(Boolean).length;
+    count.textContent = `${num(n)} از ${num(list.length)} کشور روشن است`;
+    box.replaceChildren(...list.map((x) => h("button", { class: `srv ${on[x.id] ? "on" : ""}`, role: "switch", "aria-checked": String(on[x.id]),
+      onclick: () => {
+        if (on[x.id] && n === 1) { toast("حداقل یک کشور باید روشن بماند."); haptic("warning"); return; }
+        on[x.id] = !on[x.id]; tap(); draw();
+      } },
+      h("span", { class: "srv-flag" }, x.flag), h("span", { class: "srv-name" }, x.name),
+      h("span", { class: `srv-dot ${x.online ? "live" : ""}`, title: x.online ? "آنلاین" : "قطع" }),
+      h("i", { class: "tgl", "aria-hidden": "true" }))));
+  };
+  draw();
+  const save = btn("ذخیره", "primary block", async () => {
+    save.disabled = true;
+    try {
+      await api("POST", "servers", { service: sv.email, hidden: list.filter((x) => !on[x.id]).map((x) => x.id) });
+      haptic("success"); close();
+      const done = sheet(h("h2", {}, "✅ ذخیره شد"), h("p", {}, "حالا در برنامهٔ اتصال، اشتراک را به‌روز کنید (Update subscription) تا فقط همین کشورها بیایند."), btn("باشه", "primary block", () => done()));
+    } catch (e) { save.disabled = false; haptic("error"); toast(e.message); }
+  }, "check");
+  const close = sheet(h("h2", {}, "🌍 انتخاب کشورها"), h("p", { class: "muted small" }, "کشورهایی را که نمی‌خواهید خاموش کنید تا در لینک اشتراک نیایند. سرعت و حجم فرقی نمی‌کند."),
+    count, box,
+    h("div", { class: "row" }, btn("همه روشن", "", () => { for (const k in on) on[k] = true; draw(); }), btn("فقط آنلاین‌ها", "", () => { for (const x of list) on[x.id] = x.online || false; if (!Object.values(on).some(Boolean)) on[list[0].id] = true; draw(); })),
+    save);
+}
+
+// ---------- connection help ----------
+const GUIDE = {
+  android: { name: "اندروید", apps: [
+    { name: "Hiddify", link: (u) => "hiddify://import/" + u, store: "https://play.google.com/store/apps/details?id=app.hiddify.com" },
+    { name: "v2rayNG", link: (u) => "v2rayng://install-config?url=" + encodeURIComponent(u), store: "https://play.google.com/store/apps/details?id=com.v2ray.ang" }],
+    steps: ["برنامه را نصب کنید.", "دکمهٔ «افزودن به برنامه» را بزنید (یا لینک را کپی و در برنامه از کلیپ‌بورد وارد کنید).", "در برنامه «به‌روزرسانی اشتراک» را بزنید.", "یکی از سرورها را انتخاب و وصل شوید."] },
+  ios: { name: "آیفون", apps: [
+    { name: "Streisand", link: (u) => "streisand://import/" + u, store: "https://apps.apple.com/app/streisand/id6450534064" },
+    { name: "V2Box", link: (u) => "v2box://install-sub?url=" + encodeURIComponent(u) + "&name=VPN", store: "https://apps.apple.com/app/v2box-v2ray-client/id6446814690" },
+    { name: "Hiddify", link: (u) => "hiddify://import/" + u, store: "https://apps.apple.com/app/hiddify-proxy-vpn/id6596777532" }],
+    steps: ["برنامه را از اپ‌استور نصب کنید.", "دکمهٔ «افزودن به برنامه» را بزنید یا لینک را کپی کنید و در برنامه با + وارد کنید.", "اجازهٔ افزودن VPN را بدهید.", "یکی از سرورها را انتخاب و وصل شوید."] },
+  windows: { name: "ویندوز", apps: [
+    { name: "Hiddify", link: (u) => "hiddify://import/" + u, store: "https://github.com/hiddify/hiddify-app/releases/latest" },
+    { name: "v2rayN", store: "https://github.com/2dust/v2rayN/releases/latest" }],
+    steps: ["برنامه را نصب و باز کنید.", "لینک را کپی کنید و در برنامه «افزودن از کلیپ‌بورد» را بزنید.", "اشتراک را به‌روز کنید.", "حالت VPN یا System Proxy را روشن کنید و وصل شوید."] },
+  mac: { name: "مک", apps: [
+    { name: "Hiddify", link: (u) => "hiddify://import/" + u, store: "https://github.com/hiddify/hiddify-app/releases/latest" },
+    { name: "V2Box", link: (u) => "v2box://install-sub?url=" + encodeURIComponent(u) + "&name=VPN", store: "https://apps.apple.com/app/v2box-v2ray-client/id6446814690" }],
+    steps: ["برنامه را نصب کنید.", "دکمهٔ «افزودن به برنامه» را بزنید یا لینک را کپی و در برنامه وارد کنید.", "اشتراک را به‌روز کنید.", "یکی از سرورها را انتخاب و وصل شوید."] },
+};
+const TIPS = ["اشتراک را در برنامه به‌روز کنید؛ سرورها گاهی عوض می‌شوند.", "یک سرور دیگر از فهرست را امتحان کنید.", "تاریخ و ساعت گوشی روی «خودکار» باشد.", "یک بار حالت هواپیما را روشن و خاموش کنید.", "اگر حجم یا روزتان تمام شده، اول تمدید کنید."];
+function guessDevice() {
+  const ua = navigator.userAgent || "";
+  return /iPhone|iPad|iPod/i.test(ua) ? "ios" : /Android/i.test(ua) ? "android" : /Mac/i.test(ua) ? "mac" : /Win/i.test(ua) ? "windows" : "android";
+}
+function helpSheet(sv) {
+  let dev = guessDevice(), app = "";
+  const box = h("div", {});
+  const open = (url) => { try { tg.openLink(url); } catch { location.href = url; } };
+  const draw = () => {
+    const g = GUIDE[dev];
+    box.replaceChildren(
+      h("div", { class: "chips" }, Object.entries(GUIDE).map(([k, v]) => h("button", { class: `chip ${k === dev ? "on" : ""}`, onclick: () => { dev = k; app = ""; draw(); } }, v.name))),
+      h("div", { class: "section-title" }, "۱. یکی از این برنامه‌ها"),
+      ...g.apps.map((a) => h("div", { class: "card guide-app" }, h("b", {}, a.name),
+        h("div", { class: "row" }, a.link ? btn("افزودن به برنامه", "primary", () => { app = a.name; open(a.link(sv.sub_url)); }, "link") : btn("کپی لینک", "primary", () => { app = a.name; copy(sv.sub_url); }, "copy"),
+          btn("دانلود", "", () => open(a.store))))),
+      h("div", { class: "section-title" }, "۲. قدم‌ها"),
+      h("ol", { class: "steps" }, g.steps.map((t) => h("li", {}, t))),
+      btn("کپی لینک اشتراک", "block ghost", () => copy(sv.sub_url), "copy"),
+      h("details", { class: "more" }, h("summary", {}, "وصل نمی‌شوم 😕"),
+        h("ol", { class: "steps" }, TIPS.map((t) => h("li", {}, t))),
+        (() => {
+          const note = h("textarea", { rows: "3", maxlength: "1000", placeholder: "اگر خطایی می‌بینید یا توضیحی دارید بنویسید (اختیاری)" });
+          const go = btn("باز هم وصل نمی‌شوم — به پشتیبانی بگو", "primary block", async () => {
+            go.disabled = true;
+            try {
+              const r = await api("POST", "help", { service: sv.email, device: g.name, app, note: note.value });
+              haptic("success"); celebrate(`تیکت #${num(r.ticket)} ثبت شد؛ جواب در ربات می‌آید`);
+            } catch (e) { go.disabled = false; haptic("error"); toast(e.message); }
+          }, "chat");
+          return h("div", {}, h("p", { class: "muted small" }, "وضعیت سرویس، دستگاه و برنامهٔ شما خودکار برای پشتیبانی فرستاده می‌شود."), note, go);
+        })()));
+  };
+  draw();
+  const close = sheet(h("h2", {}, "آموزش اتصال"), h("p", { class: "muted small ltr" }, sv.email), box, btn("بستن", "ghost block", () => close()));
+}
+
+function serviceRow(sv) {
+  const now = Date.now() / 1000, unl = sv.total < 0;
+  const left = unl ? -1 : Math.max(0, sv.total - sv.used);
+  const pct = unl ? 100 : Math.round((left / Math.max(1, sv.total)) * 100);
+  const days = sv.until > now ? `${num(Math.ceil((sv.until - now) / 86400))} روز` : sv.until === 0 && sv.days_on_use ? `${num(sv.days_on_use)} روز از اتصال` : sv.until > 0 ? "تمام شده" : "بی‌زمان";
+  const tone = pct < 10 ? "bad" : pct < 25 ? "warn" : "";
+  return h("div", { class: `svc-row ${tone} ${sv.paused ? "off" : ""}`, role: "button", tabindex: "0", onclick: () => { const close = sheet(serviceCard(sv), btn("بستن", "ghost block", () => close())); } },
+    h("div", { class: "sr-main" },
+      h("div", { class: "sr-top" }, ltr(sv.email), statusPill(sv)),
+      h("div", { class: "sr-bar", "aria-hidden": "true" }, h("i", { style: `--w:${pct}%` })),
+      h("div", { class: "sr-meta" }, h("span", {}, unl ? "حجم نامحدود" : `${size(left)} مانده از ${size(sv.total)}`), h("span", {}, days))),
+    h("button", { class: "sr-copy", "aria-label": "کپی لینک", onclick: (e) => { e.stopPropagation(); copy(sv.sub_url); } }, icon(IC.copy)));
+}
+
+// ---------- the daily wheel of fortune (GET wheel, POST wheel/spin) ----------
+let wheel;
+async function loadWheel() {
+  try { wheel = await api("GET", "wheel"); } catch { wheel = { on: false }; }
+  if (tab === "services") render();
+}
+const WHEEL_C = ["#28f7a0", "#4bb9ff", "#b36cff", "#f59e0b", "#f43f5e", "#22d3ee", "#a3e635", "#ec4899", "#818cf8", "#fb923c", "#2dd4bf", "#e879f9"];
+function shortMoney(v) { return v >= 1e6 ? `${num(v / 1e6)} میلیون` : v >= 1000 ? `${num(v / 1000)} هزار` : num(v); }
+function prizeShort(x) { return { gb: `${num(x.value)} گیگ`, days: `${num(x.value)} روز`, wallet: `${shortMoney(x.value)} ت`, discount: `${num(x.value)}٪ تخفیف`, none: "پوچ" }[x.kind] || ""; }
+function prizeLong(x) { return { gb: `${num(x.value)} گیگ حجم هدیه`, days: `${num(x.value)} روز اضافه`, wallet: `${toman(x.value)} تومان کیف پول`, discount: `کد ${num(x.value)}٪ تخفیف`, none: "پوچ" }[x.kind] || ""; }
+const PRIZE_E = { gb: "📶", days: "⏳", wallet: "💰", discount: "🎟", none: "🙃" };
+function clock(sec) { const hh = Math.floor(sec / 3600), mm = Math.floor((sec % 3600) / 60); return hh ? `${num(hh)} ساعت و ${num(mm)} دقیقه` : `${num(mm)} دقیقه`; }
+
+// wheelCard: the entry on the services page.
+function wheelCard() {
+  if (!wheel || !wheel.on) return null;
+  if (wheel.today) {
+    return h("div", { class: "wcard done" }, h("span", { class: "wcard-ic" }, PRIZE_E[wheel.today.kind] || "🎡"),
+      h("span", { class: "wcard-t" }, h("b", {}, wheel.today.kind === "none" ? "گردونهٔ امروز: پوچ" : `جایزهٔ امروز: ${prizeLong(wheel.today)}`),
+        h("small", {}, `گردونهٔ بعدی تا ${clock(wheel.next || 0)} دیگر`)));
+  }
+  return h("button", { class: "wcard", onclick: () => wheelSheet() }, h("span", { class: "wcard-ic spin" }, "🎡"),
+    h("span", { class: "wcard-t" }, h("b", {}, "گردونهٔ شانس امروز"), h("small", {}, wheel.need_service ? "با خرید اولین سرویس فعال می‌شود" : "روزی یک بار بچرخان و جایزه ببر")),
+    h("span", { class: "wcard-go" }, "بچرخان"));
+}
+
+function wheelSVG(slices) {
+  const n = slices.length, seg = 360 / n, R = 150, C = 160;
+  const pt = (a, r) => { const t = (a * Math.PI) / 180; return [C + r * Math.sin(t), C - r * Math.cos(t)]; };
+  const g = s("svg", { viewBox: "0 0 320 320", class: "wheel-svg", "aria-hidden": "true" });
+  const rot = s("g", { class: "wheel-rot" });
+  slices.forEach((x, i) => {
+    const [x1, y1] = pt(i * seg, R), [x2, y2] = pt((i + 1) * seg, R);
+    rot.append(s("path", { d: `M${C},${C} L${x1},${y1} A${R},${R} 0 ${seg > 180 ? 1 : 0} 1 ${x2},${y2} Z`, fill: WHEEL_C[i % WHEEL_C.length], "fill-opacity": i % 2 ? ".85" : "1", stroke: "#0b1033", "stroke-width": "2" }));
+    const mid = i * seg + seg / 2, [tx, ty] = pt(mid, R * 0.62);
+    const t = s("text", { x: tx, y: ty, transform: `rotate(${mid > 180 ? mid + 90 : mid - 90} ${tx} ${ty})`, "text-anchor": "middle", "dominant-baseline": "middle", class: "wheel-txt" });
+    t.textContent = `${PRIZE_E[x.kind] || ""} ${prizeShort(x)}`;
+    rot.append(t);
+  });
+  rot.append(s("circle", { cx: C, cy: C, r: R, fill: "none", stroke: "rgb(255 255 255 / .35)", "stroke-width": "4" }));
+  for (let i = 0; i < n * 2; i++) { const [bx, by] = pt(i * (seg / 2), R - 6); rot.append(s("circle", { cx: bx, cy: by, r: 3, fill: "#fff", "fill-opacity": i % 2 ? ".5" : ".95" })); }
+  g.append(rot);
+  return { svg: g, rot, seg };
+}
+
+function wheelSheet() {
+  const w = wheel;
+  if (!w || !w.on) return;
+  const { svg, rot, seg } = wheelSVG(w.slices);
+  const result = h("div", { class: "wheel-result", "aria-live": "polite" });
+  const hub = h("button", { class: "wheel-hub", "aria-label": "چرخاندن گردونه" }, "بچرخان");
+  const stage = h("div", { class: "wheel-stage" }, h("i", { class: "wheel-pin", "aria-hidden": "true" }), svg, hub);
+  let busy = false;
+  const go = async () => {
+    if (busy) return;
+    if (w.need_service) { toast("برای چرخاندن گردونه اول یک سرویس بخرید."); return; }
+    busy = true; hub.disabled = true; tap();
+    let r;
+    try { r = await api("POST", "wheel/spin"); }
+    catch (e) { busy = false; hub.disabled = false; haptic("error"); toast(e.message); return; }
+    const jitter = (Math.random() - 0.5) * seg * 0.6;
+    const to = 360 * 7 + (360 - (r.index * seg + seg / 2)) + jitter;
+    rot.style.transition = "transform 5.2s cubic-bezier(.12,.72,.08,1)";
+    rot.style.transform = `rotate(${to}deg)`;
+    const ticks = [80, 160, 260, 380, 520, 700, 920, 1200, 1550, 1950, 2450, 3050, 3750, 4500];
+    ticks.forEach((t) => setTimeout(() => { try { tg.HapticFeedback.selectionChanged(); } catch {} }, t));
+    setTimeout(() => {
+      wheel.today = r;
+      const x = w.slices[r.index] || r;
+      if (r.kind === "none") { haptic("warning"); result.replaceChildren(h("h3", {}, "این بار پوچ بود 😅"), h("p", { class: "muted" }, "فردا دوباره شانست را امتحان کن!")); }
+      else {
+        haptic("success"); celebrate(`🎉 ${prizeLong(x)}`);
+        result.replaceChildren(...[h("div", { class: "wheel-win" }, h("span", {}, PRIZE_E[r.kind]), h("b", {}, prizeLong(x))),
+          r.kind === "gb" || r.kind === "days" ? h("p", { class: "muted small" }, "به سرویس ", ltr(r.target || ""), " اضافه شد.") : null,
+          r.kind === "wallet" ? h("p", { class: "muted small" }, "به کیف پولت اضافه شد؛ برای خرید و تمدید استفاده کن.") : null,
+          r.kind === "discount" ? h("div", {}, h("p", { class: "muted small" }, "کد تخفیف تو (سه روز اعتبار، یک بار):"), h("button", { class: "code-chip", onclick: () => copy(r.code) }, ltr(r.code), icon(IC.copy))) : null,
+          r.kind === "wallet" ? btn("دیدن کیف پول", "primary block", () => { close(); setTab("wallet"); }, "wallet")
+            : r.kind === "discount" ? btn("استفاده در خرید", "primary block", () => { close(); setTab("shop"); }, "bolt") : null].filter(Boolean));
+      }
+      hub.textContent = "فردا";
+      load(false);
+    }, 5400);
+  };
+  hub.addEventListener("click", go);
+  const close = sheet(h("div", { class: "wheel-head" }, h("h2", {}, "🎡 گردونهٔ شانس"), h("p", { class: "muted small" }, "روزی یک بار؛ جایزه همان لحظه به حسابت اضافه می‌شود.")),
+    stage, result,
+    h("div", { class: "chips wheel-legend" }, w.slices.map((x, i) => h("span", { class: "chip" }, h("i", { class: "swatch", style: `background:${WHEEL_C[i % WHEEL_C.length]}` }), prizeShort(x)))),
+    btn("بستن", "ghost block", () => close()));
+}
+
+// skyCard: the "night sky" summary over the services — what is left in all
+// of them, the nearest end, and the two things people come for.
+function skyCard() {
+  const now = Date.now() / 1000;
+  const live = state.services.filter((sv) => sv.status === "active");
+  const list = live.length ? live : state.services;
+  const unl = list.some((sv) => sv.total < 0);
+  const total = list.reduce((a, sv) => a + (sv.total > 0 ? sv.total : 0), 0);
+  const left = list.reduce((a, sv) => a + (sv.total > 0 ? Math.max(0, sv.total - sv.used) : 0), 0);
+  const pct = unl ? 100 : Math.round((left / Math.max(1, total)) * 100);
+  const ends = list.filter((sv) => sv.until > now).map((sv) => Math.ceil((sv.until - now) / 86400));
+  const soon = ends.length ? Math.min(...ends) : null;
+  const tone = !live.length || pct < 10 ? "bad" : pct < 25 || (soon !== null && soon <= 3) ? "warn" : "";
+  const [big, unit] = unl ? ["∞", "نامحدود"] : (() => { const t = size(left).split(" "); return [t[0], t.slice(1).join(" ")]; })();
+  const first = live[0] || state.services[0];
+  return h("div", { class: `sky ${tone}` },
+    h("i", { class: "sky-stars", "aria-hidden": "true" }), h("i", { class: "sky-aurora", "aria-hidden": "true" }),
+    h("div", { class: "sky-top" }, h("span", {}, live.length ? `${num(live.length)} سرویس فعال` : "سرویس فعالی ندارید"),
+      soon !== null ? h("span", { class: "sky-chip" }, soon <= 3 ? `⚠️ ${num(soon)} روز مانده` : `⏳ ${num(soon)} روز مانده`) : null),
+    h("div", { class: "sky-label" }, "حجم باقی‌مانده"),
+    h("div", { class: "sky-val" }, h("b", {}, big), h("span", {}, unit)),
+    unl ? null : h("div", { class: "sky-bar", role: "progressbar", "aria-valuenow": String(pct), "aria-valuemin": "0", "aria-valuemax": "100" }, h("i", { style: `--w:${pct}%` })),
+    unl ? null : h("div", { class: "sky-meta" }, h("span", {}, `${num(pct)}٪ مانده`), h("span", {}, `از ${size(total)}`)),
+    h("div", { class: "sky-actions" },
+      first ? btn("اتصال و QR", "glass", () => connect(first), "qr") : null,
+      state.products.length ? btn(tone ? "تمدید" : "خرید حجم", "light", () => setTab("shop"), "bolt") : null));
 }
 
 function services() {
@@ -165,10 +467,17 @@ function services() {
       h("p", {}, "یک پلن بخرید یا اگر سرویس دارید، لینک اشتراکش را اینجا بگذارید."),
       btn("دیدن پلن‌ها", "primary block", () => setTab("shop"), "bolt"),
       h("div", { class: "field" }, input, btn("اتصال", "", () => link(input.value), "link"))));
+    out.push(...ordersPart(true), ...ordersPart(false));
+    const wc0 = wheelCard(); if (wc0) out.push(wc0);
     out.push(...extras());
     return out;
   }
-  out.push(...state.services.map(serviceCard));
+  // A short list; the rings, usage and actions open with a tap.
+  out.push(skyCard());
+  const wc = wheelCard(); if (wc) out.push(wc);
+  out.push(...ordersPart(true));
+  out.push(h("div", { class: "section-title" }, "سرویس‌های من"), h("div", { class: "svc-list" }, state.services.map(serviceRow)));
+  out.push(...ordersPart(false));
   out.push(...extras());
   const input = h("input", { placeholder: "https://…/sub/…", "aria-label": "لینک اشتراک دیگر", dir: "ltr" });
   out.push(h("div", { class: "section-title" }, "سرویس دیگری دارید؟"),
@@ -196,20 +505,55 @@ function chips(p) {
     p.first_use ? h("span", { class: "chip" }, "شروع از اولین اتصال") : null);
 }
 
+// payButtons are a plan's ways to pay (step 3 of the checkout).
+function payButtons(p, renewEmail) {
+  const stars = p.price_stars > 0 && state.stars;
+  const buttons = [];
+  if (p.price > 0 && state.toman >= p.price) buttons.push(btn(`پرداخت از کیف پول (${toman(state.toman)} تومان)`, "primary block", () => payToman(p, renewEmail), "wallet"));
+  if (p.price > 0 && state.card) buttons.push(btn(renewEmail ? "تمدید با کارت به کارت" : "خرید با کارت به کارت", buttons.length ? "block" : "primary block", () => buy(p, renewEmail, true), "card"));
+  if (stars) buttons.push(btn(`${renewEmail ? "تمدید" : "خرید"} با ${num(p.price_stars)} استارز`, buttons.length ? "ghost block" : "primary block", () => payStars(p, renewEmail)));
+  if (p.price_stars > 0 && state.wallet >= p.price_stars) buttons.push(btn(`از کیف پول استارز (${num(state.wallet)}⭐)`, "ghost block", () => payWallet(p, renewEmail)));
+  if (!buttons.length) buttons.push(btn(renewEmail ? "تمدید" : "ثبت سفارش", "primary block", () => buy(p, renewEmail, true)));
+  return buttons;
+}
+
 function productCard(p, renewEmail, featured) {
   const stars = p.price_stars > 0 && state.stars;
   const price = p.price ? [h("b", {}, toman(p.price)), h("small", {}, "تومان")] : stars ? [h("b", {}, `${num(p.price_stars)} ⭐`), h("small", {}, "استارز")] : [h("b", {}, "رایگان")];
-  const buttons = [];
-  if (p.price > 0 && state.toman >= p.price) buttons.push(btn(`پرداخت از کیف پول (${toman(state.toman)} تومان)`, "primary block", () => payToman(p, renewEmail), "wallet"));
-  if (p.price > 0 && state.card) buttons.push(btn(renewEmail ? "تمدید با کارت به کارت" : "خرید با کارت به کارت", buttons.length ? "block" : "primary block", () => buy(p, renewEmail), "card"));
-  if (stars) buttons.push(btn(`${renewEmail ? "تمدید" : "خرید"} با ${num(p.price_stars)} استارز`, buttons.length ? "ghost block" : "primary block", () => payStars(p, renewEmail)));
-  if (p.price_stars > 0 && state.wallet >= p.price_stars) buttons.push(btn(`از کیف پول استارز (${num(state.wallet)}⭐)`, "ghost block", () => payWallet(p, renewEmail)));
-  if (!buttons.length) buttons.push(btn(renewEmail ? "تمدید" : "خرید", "primary block", () => buy(p, renewEmail)));
   return h("div", { class: `card product ${featured ? "featured" : ""}` },
     featured ? h("span", { class: "ribbon" }, "پیشنهاد ویژه") : null,
     p.category ? h("div", { class: "cat" }, p.category) : null,
     h("h3", {}, p.name), chips(p),
-    h("div", { class: "price" }, ...price), ...buttons);
+    h("div", { class: "price" }, ...price),
+    btn(renewEmail ? "تمدید با این پلن" : "خرید", "primary block", () => checkout(p, renewEmail), "bolt"));
+}
+
+// checkout is the three-step purchase: the plan, a discount code, the payment.
+function checkout(p, renewEmail) {
+  closeRenew();
+  let step = 1, cur = p, code = "";
+  const body = h("div", {});
+  const dots = () => h("div", { class: "stepper" }, ["پلن", "تخفیف", "پرداخت"].map((t, i) => h("span", { class: i + 1 < step ? "done" : i + 1 === step ? "on" : "" }, h("i", {}, num(i + 1)), t)));
+  const priceRow = () => h("div", { class: "kv" }, h("span", {}, "مبلغ"), h("b", {}, cur.price ? `${toman(cur.price)} تومان` : cur.price_stars ? `${num(cur.price_stars)} ⭐` : "رایگان",
+    cur.price !== p.price ? h("s", { class: "muted small" }, ` ${toman(p.price)}`) : null));
+  const draw = () => {
+    const parts = [dots(), h("div", { class: "summary" }, h("div", {}, h("b", {}, p.name)), chips(p), renewEmail ? h("div", { class: "muted small" }, "برای: ", ltr(renewEmail)) : null), priceRow()];
+    if (step === 1) parts.push(btn("ادامه", "primary block big", () => { step = p.price > 0 ? 2 : 3; draw(); }, "bolt"));
+    if (step === 2) {
+      const inp = h("input", { dir: "ltr", placeholder: "کد تخفیف (اختیاری)", value: code, autocapitalize: "characters" });
+      parts.push(h("div", { class: "field" }, inp, btn("اعمال", "", async () => {
+        try {
+          const r = await api("POST", "coupon", { code: inp.value.trim(), product: p.id });
+          code = r.code; cur = { ...p, price: r.price, price_stars: r.price_stars }; haptic("success"); toast("کد اعمال شد"); draw();
+        } catch (e) { haptic("error"); toast(e.message); }
+      })), btn(code ? "ادامه با تخفیف" : "ادامه بدون کد", "primary block big", () => { step = 3; draw(); }, "bolt"), btn("قبلی", "ghost block", () => { step = 1; draw(); }));
+    }
+    if (step === 3) parts.push(h("div", { class: "section-title" }, "روش پرداخت"), ...payButtons(cur, renewEmail), btn("قبلی", "ghost block", () => { step = p.price > 0 ? 2 : 1; draw(); }));
+    body.replaceChildren(...parts);
+  };
+  draw();
+  const close = sheet(h("h2", {}, renewEmail ? "تمدید سرویس" : "خرید سرویس"), body);
+  renew.close = close; // a payment closes the checkout like the renew sheet
 }
 
 async function payStars(p, renewEmail) {
@@ -250,8 +594,8 @@ async function payToman(p, renewEmail) {
     h("div", { class: "row" }, go, btn("انصراف", "", () => close())));
 }
 
-function cardBox(amount) {
-  const c = state.card;
+function cardBox(amount, card) {
+  const c = card || state.card;
   const digits = (c.number || "").replace(/\D/g, "");
   const pretty = digits.replace(/(\d{4})(?=\d)/g, "$1 ");
   return h("div", { class: "bank-card" },
@@ -264,21 +608,106 @@ function cardBox(amount) {
 function receiptSteps() {
   return h("ol", { class: "steps" },
     h("li", {}, "مبلغ را به کارت بالا واریز کنید."),
-    h("li", {}, "از رسید پرداخت عکس بگیرید."),
-    h("li", {}, "عکس رسید را در همین ربات بفرستید؛ بعد از تأیید، خودکار انجام می‌شود."));
+    h("li", {}, "از رسید پرداخت عکس بگیرید (یا اسکرین‌شات)."),
+    h("li", {}, "با دکمهٔ پایین عکس را همین‌جا بفرستید؛ بعد از تأیید، خودکار انجام می‌شود."));
 }
 
-async function buy(p, renewEmail) {
+// pickImage asks for a photo and returns it as a JPEG data URL, at most
+// 1600 px on its long side (receipts stay readable and small).
+function pickImage(maxSide) {
+  const side = maxSide || 1600;
+  return new Promise((res, rej) => {
+    const inp = h("input", { type: "file", accept: "image/*", style: "position:fixed;inset-inline-start:-999px" });
+    document.body.append(inp);
+    inp.addEventListener("change", () => {
+      const f = inp.files && inp.files[0];
+      inp.remove();
+      if (!f) { rej(new Error("عکسی انتخاب نشد")); return; }
+      const fr = new FileReader();
+      fr.onerror = () => rej(new Error("خواندن عکس ممکن نشد"));
+      fr.onload = () => {
+        const img = new Image();
+        img.onerror = () => res(fr.result);
+        img.onload = () => {
+          try {
+            const k = Math.min(1, side / Math.max(img.width, img.height));
+            const c = document.createElement("canvas");
+            c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k));
+            c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+            res(c.toDataURL("image/jpeg", 0.85));
+          } catch { res(fr.result); }
+        };
+        img.src = fr.result;
+      };
+      fr.readAsDataURL(f);
+    });
+    inp.click();
+  });
+}
+
+// receiptButton uploads the receipt photo of a payment from the app (kind:
+// order | topup | panel); the bot takes it as if it were sent in the chat.
+function receiptButton(kind, id, done, cls) {
+  const label = "فرستادن عکس رسید";
+  const b = btn(label, cls || "primary block big", async () => {
+    let data;
+    try { data = await pickImage(); } catch { return; }
+    b.disabled = true; b.querySelector("span").textContent = "در حال فرستادن…";
+    try {
+      await api("POST", "receipt", { kind, id, image: data });
+      haptic("success"); celebrate("رسید فرستاده شد ✅ بعد از بررسی خبرتان می‌کنیم");
+      if (done) done();
+    } catch (e) { haptic("error"); toast(e.message); b.disabled = false; b.querySelector("span").textContent = label; }
+  }, "card");
+  return b;
+}
+
+// showPay shows how to pay an order: its own card (several cards: each
+// order keeps one), or the phone check first, or that no card is free today.
+function showPay(p, renewEmail, r) {
+  const paid = state.card && p.price;
+  const title = h("h2", {}, `سفارش #${num(r.id)} ${r.existing ? "از قبل ثبت شده" : "ثبت شد"}`);
+  if (paid && r.phone_needed) {
+    const close = sheet(title,
+      h("div", { class: "pay" }, "برای امنیت پرداخت، یک بار شمارهٔ موبایل این حساب تلگرام را تأیید کنید تا شمارهٔ کارت نمایش داده شود."),
+      btn("تأیید شمارهٔ من", "primary block", () => {
+        try {
+          tg.requestContact(async (ok) => {
+            if (!ok) return;
+            close();
+            await new Promise((res) => setTimeout(res, 1500)); // the bot keeps the number first
+            try { showPay(p, renewEmail, await api("POST", "order", { product: p.id, renew: renewEmail })); } catch (e) { toast(e.message); }
+          });
+        } catch { openBot(); }
+      }, "chat"));
+    return;
+  }
+  if (paid && r.no_card) {
+    sheet(title, h("div", { class: "pay" }, "امروز امکان پرداخت کارت‌به‌کارت نیست؛ کمی بعد دوباره امتحان کنید یا به پشتیبانی پیام دهید."), btn("رفتن به ربات", "primary block", openBot, "chat"));
+    return;
+  }
+  const close = sheet(title,
+    paid ? cardBox(p.price, r.card) : h("div", { class: "pay" }, state.pay_text || "پشتیبانی برای پرداخت با شما تماس می‌گیرد."),
+    paid ? receiptSteps() : null,
+    paid ? receiptButton("order", r.id, () => { close(); load(false); }) : null,
+    btn("یا در ربات بفرستید", paid ? "ghost block" : "primary block", openBot, "chat"));
+}
+
+async function buy(p, renewEmail, direct) {
   closeRenew();
+  if (direct) { // the checkout already showed the plan and the price
+    try {
+      const r = await api("POST", "order", { product: p.id, renew: renewEmail });
+      haptic("success"); await load(false); setTab("services"); showPay(p, renewEmail, r);
+    } catch (e) { haptic("error"); toast(e.message); }
+    return;
+  }
   const go = btn("ثبت سفارش", "primary", async () => {
     go.disabled = true;
     try {
       const r = await api("POST", "order", { product: p.id, renew: renewEmail });
-      haptic("success"); close(); await load(false); setTab("orders");
-      sheet(h("h2", {}, `سفارش #${num(r.id)} ${r.existing ? "از قبل ثبت شده" : "ثبت شد"}`),
-        state.card && p.price ? cardBox(p.price) : h("div", { class: "pay" }, state.pay_text || "پشتیبانی برای پرداخت با شما تماس می‌گیرد."),
-        state.card && p.price ? receiptSteps() : null,
-        btn("رفتن به ربات برای ارسال رسید", "primary block", openBot, "chat"));
+      haptic("success"); close(); await load(false); setTab("services");
+      showPay(p, renewEmail, r);
     } catch (e) { go.disabled = false; haptic("error"); toast(e.message); }
   }, "card");
   const close = sheet(
@@ -290,6 +719,7 @@ async function buy(p, renewEmail) {
 
 function extras() {
   const out = [];
+  out.push(btn("راهنمای استفاده", "ghost block", () => tour("shop", true), "chat"));
   if (state.trial) out.push(h("div", { class: "card promo" },
     h("div", { class: "promo-ic" }, icon(IC.gift)),
     h("div", {}, h("h3", {}, "تست رایگان"), h("p", { class: "muted" }, `${state.trial.mb ? size(state.trial.mb * 2 ** 20) : state.trial.gb ? size(state.trial.gb * 2 ** 30) : "حجم نامحدود"} برای ${num(state.trial.hours)} ساعت — یک بار برای هر حساب.`)),
@@ -301,10 +731,249 @@ function extras() {
   return out;
 }
 
+// The customer's own volume and days (GET custom); loaded once.
+let customPlan;
+function customCard(renewEmail) {
+  if (customPlan === undefined) {
+    customPlan = null;
+    api("GET", "custom").then((r) => { customPlan = r; render(); }).catch(() => { customPlan = { enabled: false }; });
+    return null;
+  }
+  const c = customPlan;
+  if (!c || !c.enabled) return null;
+  const step = (lo, hi) => (hi - lo >= 100 ? 5 : 1);
+  const gb = h("input", { type: "range", min: c.min_gb, max: c.max_gb, step: step(c.min_gb, c.max_gb), value: Math.min(c.max_gb, Math.max(c.min_gb, 30)) });
+  const days = h("input", { type: "range", min: c.min_days, max: c.max_days, step: 1, value: Math.min(c.max_days, Math.max(c.min_days, 30)) });
+  const gbL = h("b", {}), dL = h("b", {}), price = h("div", { class: "price" });
+  const draw = () => {
+    const g = +gb.value, d = +days.value;
+    gbL.textContent = `${num(g)} گیگ`; dL.textContent = `${num(d)} روز`;
+    price.replaceChildren(h("b", {}, toman(g * c.price_gb + Math.ceil(d / 10) * c.price_10d)), h("small", {}, "تومان"));
+  };
+  gb.addEventListener("input", draw); days.addEventListener("input", draw); draw();
+  return h("div", { class: "card product custom-plan" },
+    h("h3", {}, "🧩 حجم و زمان دلخواه"),
+    h("div", { class: "slide" }, h("div", { class: "row between" }, h("span", {}, "حجم"), gbL), gb),
+    h("div", { class: "slide" }, h("div", { class: "row between" }, h("span", {}, "مدت"), dL), days),
+    c.ips ? h("div", { class: "muted small" }, `تا ${num(c.ips)} کاربر هم‌زمان`) : null,
+    price,
+    btn(renewEmail ? "تمدید با این حجم و زمان" : "ادامهٔ خرید", "primary block", async () => {
+      try {
+        const p = await api("POST", "custom", { gb: +gb.value, days: +days.value, renew: renewEmail || "", quote: true });
+        closeRenew();
+        checkout(p, renewEmail || "");
+      } catch (e) { toast(e.message); }
+    }, "bolt"));
+}
+
+// ---------- reseller panels: the raised middle tab ----------
+// GET panels: the packages on sale in this bot, at this bot's prices, and the
+// seller's banner (promo). Loaded once at start; the tab shows only if on.
+let panelSale;
+async function loadPanels() {
+  try { panelSale = await api("GET", "panels"); } catch { panelSale = { on: false }; }
+  layoutTabs();
+  if (tab === "shop" || tab === "panel") render();
+}
+const PROMO_C = { violet: ["#8b5cf6", "#ec4899"], gold: ["#f59e0b", "#ef4444"], green: ["#10b981", "#0ea5e9"], rose: ["#f43f5e", "#a855f7"], blue: ["#3b82f6", "#06b6d4"] };
+function left(until) {
+  const s = Math.max(0, until - Math.floor(Date.now() / 1000));
+  const d = Math.floor(s / 86400), hh = Math.floor((s % 86400) / 3600), mm = Math.floor((s % 3600) / 60), ss = s % 60;
+  return d ? `${num(d)} روز و ${num(hh)} ساعت` : `${num(hh)}:${String(mm).padStart(2, "0")}:${String(ss).padStart(2, "0")}`.replace(/\d/g, (c) => "۰۱۲۳۴۵۶۷۸۹"[c]);
+}
+// promoBanner: the seller's banner (picture, colour, badge, countdown).
+function promoBanner(pr, onclick) {
+  const c = PROMO_C[pr.color] || PROMO_C.violet;
+  const timer = pr.until ? h("span", { class: "offer-timer" }, "⏳ ", h("b", {}, left(pr.until)), " مانده") : null;
+  if (timer) {
+    const t = setInterval(() => { if (!timer.isConnected) { clearInterval(t); return; } timer.querySelector("b").textContent = left(pr.until); }, 1000);
+  }
+  return h(onclick ? "button" : "div", { class: `offer ${pr.image ? "has-img" : ""}`, style: `--p1:${c[0]};--p2:${c[1]}`, onclick: onclick || null },
+    pr.image && /^data:image\//.test(pr.image) ? h("img", { class: "offer-img", src: pr.image, alt: "" }) : null,
+    h("div", { class: "offer-body" },
+      h("div", { class: "offer-top" }, pr.badge ? h("span", { class: "offer-badge" }, pr.badge) : null, timer),
+      pr.title ? h("h2", {}, pr.title) : null,
+      pr.text ? h("p", {}, pr.text) : null,
+      pr.percent ? h("div", { class: "offer-pct" }, h("b", {}, `${num(pr.percent)}٪`), h("span", {}, "تخفیف روی همهٔ بسته‌ها")) : null),
+    h("i", { class: "offer-glow", "aria-hidden": "true" }));
+}
+// panelTeaser: the big entry to the panel page from the shop.
+function panelTeaser() {
+  if (!panelSale || !panelSale.on) return null;
+  const pr = panelSale.promo, tr = panelSale.trial;
+  if (pr) return promoBanner(pr, () => setTab("panel"));
+  return h("button", { class: "teaser", onclick: () => setTab("panel") },
+    h("span", { class: "teaser-ic" }, icon(IC.users)),
+    h("span", { class: "teaser-t" }, h("b", {}, tr ? "🎁 پنل نمایندگی تستی رایگان" : "پنل نمایندگی بگیر"),
+      h("small", {}, tr ? `${num(tr.gb)} گیگ اعتبار${tr.days ? ` برای ${num(tr.days)} روز` : ""}؛ بدون پرداخت امتحان کن` : "خودت بفروش و سود کن؛ همه‌چیز داخل همین ربات")),
+    h("span", { class: "teaser-go" }, "←"));
+}
+function panelView() {
+  if (!panelSale) return [h("div", { class: "card skel" })];
+  if (!panelSale.on) return [h("div", { class: "card empty" }, h("h2", {}, "فروش پنل فعلاً فعال نیست"), h("p", {}, "کمی بعد دوباره سر بزنید."))];
+  const out = [];
+  const pr = panelSale.promo;
+  out.push(pr ? promoBanner(pr) : h("div", { class: "offer", style: `--p1:${PROMO_C.violet[0]};--p2:${PROMO_C.violet[1]}` },
+    h("div", { class: "offer-body" }, h("div", { class: "offer-top" }, h("span", { class: "offer-badge" }, "🤝 نمایندگی")),
+      h("h2", {}, "پنل فروش خودت را داشته باش"),
+      h("p", {}, "کاربر بساز، تمدید کن، قیمت خودت را بگذار و سود ببر؛ همه از داخل همین ربات و مینی‌اپ.")),
+    h("i", { class: "offer-glow", "aria-hidden": "true" })));
+  out.push(h("div", { class: "perks" },
+    [["⚡", "ساخت کاربر در چند ثانیه"], ["📱", "مدیریت کامل از تلگرام"], ["💰", "قیمت فروش با خودت"], ["🔗", "یک لینک برای همهٔ سرورها"]]
+      .map(([e, t]) => h("div", { class: "perk" }, h("span", {}, e), h("b", {}, t)))));
+  const tr = panelSale.trial;
+  if (tr) {
+    out.push(h("div", { class: "trialc" },
+      h("div", { class: "trialc-t" }, h("b", {}, "🎁 پنل تستی رایگان"),
+        h("span", {}, `${num(tr.gb)} گیگ اعتبار${tr.days ? `، ${num(tr.days)} روز` : ""}${tr.max_clients ? `، تا ${num(tr.max_clients)} کاربر` : ""}`),
+        h("small", {}, "همین الان، بدون پرداخت. اگر بعداً شارژ کنی، همین پنل با همهٔ کاربرهایش دائمی می‌شود.")),
+      btn("بگیر", "light", claimTrial, "gift")));
+  }
+  const list = panelSale.packages || [];
+  const feat = list.length >= 3 ? list[Math.floor(list.length / 2)].id : "";
+  // The caps (panellimits.go): this account's panels, and the store's room.
+  const capped = panelSale.max && panelSale.owned >= panelSale.max;
+  const blocked = capped || panelSale.full;
+  if (panelSale.max && panelSale.owned > 0 || blocked) {
+    out.push(h("div", { class: `capbar ${blocked ? "bad" : ""}` },
+      h("div", { class: "row between" }, h("b", {}, capped ? "به سقف خرید پنل رسیده‌اید" : panelSale.full ? "ظرفیت فروش پنل پر شده" : "پنل‌های شما"),
+        panelSale.max ? h("span", {}, `${num(panelSale.owned || 0)} از ${num(panelSale.max)}`) : null),
+      panelSale.max ? h("div", { class: "capbar-bar" }, h("i", { style: `--w:${Math.min(100, Math.round(((panelSale.owned || 0) / panelSale.max) * 100))}%` })) : null,
+      blocked ? h("p", { class: "muted small" }, capped ? "پنل تازه نمی‌توانید بخرید؛ پنل‌های فعلی‌تان را از تب «مدیریت» یا ربات شارژ کنید." : "فعلاً پنل تازه فروخته نمی‌شود؛ با پشتیبانی در تماس باشید.") : null));
+  }
+  if (list.length) out.push(h("div", { class: "section-title" }, "بسته‌ها"),
+    h("div", { class: "grid" }, list.map((p) => {
+      const off = p.base > p.price;
+      return h("div", { class: `pkg ${p.id === feat ? "feat" : ""}` },
+        p.id === feat ? h("span", { class: "pkg-tag" }, "پیشنهاد ما") : off ? h("span", { class: "pkg-tag hot" }, `${num(Math.round((1 - p.price / p.base) * 100))}٪ تخفیف`) : null,
+        h("div", { class: "pkg-head" },
+          h("div", { class: "pkg-gb" }, h("b", {}, num(p.gb >= 1024 && p.gb % 1024 === 0 ? p.gb / 1024 : p.gb)), h("span", {}, p.gb >= 1024 && p.gb % 1024 === 0 ? "ترابایت" : "گیگ")),
+          h("div", { class: "pkg-name" }, h("b", {}, p.name), h("small", {}, "اعتبار حجمی پنل"))),
+        h("div", { class: "chips" }, p.unlimited ? h("span", { class: "chip" }, "♾ فروش نامحدود") : null,
+          p.max_clients ? h("span", { class: "chip" }, `تا ${num(p.max_clients)} کاربر`) : h("span", { class: "chip" }, "کاربر بی‌سقف"),
+          p.can_delete ? h("span", { class: "chip" }, "حذف کاربر") : null),
+        h("div", { class: "pkg-foot" },
+          h("div", { class: "price" }, off ? h("s", {}, toman(p.base)) : null, h("b", {}, toman(p.price)), h("small", {}, "تومان")),
+          blocked ? btn("پر شده", "", () => toast(capped ? `هر حساب حداکثر ${num(panelSale.max)} پنل` : "ظرفیت فروش پر شده است")) : btn("خرید", "primary", () => buyPanel(p), "card")));
+    })));
+  if (!list.length) return out;
+  out.push(h("div", { class: "section-title" }, "چطور کار می‌کند؟"),
+    h("ol", { class: "steps card" }, h("li", {}, "یک بسته انتخاب کنید و نام کاربری پنل را بنویسید."), h("li", {}, "مبلغ را کارت‌به‌کارت کنید و رسید را همین‌جا بفرستید."),
+      h("li", {}, "بعد از تأیید، پنل فعال می‌شود و مدیریتش همین‌جا در تب «مدیریت» است.")));
+  return out;
+}
+
+// claimTrial opens the free trial panel (POST paneltrial) and shows its login.
+function claimTrial() {
+  const tr = panelSale.trial;
+  const go = btn("بساز", "primary", async () => {
+    go.disabled = true;
+    try {
+      const r = await api("POST", "paneltrial");
+      close(); haptic("success"); celebrate("🎉 پنل تستی تو آماده است");
+      const end = r.trial && r.trial.end ? h("p", { class: "muted small" }, `تا ${date(r.trial.end)} فعال است؛ با یک شارژ دائمی می‌شود.`) : null;
+      sheet(h("h2", {}, "🎉 پنل نمایندگی تو آماده است"),
+        h("div", { class: "summary" }, h("div", { class: "kv" }, h("span", {}, "نام کاربری"), ltr(r.username)), h("div", { class: "kv" }, h("span", {}, "رمز"), ltr(r.password)),
+          r.address ? h("div", { class: "kv" }, h("span", {}, "آدرس پنل وب"), ltr(r.address)) : null),
+        h("p", { class: "muted small" }, "رمز را جایی نگه دار؛ همین یک بار نشان داده می‌شود. لازم نیست وارد پنل وب شوی: همه‌چیز در تب «مدیریت» همین مینی‌اپ است."), end,
+        btn("کپی رمز", "", () => copy(r.password), "copy"),
+        btn("باز کردن مدیریت پنل", "primary block", () => { location.search = "?m=1"; }, "users"));
+      panelSale = undefined;
+    } catch (e) { go.disabled = false; haptic("error"); toast(e.message); }
+  }, "gift");
+  const close = sheet(h("h2", {}, "🎁 پنل نمایندگی تستی"),
+    h("p", {}, `یک پنل نمایندگی با ${num(tr.gb)} گیگ اعتبار رایگان می‌گیری تا کاربر بسازی و امتحان کنی.`),
+    h("ol", { class: "steps" }, tr.days ? h("li", {}, `${num(tr.days)} روز فرصت داری؛ یک روز قبل از پایان خبرت می‌کنیم.`) : null,
+      tr.max_clients ? h("li", {}, `تا ${num(tr.max_clients)} کاربر می‌توانی بسازی.`) : null,
+      h("li", {}, "با اولین شارژ، همین پنل با همهٔ کاربرهایش دائمی می‌شود."), h("li", {}, "هر حساب تلگرام فقط یک بار.")),
+    h("div", { class: "row" }, go, btn("انصراف", "", () => close())));
+}
+
+function buyPanel(p) {
+  const name = h("input", { dir: "ltr", placeholder: "مثلاً ali-shop", autocapitalize: "off", autocomplete: "off", spellcheck: "false", "aria-label": "نام کاربری پنل" });
+  const go = btn("ثبت سفارش", "primary", async () => {
+    go.disabled = true;
+    try {
+      const r = await api("POST", "panel", { package: p.id, name: name.value.trim().toLowerCase() });
+      close(); haptic("success");
+      const done = sheet(h("h2", {}, `سفارش پنل #${num(r.id)} ثبت شد`), h("p", { class: "muted small" }, "نام کاربری پنل: ", ltr(r.username)),
+        r.card && r.card.number ? cardBox(r.price, r.card) : h("div", { class: "pay" }, "پشتیبانی برای پرداخت با شما تماس می‌گیرد."),
+        receiptSteps(), receiptButton("panel", r.id, () => done()), btn("یا در ربات بفرستید", "ghost block", openBot, "chat"));
+    } catch (e) { go.disabled = false; haptic("error"); toast(e.message.includes("گرفته شده") ? "این نام کاربری گرفته شده؛ نام دیگری بنویسید." : e.message); }
+  }, "card");
+  const close = sheet(h("h2", {}, "خرید پنل نمایندگی"),
+    h("div", { class: "summary" }, h("div", {}, p.name), h("div", { class: "muted small" }, `${num(p.gb)} گیگ اعتبار · `, p.base > p.price ? h("s", {}, toman(p.base)) : null, ` ${toman(p.price)} تومان`)),
+    h("p", { class: "muted small" }, "یک نام کاربری انگلیسی برای پنل بنویسید (حروف کوچک و عدد، ۳ تا ۲۴ حرف)."),
+    h("div", { class: "field" }, name), h("div", { class: "row" }, go, btn("انصراف", "", () => close())));
+}
+
+// ---------- guide: connecting, support and the tour ----------
+function guideView() {
+  let dev = guessDevice();
+  const box = h("div", {});
+  const open = (url) => { try { tg.openLink(url); } catch { location.href = url; } };
+  const draw = () => {
+    const g = GUIDE[dev];
+    box.replaceChildren(h("div", { class: "chips" }, Object.entries(GUIDE).map(([k, v]) => h("button", { class: `chip ${k === dev ? "on" : ""}`, onclick: () => { dev = k; draw(); } }, v.name))),
+      ...g.apps.map((a) => h("div", { class: "lrow2" }, h("b", {}, a.name), btn("دانلود", "", () => open(a.store), "link"))),
+      h("ol", { class: "steps" }, g.steps.map((t) => h("li", {}, t))));
+  };
+  draw();
+  const out = [h("div", { class: "section-title" }, "آموزش اتصال"), h("div", { class: "card" }, box)];
+  if (state.services.length) {
+    out.push(h("div", { class: "section-title" }, "اتصال یکی از سرویس‌ها"),
+      h("div", { class: "card" }, h("p", { class: "muted small" }, "با این دکمه‌ها لینک سرویس مستقیم به برنامه اضافه می‌شود:"),
+        ...state.services.slice(0, 6).map((sv) => h("div", { class: "lrow2" }, ltr(sv.email), btn("آموزش و اتصال", "primary", () => helpSheet(sv), "link")))));
+  }
+  out.push(h("div", { class: "section-title" }, "پشتیبانی"),
+    h("div", { class: "card" }, h("p", { class: "muted small" }, "سؤال یا مشکلی دارید؟ پیامتان مستقیم به پشتیبانی می‌رسد و جواب در ربات می‌آید."),
+      state.support ? btn("پیام به پشتیبانی", "primary block", () => open(state.support), "chat") : btn("پیام به پشتیبانی در ربات", "primary block", openBot, "chat"),
+      btn("راهنمای استفاده از مینی‌اپ", "ghost block", () => tour("shop", true), "gift")),
+    h("div", { class: "section-title" }, "سؤال‌های رایج"),
+    h("div", { class: "card faq" },
+      ...[["یک سرویس روی چند دستگاه کار می‌کند؟", "بله، تا سقفی که روی پلن نوشته شده. اگر سقف ندارد، محدودیتی نیست."],
+        ["حجم یا روزم تمام شد، چه کنم؟", "در «سرویس‌ها» روی سرویس بزنید و «تمدید» را انتخاب کنید؛ لینک عوض نمی‌شود."],
+        ["سرورها کار نمی‌کنند؟", "در برنامه اشتراک را به‌روز کنید و سرور دیگری را امتحان کنید. اگر درست نشد، از «آموزش و اتصال» به پشتیبانی خبر بدهید."]]
+        .map(([q, a]) => h("details", {}, h("summary", {}, q), h("p", { class: "muted" }, a)))));
+  return out;
+}
+
+// layoutTabs: [مدیریت] سرویس‌ها خرید (پنل) کیف‌پول [راهنما]; the panel tab is
+// the raised middle button and shows only while panels are on sale here.
+function layoutTabs() {
+  const have = {};
+  for (const b of tabs.querySelectorAll("button[data-tab]")) have[b.dataset.tab] = b;
+  const make = (id, label, d, cls) => have[id] || (have[id] = h("button", { "data-tab": id, class: cls || "" }, cls === "mid" ? h("span", { class: "mid-ic" }, icon(d)) : icon(d), h("span", {}, label)));
+  const order = [];
+  if (role.manage) order.push(make("manage", "مدیریت", "M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z"));
+  order.push(have.services, have.shop, have.wallet);
+  if (!role.manage) order.push(make("guide", "راهنما", "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"));
+  if (panelSale && panelSale.on) {
+    const mid = make("panel", "نمایندگی", IC.users, "mid");
+    const old = mid.querySelector(".mid-pct"); if (old) old.remove();
+    if (panelSale.promo && panelSale.promo.percent) mid.querySelector(".mid-ic").append(h("i", { class: "mid-pct" }, `${num(panelSale.promo.percent)}٪`));
+    else if (panelSale.trial) mid.querySelector(".mid-ic").append(h("i", { class: "mid-pct" }, "رایگان"));
+    order.splice(Math.floor(order.length / 2), 0, mid);
+  }
+  tabs.replaceChildren(...order.filter(Boolean));
+  tabs.classList.toggle("has-mid", !!(panelSale && panelSale.on));
+}
+
 function shop() {
-  if (!state.products.length) return [h("div", { class: "card empty" }, h("h2", {}, "فعلاً پلنی برای فروش نیست"), h("p", {}, "کمی بعد دوباره سر بزنید."))];
+  const teaser = panelTeaser();
+  const promoTop = teaser && panelSale.promo; // a running offer goes first
+  if (!state.products.length) {
+    const cc = customCard();
+    const out = [teaser, cc].filter(Boolean);
+    return out.length ? out : [h("div", { class: "card empty" }, h("h2", {}, "فعلاً پلنی برای فروش نیست"), h("p", {}, "کمی بعد دوباره سر بزنید."))];
+  }
   const cats = [...new Set(state.products.map((p) => p.category || ""))];
-  const out = [h("div", { class: "section-title" }, "پلن‌ها")];
+  const out = [];
+  if (promoTop) out.push(teaser);
+  out.push(h("div", { class: "section-title" }, "پلن‌ها"));
+  if (state.shop_text) out.push(h("div", { class: "card shop-text" }, state.shop_text));
+  const cc = customCard();
+  if (cc) out.push(cc);
   // The middle-priced plan is the suggested one.
   const priced = state.products.filter((p) => p.price > 0).sort((a, b) => a.price - b.price);
   const feat = priced.length >= 3 ? priced[Math.floor(priced.length / 2)].id : "";
@@ -312,6 +981,7 @@ function shop() {
     if (cats.length > 1) out.push(h("div", { class: "section-title sub" }, c || "سایر"));
     out.push(h("div", { class: "grid" }, state.products.filter((p) => (p.category || "") === c).map((p) => productCard(p, "", p.id === feat))));
   }
+  if (teaser && !promoTop) out.push(teaser);
   return out;
 }
 
@@ -319,7 +989,7 @@ function closeRenew() { if (renew.close) { renew.close(); renew.close = null; } 
 function renew(sv) {
   const list = state.products.filter((p) => !p.no_renew);
   const close = sheet(h("h2", {}, "تمدید ", ltr(sv.email)), h("p", { class: "muted" }, "پلن تمدید را انتخاب کنید:"),
-    ...(list.length ? list : state.products).map((p) => productCard(p, sv.email)), btn("انصراف", "ghost block", () => close()));
+    ...(list.length ? list : state.products).map((p) => productCard(p, sv.email)), customCard(sv.email), btn("انصراف", "ghost block", () => close()));
   renew.close = close;
 }
 
@@ -363,24 +1033,33 @@ async function topup(amount) {
   try {
     const r = await api("POST", "topup", { amount });
     haptic("success");
-    sheet(h("h2", {}, `شارژ #${num(r.id)} ثبت شد`), cardBox(amount), receiptSteps(),
-      btn("رفتن به ربات برای ارسال رسید", "primary block", openBot, "chat"));
+    const close = sheet(h("h2", {}, `شارژ #${num(r.id)} ثبت شد`), cardBox(amount, r.card), receiptSteps(),
+      receiptButton("topup", r.id, () => close()), btn("یا در ربات بفرستید", "ghost block", openBot, "chat"));
   } catch (e) { haptic("error"); toast(e.message); }
 }
 
 const orderStatus = { pending: ["warn", "در انتظار پرداخت"], fulfilled: ["good", "تحویل شد"], cancelled: ["", "لغو شد"] };
-function orders() {
-  if (!state.orders.length) return [h("div", { class: "card empty" }, h("h2", {}, "سفارشی ندارید"), btn("خرید سرویس", "primary block", () => setTab("shop"), "bolt"))];
-  return [h("div", { class: "section-title" }, "سفارش‌های شما"), ...state.orders.map((o) => {
+// ordersPart: open orders (waiting for payment) go above the services;
+// past ones fold away below them.
+function ordersPart(open) {
+  const list = (state.orders || []).filter((o) => (o.status === "pending") === open);
+  if (!list.length) return [];
+  const cards = list.map(orderCard);
+  if (open) return [h("div", { class: "section-title" }, "⏳ سفارش‌های در انتظار پرداخت"), ...cards];
+  return [h("details", { class: "more past-orders" }, h("summary", {}, `سفارش‌های قبلی (${num(list.length)})`), ...cards)];
+}
+function orderCard(o) {
+  {
     const [cls, label] = orderStatus[o.status] || ["", o.status];
     return h("div", { class: "card order" },
       h("div", {}, h("div", { class: "what" }, `#${num(o.id)} · ${o.product}`),
         h("div", { class: "muted small" }, date(o.created), o.amount ? ` · ${toman(o.amount)} تومان` : "", o.renew ? [" · تمدید ", ltr(o.renew)] : "")),
       h("div", { class: "order-side" }, h("span", { class: "pill " + cls }, label),
+        o.needs_receipt ? receiptButton("order", o.id, () => load(false), "small") : null,
         o.status === "pending" ? btn("لغو", "ghost small", async () => {
           try { await api("POST", "cancel/" + o.id); toast("لغو شد"); await load(false); } catch (e) { toast(e.message); }
         }) : null));
-  })];
+  }
 }
 
 async function link(value) {
@@ -400,29 +1079,72 @@ function celebrate(msg) {
   setTimeout(() => box.remove(), 1600);
 }
 
+// avatar: the customer's Telegram photo, else a coloured initial.
+function avatar(u, initials) {
+  const url = (tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.photo_url) || u.photo_url || "";
+  if (/^https:\/\/t\.me\//.test(url)) {
+    const img = h("img", { class: "av photo", src: url, alt: "" });
+    img.addEventListener("error", () => img.replaceWith(h("div", { class: "av" }, initials)));
+    return img;
+  }
+  return h("div", { class: "av" }, initials);
+}
+
 function render() {
+  if (!state) { // management only (the store is closed)
+    app.replaceChildren(h("header", { class: "hello" }, h("div", { class: "av" }, (role.first_name || "D").slice(0, 1)),
+      h("div", { class: "hello-t" }, h("p", {}, role.first_name ? `سلام ${role.first_name} 👋` : "سلام 👋"), h("h1", {}, "مدیریت"))),
+      h("div", { class: "view" }, ...manageView()));
+    tabs.hidden = true;
+    return;
+  }
   const u = state.user || {};
   const name = u.first_name || "";
   const initials = (name || "D").slice(0, 1);
-  // A reseller's store wears its brand: accent colour and logo.
-  if (state.accent && /^#[0-9a-f]{6}$/i.test(state.accent)) { document.documentElement.style.setProperty("--ion", state.accent); document.documentElement.style.setProperty("--ion-2", state.accent); document.documentElement.style.setProperty("--on-ion", "#fff"); }
+  // A reseller's store wears its brand: a theme, else its accent colour, and its logo.
+  const THEMES = { teal: ["#22d3ee", "#3b82f6"], emerald: ["#34d399", "#059669"], rose: ["#fb7185", "#e11d48"], coral: ["#fb923c", "#f43f5e"] };
+  const root = document.documentElement.style;
+  if (THEMES[state.theme]) { root.setProperty("--ion", THEMES[state.theme][0]); root.setProperty("--ion-2", THEMES[state.theme][1]); root.setProperty("--on-ion", "#fff"); }
+  else if (state.accent && /^#[0-9a-f]{6}$/i.test(state.accent)) { root.setProperty("--ion", state.accent); root.setProperty("--ion-2", state.accent); root.setProperty("--on-ion", "#fff"); }
   const head = h("header", { class: "hello" },
-    state.logo && /^data:image\//.test(state.logo) ? h("img", { class: "av logo", src: state.logo, alt: "" }) : h("div", { class: "av" }, initials),
-    h("div", { class: "hello-t" }, h("p", {}, name ? `سلام ${name} 👋` : "سلام 👋"), h("h1", {}, state.title || "Dark VPN")),
+    avatar(u, initials),
+    h("div", { class: "hello-t" }, h("p", {}, name ? `سلام ${name} 👋` : "سلام 👋"),
+      h("h1", {}, state.logo && /^data:image\//.test(state.logo) ? h("img", { class: "brand-logo", src: state.logo, alt: "" }) : null, state.title || (state.reseller ? "فروشگاه" : "Dark VPN"))),
     h("button", { class: "wallet-chip", onclick: () => { tap(); setTab("wallet"); } }, icon(IC.wallet), h("span", {}, `${toman(state.toman || 0)}`)));
-  const body = { services, shop, wallet, orders }[tab]();
-  app.replaceChildren(head, state.announce ? h("div", { class: "announce" }, state.announce) : "", h("div", { class: "view" }, ...body));
+  const body = tab === "manage" && role.manage && typeof manageView === "function" ? manageView() : ({ services, shop, wallet, panel: panelView, guide: guideView }[tab] || services)();
+  const enter = render.last !== tab; render.last = tab; // a new tab slides in; a refresh of the same tab does not
+  app.replaceChildren(head, state.announce ? h("div", { class: "announce" }, state.announce) : "", h("div", { class: `view ${enter ? "enter" : ""}` }, ...body));
   tabs.hidden = false;
   for (const b of tabs.querySelectorAll("button")) b.setAttribute("aria-current", b.dataset.tab === tab ? "page" : "false");
 }
 
-function setTab(t) { tab = t; render(); window.scrollTo({ top: 0 }); }
+function setTab(t) { tab = t; render(); window.scrollTo({ top: 0 }); syncBack(); if (t === "manage") setTimeout(() => tour("manage"), 400); }
 tabs.addEventListener("click", (e) => { const b = e.target.closest("button[data-tab]"); if (b) { try { tg.HapticFeedback.selectionChanged(); } catch {} setTab(b.dataset.tab); } });
 
+// loadManage brings in the management screens (managers only).
+function loadManage() {
+  return new Promise((res) => {
+    const css = document.createElement("link"); css.rel = "stylesheet"; css.href = "manage.css"; document.head.append(css);
+    const add = (src, next) => { const js = document.createElement("script"); js.src = src; js.onload = next; js.onerror = next; document.head.append(js); };
+    add("manage.js", () => add("manage2.js", res)); // manage2.js: credit, sellers, bot, cards, plans, tickets, reports
+  });
+}
+
 async function load(first = true) {
-  try { state = await api("GET", "me"); render(); }
+  if (first) {
+    try { role = await api("GET", "role"); } catch { role = { manage: false, store: true }; }
+    if (role.manage) {
+      await loadManage();
+      if (new URLSearchParams(location.search).get("m") === "1" || !role.store) tab = "manage";
+      if (new URLSearchParams(location.search).get("v") === "setup" && typeof M === "object") { tab = "manage"; M.view = "setup"; }
+      if (!role.store) { state = null; render(); return; }
+    }
+  }
+  if (first) layoutTabs();
+  try { state = await api("GET", "me"); render(); if (first) { loadPanels(); loadWheel(); } setTimeout(() => tour(tab === "manage" ? "manage" : "shop"), 600); }
   catch (e) {
     if (!first) { toast(e.message); return; }
+    if (role.manage) { state = null; tab = "manage"; render(); return; }
     const msg = e.status === 401 ? "این صفحه را از داخل ربات تلگرام باز کنید." : e.status === 503 ? "فروشگاه فعلاً بسته است." : e.message;
     app.replaceChildren(h("div", { class: "error-page" }, h("div", { class: "glow-mark" }, icon(IC.shield)), h("h1", {}, "Dark VPN"), h("p", {}, msg)));
   }

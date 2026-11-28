@@ -16,9 +16,12 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
 	"flag"
@@ -137,8 +140,11 @@ func main() {
 		go s.RunResets(ctx)
 		go s.RunAutoRenew(ctx)
 		go s.RunWebhooks(ctx)
+		go s.RunAPIWebhooks(ctx)
 		go s.RunSystemWatch(ctx)
 		go s.RunInboundLimits(ctx)
+		hubcore.SetHubIPs(*hosts)
+		go s.RunLegacy(ctx, cert)
 		var cliOwners []int64
 		for _, f := range strings.Split(*tgOwners, ",") {
 			if n, err := strconv.ParseInt(strings.TrimSpace(f), 10, 64); err == nil {
@@ -152,6 +158,47 @@ func main() {
 		hubcore.SetCustomerNotify(tgc.tell)
 		rbots := &repBots{store: s, subBase: *subBase, parent: ctx, running: map[string]*repBot{}}
 		hubcore.SetSellerNotify(rbots.tell)
+		hubcore.SetAppReceipt(func(ctx context.Context, seller string, chat int64, name, kind string, id int64, img []byte) error {
+			b := tgc.current()
+			if seller != "" {
+				rbots.mu.Lock()
+				if rb := rbots.running[seller]; rb != nil {
+					b = rb.bot
+				}
+				rbots.mu.Unlock()
+			}
+			if b == nil {
+				return fmt.Errorf("bot is off")
+			}
+			return b.AppReceipt(ctx, chat, name, kind, id, img)
+		})
+		// The bot a seller's Mini App speaks through: its own, or the main bot.
+		sellerBot := func(seller string) *tgbot.Bot {
+			if seller == "" {
+				return tgc.current()
+			}
+			rbots.mu.Lock()
+			defer rbots.mu.Unlock()
+			if rb := rbots.running[seller]; rb != nil {
+				return rb.bot
+			}
+			return nil
+		}
+		hubcore.SetAppBot(hubcore.AppBot{
+			Audience: func(ctx context.Context, seller string) map[string]int {
+				if b := sellerBot(seller); b != nil {
+					return b.AppAudience(ctx)
+				}
+				return nil
+			},
+			Broadcast: func(ctx context.Context, seller string, chat int64, text, audience string) (int, error) {
+				b := sellerBot(seller)
+				if b == nil {
+					return 0, fmt.Errorf("bot is off")
+				}
+				return b.AppBroadcast(ctx, chat, text, audience), nil
+			},
+		})
 		go rbots.run(ctx)
 		if tok, err := os.ReadFile(*tgTokenFile); err == nil && strings.TrimSpace(string(tok)) != "" {
 			owners := s.TelegramOwners(ctx)
@@ -165,6 +212,7 @@ func main() {
 			admin := &http.Server{Addr: *adminListen, Handler: hubcore.AdminHandlerWith(s, strings.TrimSpace(string(tok)), *subBase, webui.Handler(), func(m *http.ServeMux) {
 				inst := hubcore.InstallHandler(s, hubcore.InstallConfig{DistDir: *distDir, PublicURL: *subBase, HubURL: "https://" + *listen, CAFile: filepath.Join(*tlsDir, "ca.pem")})
 				m.Handle("GET /install/", inst)
+				m.HandleFunc("POST /tgwh/{rep}", rbots.webhook) // resellers' bots on a webhook
 				mig := hubcore.DarkOldHandler(s)
 				m.Handle("GET /migrate/", mig)
 				m.Handle("POST /migrate/", mig)
@@ -525,6 +573,54 @@ type repBot struct {
 	token  string
 	bot    *tgbot.Bot
 	cancel context.CancelFunc
+	api    *tgbot.HTTPAPI
+	// On a webhook (setting tg_webhook_base): updates arrive at
+	// /tgwh/<rep> and go through hook; nil = long polling.
+	hook   chan tgbot.Update
+	secret string
+	base   string // the webhook base it started with ("" = polling)
+}
+
+// webhookBase is where Telegram can reach this hub over HTTPS on a port it
+// accepts (443, 80, 88 or 8443), e.g. https://hub.example.com; "" = poll.
+func (r *repBots) webhookBase(ctx context.Context) string {
+	b := strings.TrimRight(strings.TrimSpace(r.store.Setting(ctx, "tg_webhook_base")), "/")
+	if !strings.HasPrefix(b, "https://") {
+		return ""
+	}
+	return b
+}
+
+// hookSecret is the header Telegram sends with a bot's updates.
+func hookSecret(token string) string {
+	h := sha256.Sum256([]byte("dark-hub2 webhook " + token))
+	return hex.EncodeToString(h[:16])
+}
+
+// webhook takes one update for a reseller's bot from Telegram.
+func (r *repBots) webhook(w http.ResponseWriter, req *http.Request) {
+	r.mu.Lock()
+	b := r.running[req.PathValue("rep")]
+	r.mu.Unlock()
+	if b == nil || b.hook == nil {
+		http.NotFound(w, req)
+		return
+	}
+	if subtle.ConstantTimeCompare([]byte(req.Header.Get("X-Telegram-Bot-Api-Secret-Token")), []byte(b.secret)) != 1 {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	var u tgbot.Update
+	if err := json.NewDecoder(http.MaxBytesReader(w, req.Body, 1<<20)).Decode(&u); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	select {
+	case b.hook <- u:
+		w.WriteHeader(http.StatusOK)
+	case <-time.After(5 * time.Second):
+		http.Error(w, "busy", http.StatusServiceUnavailable) // Telegram sends it again
+	}
 }
 
 func (r *repBots) run(ctx context.Context) {
@@ -545,13 +641,23 @@ func (r *repBots) reconcile(ctx context.Context) {
 	for _, c := range r.store.RepBotsAll(ctx) {
 		want[c.Rep] = c.Token
 	}
+	base := r.webhookBase(ctx)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for rep, b := range r.running {
-		if want[rep] != b.token {
+		// A changed token, or a switch between webhook and polling: restart.
+		if want[rep] != b.token || b.base != base {
 			b.cancel()
 			delete(r.running, rep)
 			hubcore.SetRepBotStatus(rep, false, "", "")
+			if b.hook != nil && want[rep] != b.token {
+				// A bot that leaves: Telegram stops posting to us.
+				go func(api *tgbot.HTTPAPI) {
+					c, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+					defer cancel()
+					_ = api.DeleteWebhook(c)
+				}(b.api)
+			}
 		}
 	}
 	for rep, tok := range want {
@@ -569,10 +675,27 @@ func (r *repBots) reconcile(ctx context.Context) {
 		}
 		bctx, bcancel := context.WithCancel(r.parent)
 		b := &tgbot.Bot{Store: r.store, API: api, Owners: map[int64]bool{}, SubBase: r.subBase, Seller: rep}
-		r.running[rep] = &repBot{token: tok, bot: b, cancel: bcancel}
+		rb := &repBot{token: tok, bot: b, cancel: bcancel, api: api, base: base}
+		if base != "" {
+			rb.secret = hookSecret(tok)
+			cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+			err := api.SetWebhook(cctx, base+"/tgwh/"+rep, rb.secret)
+			cancel()
+			if err == nil {
+				rb.hook = make(chan tgbot.Update, 64)
+			} else {
+				log.Printf("reseller bot for %s: webhook: %v; polling instead", rep, err)
+			}
+		}
+		r.running[rep] = rb
 		hubcore.SetRepBotStatus(rep, true, user, "")
-		log.Printf("reseller bot for %s on (@%s)", rep, user)
-		go b.Run(bctx)
+		if rb.hook != nil {
+			log.Printf("reseller bot for %s on (@%s), webhook", rep, user)
+			go b.RunHook(bctx, rb.hook)
+		} else {
+			log.Printf("reseller bot for %s on (@%s)", rep, user)
+			go b.Run(bctx)
+		}
 	}
 }
 

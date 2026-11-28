@@ -52,6 +52,31 @@ type Bot struct {
 	menuSet    bool
 	// SyncSchedule sends scheduled broadcasts inside Tick (tests).
 	SyncSchedule bool
+
+	annMu    sync.Mutex           // one announceOrders at a time
+	rcptSeen map[string]time.Time // receipt already sent to the admins, until when
+}
+
+// receiptOnce tells whether admins should see this receipt: a customer often
+// sends the same payment as an album or twice in a row, and each photo used
+// to reach the admins again. Within 10 minutes only the first one does.
+func (b *Bot) receiptOnce(key string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	now := b.now()
+	if b.rcptSeen == nil {
+		b.rcptSeen = map[string]time.Time{}
+	}
+	for k, until := range b.rcptSeen {
+		if now.After(until) {
+			delete(b.rcptSeen, k)
+		}
+	}
+	if until, ok := b.rcptSeen[key]; ok && now.Before(until) {
+		return false
+	}
+	b.rcptSeen[key] = now.Add(10 * time.Minute)
+	return true
 }
 
 func (b *Bot) logf(f string, a ...any) {
@@ -75,10 +100,17 @@ func gb(n int64) string {
 	if n < 0 {
 		return "نامحدود"
 	}
-	return strconv.FormatFloat(float64(n)/(1<<30), 'f', 2, 64) + " GB"
+	g := float64(n) / (1 << 30)
+	if g == float64(int64(g)) {
+		return faInt(int64(g)) + " گیگ"
+	}
+	return strings.ReplaceAll(faNum(strings.TrimRight(strings.TrimRight(strconv.FormatFloat(g, 'f', 2, 64), "0"), ".")), ".", "٫") + " گیگ"
 }
 
-func money(n int64) string {
+// money is an amount for people: Persian digits, grouped.
+func money(n int64) string { return faMoney(n) }
+
+func groupLatin(n int64) string {
 	s := strconv.FormatInt(n, 10)
 	var out []byte
 	for i := 0; i < len(s); i++ {
@@ -114,6 +146,45 @@ func (b *Bot) init() {
 
 // Run long-polls until ctx ends, and runs the background announcers.
 func (b *Bot) Run(ctx context.Context) {
+	b.start(ctx)
+	// getUpdates refuses to work while a webhook is set (a bot that ran on
+	// one before): back to polling.
+	if d, ok := b.API.(interface{ DeleteWebhook(context.Context) error }); ok {
+		_ = d.DeleteWebhook(ctx)
+	}
+	var offset int64
+	for ctx.Err() == nil {
+		ups, err := b.API.Updates(ctx, offset)
+		if err != nil {
+			if ctx.Err() == nil {
+				b.logf("tgbot: %v", err)
+				time.Sleep(5 * time.Second)
+			}
+			continue
+		}
+		for _, u := range ups {
+			offset = u.ID + 1
+			b.Handle(ctx, u)
+		}
+	}
+}
+
+// RunHook handles updates a webhook delivers (one at a time, in order)
+// until ctx ends, and runs the background announcers.
+func (b *Bot) RunHook(ctx context.Context, ups <-chan Update) {
+	b.start(ctx)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case u := <-ups:
+			b.Handle(ctx, u)
+		}
+	}
+}
+
+// start prepares the bot and starts its background announcers.
+func (b *Bot) start(ctx context.Context) {
 	b.init()
 	if b.Seller == "" { // the panel's main bot keeps the shared state
 		b.Store.TgFinishInterrupted(ctx)
@@ -131,21 +202,6 @@ func (b *Bot) Run(ctx context.Context) {
 			{"report", "گزارش امروز"}, {"client", "اطلاعات یک کلاینت"}, {"broadcast", "پیام همگانی"}, {"help", "راهنما"}})
 	}
 	go b.background(ctx)
-	var offset int64
-	for ctx.Err() == nil {
-		ups, err := b.API.Updates(ctx, offset)
-		if err != nil {
-			if ctx.Err() == nil {
-				b.logf("tgbot: %v", err)
-				time.Sleep(5 * time.Second)
-			}
-			continue
-		}
-		for _, u := range ups {
-			offset = u.ID + 1
-			b.Handle(ctx, u)
-		}
-	}
 }
 
 func (b *Bot) background(ctx context.Context) {
@@ -173,6 +229,7 @@ func (b *Bot) Tick(ctx context.Context) {
 		b.deliverTickets(ctx)
 		b.deliverReminders(ctx)
 		b.remindTrials(ctx)
+		b.remindBills(ctx)
 		return
 	}
 	b.syncMenuButton(ctx)
@@ -188,6 +245,8 @@ func (b *Bot) Tick(ctx context.Context) {
 	b.deliverTickets(ctx)
 	b.deliverReminders(ctx)
 	b.remindTrials(ctx)
+	b.remindBills(ctx)
+	b.repTrialPanels(ctx)
 }
 
 func (b *Bot) send(ctx context.Context, chat int64, text string, kb *Keyboard) int64 {
@@ -254,8 +313,15 @@ func (b *Bot) onMessage(ctx context.Context, m *Message) {
 	name := strings.TrimSpace(m.From.FirstName + " " + m.From.LastName)
 	_ = b.Store.TgTouch(ctx, chat, name, m.From.Username)
 	b.Store.TgTouchBot(ctx, b.Seller, chat)
+	if b.banned(ctx, chat) {
+		b.send(ctx, chat, "⛔️ دسترسی شما به این ربات محدود شده است.", nil)
+		return
+	}
 	if m.Paid != nil {
 		b.onPaid(ctx, chat, name, m.Paid)
+		return
+	}
+	if m.Contact != nil && b.onContact(ctx, chat, m) {
 		return
 	}
 	text := strings.TrimSpace(m.Text)
@@ -279,12 +345,18 @@ func (b *Bot) onMessage(ctx context.Context, m *Message) {
 			return
 		}
 	}
+	if len(m.Photo) > 0 && b.peekAwait(chat) == "support" {
+		// A picture for support (a screenshot of an error), not a receipt.
+		b.takeAwait(chat)
+		b.ticketPhoto(ctx, chat, name, m.From.Username, text, m.Photo[len(m.Photo)-1].FileID)
+		return
+	}
 	if len(m.Photo) > 0 && !(b.Owners[chat] && b.peekAwait(chat) == "broadcast") {
 		if w := b.peekAwait(chat); strings.HasPrefix(w, "P:receipt:") {
 			if b.repSaleReceipt(ctx, chat, name, m.Photo[len(m.Photo)-1].FileID, w) {
 				return
 			}
-		} else if b.onReceipt(ctx, chat, name, m.Photo[len(m.Photo)-1].FileID, w) {
+		} else if p := m.Photo[len(m.Photo)-1]; b.onReceipt(ctx, chat, name, photoRef{ID: p.FileID, Uniq: p.UniqueID}, w) {
 			return
 		} else if w == "" && b.repSaleReceipt(ctx, chat, name, m.Photo[len(m.Photo)-1].FileID, "") {
 			return
@@ -294,7 +366,7 @@ func (b *Bot) onMessage(ctx context.Context, m *Message) {
 		if ce := m.CustomEmoji(); len(ce) > 0 {
 			n, err := b.Store.AddEmoji(ctx, ce, false)
 			if err != nil {
-				b.send(ctx, chat, "ذخیره نشد: "+esc(err.Error()), nil)
+				b.send(ctx, chat, "ذخیره نشد: "+esc(faErr(err)), nil)
 				return
 			}
 			var keys []string
@@ -358,6 +430,10 @@ func (b *Bot) onMessage(ctx context.Context, m *Message) {
 		b.menu(ctx, chat)
 		return
 	}
+	if code, ok := strings.CutPrefix(text, "/start rsinv_"); ok {
+		b.claimInvite(ctx, chat, name, m.From.Username, code)
+		return
+	}
 	if code, ok := strings.CutPrefix(text, "/start rep_"); ok {
 		rep, err := b.Store.ClaimTgLinkCode(ctx, strings.TrimSpace(code), chat)
 		if err != nil {
@@ -387,7 +463,7 @@ func (b *Bot) onMessage(ctx context.Context, m *Message) {
 		}
 		return
 	}
-	if rep, role := b.Store.TgRepRole(ctx, chat); rep != "" && (b.Seller == "" || rep == b.Seller) {
+	if rep, role := b.repRole(ctx, chat); rep != "" && b.repInScope(ctx, rep) {
 		if w := b.peekAwait(chat); strings.HasPrefix(w, "r:") && !strings.HasPrefix(text, "/") {
 			b.takeAwait(chat)
 			if b.repInput(ctx, chat, rep, role, w, text) {
@@ -398,12 +474,22 @@ func (b *Bot) onMessage(ctx context.Context, m *Message) {
 			b.repKey(ctx, chat, rep, role, act)
 			return
 		}
-		if (text == "/start" || text == "/help" || text == "/admin" || text == "/panel") && b.repMode(ctx, chat) {
-			b.repHome(ctx, chat, rep, role)
-			b.ensureRepKeyboard(ctx, chat)
+		if text == "/start wallet" {
+			b.repWallet(ctx, chat)
 			return
 		}
-		if b.repMessage(ctx, chat, rep, role, text) {
+		if (text == "/start" || text == "/help" || text == "/admin" || text == "/panel") && b.repMode(ctx, chat) {
+			b.repHome(ctx, chat, rep, role)
+			if text == "/start" {
+				b.refreshRepKeyboard(ctx, chat)
+			} else {
+				b.ensureRepKeyboard(ctx, chat)
+			}
+			return
+		}
+		// In customer mode /start is the customer's menu (with the way back),
+		// not the reseller's command help.
+		if !(text == "/start" && !b.repMode(ctx, chat)) && b.repMessage(ctx, chat, rep, role, text) {
 			return
 		}
 	}
@@ -440,6 +526,7 @@ func (b *Bot) onMessage(ctx context.Context, m *Message) {
 		}
 		b.menu(ctx, chat)
 		b.ensureKeyboard(ctx, chat)
+		b.refreshRepKeyboard(ctx, chat)
 		return
 	case "/buy":
 		b.shop(ctx, chat)
@@ -470,6 +557,11 @@ func (b *Bot) onMessage(ctx context.Context, m *Message) {
 		b.ticket(ctx, chat, name, m.From.Username, arg)
 		return
 	}
+	if what := b.peekAwait(chat); strings.HasPrefix(what, "last4:") && text != "" && !strings.HasPrefix(text, "/") {
+		b.takeAwait(chat)
+		b.takeLast4(ctx, chat, strings.TrimPrefix(what, "last4:"), text)
+		return
+	}
 	if what := b.peekAwait(chat); what == "topamt" && text != "" && !strings.HasPrefix(text, "/") {
 		b.takeAwait(chat)
 		b.startTopup(ctx, chat, text)
@@ -478,6 +570,11 @@ func (b *Bot) onMessage(ctx context.Context, m *Message) {
 	if what := b.peekAwait(chat); strings.HasPrefix(what, "coupon:") && text != "" && !strings.HasPrefix(text, "/") {
 		b.takeAwait(chat)
 		b.takeCoupon(ctx, chat, strings.TrimPrefix(what, "coupon:"), text)
+		return
+	}
+	if what := b.peekAwait(chat); strings.HasPrefix(what, "cx:") && text != "" && !strings.HasPrefix(text, "/") {
+		b.takeAwait(chat)
+		b.customTyped(ctx, chat, strings.TrimPrefix(what, "cx:"), text)
 		return
 	}
 	switch b.takeAwait(chat) {
@@ -607,6 +704,9 @@ func (b *Bot) shopIn(ctx context.Context, chat int64, cat string) {
 		if uncategorised {
 			kb.Rows = append(kb.Rows, row(cbBtn("📦 سایر بسته‌ها", "cat:-")))
 		}
+		if _, ok := b.customPlan(ctx); ok {
+			kb.Rows = append(kb.Rows, row(cbBtn("🎛 حجم و روز دلخواه", "cx:")))
+		}
 		kb.Rows = append(kb.Rows, row(cbBtn("« منوی اصلی", "home")))
 		b.send(ctx, chat, "🛍 <b>خرید سرویس</b>\n"+line+"\nیک دسته را انتخاب کنید:", kb)
 		return
@@ -638,12 +738,20 @@ func (b *Bot) shopIn(ctx context.Context, chat int64, cat string) {
 		lines = append(lines, p.ID)
 		kb.Rows = append(kb.Rows, row(cbBtn("📦 "+p.Name+" — "+productPrice(p), "prod:"+p.ID)))
 	}
-	if len(lines) == 0 {
+	_, custom := b.customPlan(ctx)
+	if len(lines) == 0 && !custom {
 		b.send(ctx, chat, "🛍 فعلاً بسته‌ای برای فروش نیست. کمی بعد سر بزنید.", homeKB)
 		return
 	}
+	if custom {
+		kb.Rows = append(kb.Rows, row(cbBtn("🎛 حجم و روز دلخواه", "cx:")))
+	}
 	kb.Rows = append(kb.Rows, row(cbBtn("« منوی اصلی", "home")))
-	b.send(ctx, chat, "🛍 <b>بسته‌ها</b>\n"+line+"\nهمهٔ بسته‌ها روی همهٔ سرورها کار می‌کنند و با یک لینک تحویل می‌شوند.\nیک بسته را انتخاب کنید:", kb)
+	intro := "همهٔ بسته‌ها روی همهٔ سرورها کار می‌کنند و با یک لینک تحویل می‌شوند.\nیک بسته را انتخاب کنید:"
+	if t := b.Store.ShopText(ctx, b.Seller); t != "" {
+		intro = esc(t) // the seller's own text above its plans
+	}
+	b.send(ctx, chat, "🛍 <b>بسته‌ها</b>\n"+line+"\n"+intro, kb)
 }
 
 func (b *Bot) buy(ctx context.Context, chat int64, productID, renew string) {
@@ -691,7 +799,14 @@ func (b *Bot) mine(ctx context.Context, chat int64) {
 			continue
 		}
 		st := b.state(c)
-		kb.Rows = append(kb.Rows, row(cbBtn(st.icon+" "+c.Email, "svc:"+e)))
+		label := st.icon + " " + b.planTitle(ctx, c)
+		if c.VolumeBytes > 0 && st.active {
+			label += " · " + sizeShort(max(c.VolumeBytes-c.Usage.Up-c.Usage.Down, 0)) + " مانده"
+		}
+		if len([]rune(label)) > 40 {
+			label = string([]rune(label)[:39]) + "…"
+		}
+		kb.Rows = append(kb.Rows, row(cbBtn(label, "svc:"+e)))
 	}
 	kb.Rows = append(kb.Rows, row(cbBtn("« منوی اصلی", "home")))
 	b.send(ctx, chat, "📦 <b>سرویس‌های شما</b>\n"+line+"\nیک سرویس را برای دیدن جزئیات انتخاب کنید:", kb)
@@ -741,6 +856,20 @@ func (b *Bot) clientCardOld(c hubcore.ClientView) string {
 }
 
 func (b *Bot) sendSub(ctx context.Context, chat int64, email string) {
+	b.sendSubKB(ctx, chat, email, nil)
+}
+
+// sendSubToCustomer is the delivery a customer gets: the link, and where to
+// go next (how to connect, the service, the menu), so nobody is left at a
+// message without buttons.
+func (b *Bot) sendSubToCustomer(ctx context.Context, chat int64, email string) {
+	b.sendSubKB(ctx, chat, email, &Keyboard{Rows: [][]Button{
+		row(cbBtn("📚 آموزش اتصال", "guide"), cbBtn("📦 مشاهدهٔ سرویس", "svc:"+email)),
+		row(cbBtn("« منوی اصلی", "home")),
+	}})
+}
+
+func (b *Bot) sendSubKB(ctx context.Context, chat int64, email string, kb *Keyboard) {
 	c, err := b.Store.ClientByEmail(ctx, email)
 	if err != nil {
 		return
@@ -751,7 +880,7 @@ func (b *Bot) sendSub(ctx context.Context, chat int64, email string) {
 			b.logf("tgbot photo: %v", err)
 		}
 	}
-	b.send(ctx, chat, "لینک اشتراک (در v2rayNG، Hiddify یا Streisand وارد کنید):\n<code>"+esc(url)+"</code>", nil)
+	b.send(ctx, chat, "لینک اشتراک (در v2rayNG، Hiddify یا Streisand وارد کنید):\n<code>"+esc(url)+"</code>", kb)
 }
 
 func (b *Bot) link(ctx context.Context, chat int64, tokenOrURL string) {
@@ -771,6 +900,9 @@ func (b *Bot) onCallback(ctx context.Context, q *CallbackQuery) {
 		return
 	}
 	if b.repCallback(ctx, chat, q.Data) {
+		return
+	}
+	if b.banned(ctx, chat) {
 		return
 	}
 	if b.shopCallback(ctx, chat, q.Data) {
@@ -805,6 +937,12 @@ func (b *Bot) onCallback(ctx context.Context, q *CallbackQuery) {
 		return
 	}
 	if b.repSaleCallback(ctx, q) {
+		return
+	}
+	if b.customCallback(ctx, chat, q.Data) {
+		return
+	}
+	if b.growCallback(ctx, q) {
 		return
 	}
 	mine := func() bool { return b.ownsClient(ctx, chat, rest) || b.Owners[chat] }
@@ -848,7 +986,7 @@ func (b *Bot) onCallback(ctx context.Context, q *CallbackQuery) {
 			pid = ""
 		}
 		if err := b.Store.SetAutoRenew(ctx, chat, email, pid); err != nil {
-			b.send(ctx, chat, "این تنظیم انجام نشد: "+esc(err.Error()), homeKB)
+			b.send(ctx, chat, "این تنظیم انجام نشد: "+esc(faErr(err)), homeKB)
 			return
 		}
 		b.showAutoRenew(ctx, chat, email)
@@ -897,6 +1035,29 @@ func (b *Bot) onCallback(ctx context.Context, q *CallbackQuery) {
 		}
 	case "trial":
 		b.trial(ctx, chat)
+	case "spin":
+		b.spin(ctx, chat)
+	case "more":
+		b.moreMenu(ctx, chat)
+	case "pwx": // confirm before turning a service off
+		if mine() {
+			b.send(ctx, chat, "⏸ <b>خاموش کردن موقت سرویس</b>\n"+line+"\nسرویس <code>"+esc(rest)+"</code> خاموش می‌شود و تا وقتی خودتان روشنش نکنید وصل نمی‌شود.\n\n⚠️ زمان سرویس در این مدت متوقف نمی‌شود؛ حجم مصرف نمی‌شود.",
+				&Keyboard{Rows: [][]Button{row(Button{Text: "⏸ بله، خاموش شود", Data: "pwoff:" + rest, Style: "danger"}, cbBtn("« انصراف", "svc:"+rest))}})
+		}
+	case "pwoff", "pwon":
+		if !mine() {
+			return
+		}
+		if err := b.Store.CustomerSetOn(ctx, rest, verb == "pwon"); err != nil {
+			b.send(ctx, chat, "این سرویس را پشتیبانی خاموش کرده است؛ برای روشن کردن با پشتیبانی در تماس باشید.", &Keyboard{Rows: [][]Button{row(cbBtn("💬 پشتیبانی", "support"), cbBtn("« سرویس", "svc:"+rest))}})
+			return
+		}
+		if verb == "pwon" {
+			b.send(ctx, chat, "▶️ سرویس روشن شد و همین حالا وصل می‌شود.", nil)
+		} else {
+			b.send(ctx, chat, "⏸ سرویس خاموش شد. هر وقت خواستید از همین صفحه روشنش کنید.", nil)
+		}
+		b.showService(ctx, chat, rest)
 	case "invite":
 		b.invite(ctx, chat)
 	case "wallet":
@@ -931,7 +1092,7 @@ func (b *Bot) onCallback(ctx context.Context, q *CallbackQuery) {
 			b.sendQR(ctx, chat, rest)
 		}
 	case "radm":
-		if rep, role := b.Store.TgRepRole(ctx, chat); rep != "" && role == "owner" {
+		if rep, role := b.repRole(ctx, chat); rep != "" && role == "owner" {
 			id, _ := strconv.ParseInt(rest, 10, 64)
 			_ = b.Store.RemoveTgRepAdmin(ctx, rep, id)
 			b.send(ctx, chat, "حذف شد.", nil)
@@ -940,7 +1101,7 @@ func (b *Bot) onCallback(ctx context.Context, q *CallbackQuery) {
 	case "ok", "no":
 		by := b.owner()
 		if !b.Owners[chat] {
-			rep, role := b.Store.TgRepRole(ctx, chat)
+			rep, role := b.repRole(ctx, chat)
 			if rep == "" || role == "support" {
 				return
 			}
@@ -950,13 +1111,13 @@ func (b *Bot) onCallback(ctx context.Context, q *CallbackQuery) {
 		if verb == "ok" {
 			email, err := b.Store.FulfillOrder(ctx, by, id)
 			if err != nil {
-				b.send(ctx, chat, fmt.Sprintf("تحویل سفارش #%d ممکن نشد: %s", id, esc(err.Error())), nil)
+				b.send(ctx, chat, fmt.Sprintf("تحویل سفارش #%d ممکن نشد: %s", id, esc(faErr(err))), nil)
 				return
 			}
-			b.send(ctx, chat, fmt.Sprintf("✅ سفارش #%d تحویل شد: <code>%s</code>", id, esc(email)), &Keyboard{Rows: [][]Button{{{Text: "لینک و QR", Data: "sub:" + email}}}})
+			b.send(ctx, chat, fmt.Sprintf("✅ سفارش #%s تحویل شد: <code>%s</code>", faInt(id), esc(email)), &Keyboard{Rows: [][]Button{{{Text: "لینک و QR", Data: "sub:" + email}}}})
 		} else {
 			if err := b.Store.CancelOrder(ctx, by, id); err != nil {
-				b.send(ctx, chat, fmt.Sprintf("لغو سفارش #%d ممکن نشد: %s", id, esc(err.Error())), nil)
+				b.send(ctx, chat, fmt.Sprintf("لغو سفارش #%d ممکن نشد: %s", id, esc(faErr(err))), nil)
 				return
 			}
 			b.send(ctx, chat, fmt.Sprintf("سفارش #%d لغو شد.", id), nil)
@@ -1017,7 +1178,7 @@ func (b *Bot) ownerMessage(ctx context.Context, m *Message, text string) bool {
 		}
 		bal, err := b.Store.WalletAdjust(ctx, chat, delta, strings.Join(f[2:], " "))
 		if err != nil {
-			b.send(ctx, m.Chat.ID, "انجام نشد: "+esc(err.Error()), nil)
+			b.send(ctx, m.Chat.ID, "انجام نشد: "+esc(faErr(err)), nil)
 			return true
 		}
 		b.send(ctx, m.Chat.ID, fmt.Sprintf("کیف پول %d: %+d⭐ — موجودی %d⭐", chat, delta, bal), nil)
@@ -1101,6 +1262,13 @@ func (b *Bot) orderCard(ctx context.Context, o hubcore.Order) string {
 }
 
 func (b *Bot) announceOrders(ctx context.Context) {
+	// Called from the ticker and right after payments and approvals; two
+	// runs at once (or two bots) must not tell the same order twice, so each
+	// order is claimed in the database before anything is sent.
+	if !b.annMu.TryLock() {
+		return
+	}
+	defer b.annMu.Unlock()
 	if news, err := b.Store.OrdersToAnnounce(ctx); err == nil {
 		cardOn := b.cardOn(ctx)
 		for _, o := range news {
@@ -1109,6 +1277,9 @@ func (b *Bot) announceOrders(ctx context.Context) {
 			}
 			if cardOn && o.Seller == b.Seller && !o.HasReceipt && o.Amount > 0 && strings.HasPrefix(o.Buyer, "tg:") {
 				continue // announced with the receipt photo
+			}
+			if !b.Store.ClaimOrderAnnounce(ctx, o.ID, false) {
+				continue // someone else announced it meanwhile
 			}
 			if o.Seller == b.Seller {
 				b.notify(ctx, "orders", b.orderCard(ctx, o), orderButtons(o.ID))
@@ -1119,7 +1290,6 @@ func (b *Bot) announceOrders(ctx context.Context) {
 					b.send(ctx, chat, b.orderCard(ctx, o), orderButtons(o.ID))
 				}
 			}
-			b.Store.MarkOrderAnnounced(ctx, o.ID, false)
 		}
 	}
 	if done, err := b.Store.DeliveriesToAnnounce(ctx); err == nil {
@@ -1127,12 +1297,15 @@ func (b *Bot) announceOrders(ctx context.Context) {
 			if !b.handles(o.Seller) {
 				continue
 			}
+			if !b.Store.ClaimOrderAnnounce(ctx, o.ID, true) {
+				continue
+			}
 			chat, ok := hubcore.TgChatOfBuyer(o.Buyer)
 			if ok {
 				if o.Status == "fulfilled" {
 					b.typing(ctx, chat, "⏳ در حال آماده‌سازی سرویس شما…")
 					b.celebrate(ctx, chat, fmt.Sprintf("🎉 سفارش #%s آماده شد! سرویس شما فعال است.", faInt(o.ID)), nil, EffectParty)
-					b.sendSub(ctx, chat, o.ClientEmail)
+					b.sendSubToCustomer(ctx, chat, o.ClientEmail)
 				} else {
 					msg := fmt.Sprintf("❌ سفارش <b>#%s</b> لغو شد.", faInt(o.ID))
 					if o.HasReceipt {
@@ -1141,7 +1314,6 @@ func (b *Bot) announceOrders(ctx context.Context) {
 					b.send(ctx, chat, msg, &Keyboard{Rows: [][]Button{row(cbBtn("💬 پشتیبانی", "support"), cbBtn("« منو", "home"))}})
 				}
 			}
-			b.Store.MarkOrderAnnounced(ctx, o.ID, true)
 		}
 	}
 }
@@ -1232,8 +1404,8 @@ func (b *Bot) statusText(ctx context.Context) string {
 			}
 		}
 	}
-	return fmt.Sprintf("📡 نودها %d/%d آنلاین\n%s\n\n👥 کلاینت فعال %d از %d — آنلاین الان %d\n📶 ترافیک امروز %s",
-		o.NodesOnline, o.Nodes, strings.Join(lines, "\n"), o.ClientsActive, o.Clients, o.OnlineUsers, gb(o.TrafficToday))
+	return fmt.Sprintf("📡 نودها %s/%s آنلاین\n%s\n\n👥 کلاینت فعال %s از %s — آنلاین الان %s\n📶 ترافیک امروز %s",
+		faInt(int64(o.NodesOnline)), faInt(int64(o.Nodes)), strings.Join(lines, "\n"), faInt(int64(o.ClientsActive)), faInt(int64(o.Clients)), faInt(int64(o.OnlineUsers)), gb(o.TrafficToday))
 }
 
 func (b *Bot) reportText(ctx context.Context) string {
@@ -1247,7 +1419,7 @@ func (b *Bot) reportText(ctx context.Context) string {
 			revenue += o.Amount
 		}
 	}
-	return fmt.Sprintf("📋 گزارش ۲۴ ساعت اخیر\n\n%s\n\n🛒 تحویل‌شده: %d سفارش — %s تومان\n⏳ در انتظار: %d", b.statusText(ctx), sold, money(revenue), len(pending))
+	return fmt.Sprintf("📋 گزارش ۲۴ ساعت اخیر\n\n%s\n\n🛒 تحویل‌شده: %s سفارش — %s تومان\n⏳ در انتظار: %s", b.statusText(ctx), faInt(int64(sold)), money(revenue), faInt(int64(len(pending))))
 }
 
 // dailyReport sends the report once a day at 09:00 Tehran time (05:30 UTC).
@@ -1336,7 +1508,7 @@ func (b *Bot) Alert(ctx context.Context, text string) { b.toOwners(ctx, text, ni
 
 // Tell sends one customer a message (auto-renew notices and the like).
 func (b *Bot) Tell(ctx context.Context, chat int64, text string) {
-	_, _ = b.API.Send(ctx, chat, text, &Keyboard{Rows: [][]Button{row(cbBtn("📦 سرویس‌های من", "mine"), cbBtn("💰 کیف پول", "wallet"))}}, 0)
+	_, _ = b.API.Send(ctx, chat, text, &Keyboard{Rows: [][]Button{row(cbBtn("📦 سرویس‌های من", "mine"), cbBtn("👛 کیف پول", "wallet"))}}, 0)
 }
 
 const repHelp = `دستورهای نماینده:
@@ -1348,6 +1520,9 @@ const repHelp = `دستورهای نماینده:
 /invite manager|sales|support — دعوت ادمین جدید`
 
 func roleName(r string) string {
+	if strings.HasPrefix(r, "custom:") {
+		return "دسترسی سفارشی"
+	}
 	return map[string]string{"owner": "نماینده", "manager": "مدیر", "sales": "فروش", "support": "پشتیبانی"}[r]
 }
 

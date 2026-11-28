@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -148,7 +149,7 @@ func (s *Store) ensureTgBotUsers() error {
 	}
 	for _, q := range []string{
 		`INSERT OR IGNORE INTO tg_bot_users(seller,chat_id,first_unix,last_unix,blocked) SELECT '',chat_id,first_unix,last_unix,blocked FROM tg_users`,
-		`INSERT OR IGNORE INTO tg_bot_users(seller,chat_id,first_unix,last_unix) SELECT c.rep_id,l.chat_id,0,0 FROM tg_links l JOIN clients c ON c.email=l.email WHERE c.rep_id<>'' AND l.chat_id<>0`,
+		`INSERT OR IGNORE INTO tg_bot_users(seller,chat_id,first_unix,last_unix) SELECT c.rep_id,l.chat_id,0,0 FROM tg_links l JOIN clients c ON c.email=l.email WHERE c.rep_id<>'' AND ` + ownerWorld + ` AND l.chat_id<>0`,
 		`INSERT OR IGNORE INTO tg_bot_users(seller,chat_id,first_unix,last_unix) SELECT seller,CAST(substr(buyer,4) AS INTEGER),0,0 FROM orders WHERE seller<>'' AND buyer LIKE 'tg:%' AND CAST(substr(buyer,4) AS INTEGER)<>0`,
 		`INSERT OR IGNORE INTO tg_bot_users(seller,chat_id,first_unix,last_unix) SELECT DISTINCT seller,chat_id,0,0 FROM toman_wallet WHERE seller<>'' AND chat_id<>0`,
 	} {
@@ -282,6 +283,9 @@ func (s *Store) SetClientTelegram(ctx context.Context, email string, chat int64)
 }
 
 func (s *Store) TgLink(ctx context.Context, chat int64, email string) error {
+	if s.TenantOfClient(ctx, email) != "" {
+		return ErrNotFound // a connected shop's customers are not the panel bots' to reach
+	}
 	_, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO tg_links(chat_id,email) VALUES(?,?)`, chat, email)
 	return err
 }
@@ -357,6 +361,22 @@ func (s *Store) MarkOrderAnnounced(ctx context.Context, id int64, buyer bool) {
 		col = "tg_buyer_notified"
 	}
 	_, _ = s.db.ExecContext(ctx, `UPDATE orders SET `+col+`=1 WHERE id=?`, id)
+}
+
+// ClaimOrderAnnounce marks an order as told (to the admins, or with buyer
+// to the buyer) and reports whether this call did it: of two bots or two
+// runs, only the one that gets true sends the message.
+func (s *Store) ClaimOrderAnnounce(ctx context.Context, id int64, buyer bool) bool {
+	col := "tg_owner_notified"
+	if buyer {
+		col = "tg_buyer_notified"
+	}
+	r, err := s.db.ExecContext(ctx, `UPDATE orders SET `+col+`=1 WHERE id=? AND `+col+`=0`, id)
+	if err != nil {
+		return false
+	}
+	n, _ := r.RowsAffected()
+	return n == 1
 }
 
 // MarkAllOrdersAnnounced is used once when the bot starts for the first
@@ -490,8 +510,12 @@ func (s *Store) SetTgRepOwners(ctx context.Context, repID string, ids []int64) e
 
 // NewTgLinkCode returns a code valid for 15 minutes.
 func (s *Store) NewTgLinkCode(ctx context.Context, repID string) (string, error) {
+	return s.newTgLinkCode(ctx, repID, 900)
+}
+
+func (s *Store) newTgLinkCode(ctx context.Context, repID string, ttl int64) (string, error) {
 	code := randomHex(8)
-	exp := s.now().Unix() + 900
+	exp := s.now().Unix() + ttl
 	return code, s.SetSetting(ctx, "tglink:"+code, repID+"|"+strconv.FormatInt(exp, 10))
 }
 
@@ -503,6 +527,14 @@ func (s *Store) ClaimTgLinkCode(ctx context.Context, code string, chat int64) (s
 	_, _ = s.db.ExecContext(ctx, `DELETE FROM settings WHERE key=?`, "tglink:"+code)
 	if !ok || exp < s.now().Unix() {
 		return "", ErrNotFound
+	}
+	// An account that already runs another panel keeps it as its main one
+	// and gets this one beside it, picked (chatpanels.go).
+	if main := s.tgRepMain(ctx, chat); main != "" && main != rep {
+		if err := s.AddChatPanel(ctx, chat, rep); err != nil {
+			return "", err
+		}
+		return rep, s.SetSetting(ctx, activeKey(chat), rep)
 	}
 	// A panel that already has a Telegram account keeps it: this one joins it.
 	owners := s.TgRepOwners(ctx, rep)
@@ -522,12 +554,20 @@ func (s *Store) ClaimTgLinkCode(ctx context.Context, code string, chat int64) (s
 
 // TgRep returns the representative bound to a chat ("" if none).
 func (s *Store) TgRep(ctx context.Context, chat int64) string {
-	var id string
-	_ = s.ro.QueryRowContext(ctx, `SELECT id FROM reps WHERE tg_chat=? AND enabled=1`, chat).Scan(&id)
-	if id == "" {
-		_ = s.ro.QueryRowContext(ctx, `SELECT r.id FROM rep_tg_owners o JOIN reps r ON r.id=o.rep_id WHERE o.chat_id=? AND r.enabled=1`, chat).Scan(&id)
+	list := s.ChatRoles(ctx, chat)
+	if a := s.ActivePanel(ctx, chat); a != "" {
+		for _, p := range list {
+			if p.Rep == a && p.Role == "owner" {
+				return a
+			}
+		}
 	}
-	return id
+	for _, p := range list {
+		if p.Role == "owner" {
+			return p.Rep
+		}
+	}
+	return ""
 }
 
 // TgRepChat returns a representative's chat (0 if not connected).
@@ -574,7 +614,38 @@ func (s *Store) ensureTgAdminSchema() error {
   added_unix INTEGER NOT NULL,
   PRIMARY KEY(rep_id, chat_id)
 )`)
-	return err
+	if err != nil {
+		return err
+	}
+	// perms: a helper's own ticked rights (comma list); "" = its role's.
+	return s.addColumn("rep_tg_admins", "perms", "TEXT NOT NULL DEFAULT ''")
+}
+
+// AdminPerms are the rights a helper can be given one by one.
+var AdminPerms = []string{"view", "link", "new", "renew", "edit", "delete", "orders", "credit", "tickets", "plans", "cards", "settings", "reports", "sellers"}
+
+// SetTgRepAdminPerms ticks a helper's rights; none = back to its role's.
+func (s *Store) SetTgRepAdminPerms(ctx context.Context, repID string, chat int64, perms []string) error {
+	ok := map[string]bool{}
+	for _, p := range AdminPerms {
+		ok[p] = true
+	}
+	var keep []string
+	seen := map[string]bool{}
+	for _, p := range perms {
+		if ok[p] && !seen[p] {
+			seen[p] = true
+			keep = append(keep, p)
+		}
+	}
+	r, err := s.db.ExecContext(ctx, `UPDATE rep_tg_admins SET perms=? WHERE rep_id=? AND chat_id=?`, strings.Join(keep, ","), repID, chat)
+	if err != nil {
+		return err
+	}
+	if n, _ := r.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // TgRepAdmin is one helper of a reseller.
@@ -582,6 +653,7 @@ type TgRepAdmin struct {
 	ChatID int64
 	Role   string
 	Name   string
+	Perms  []string // ticked rights; empty = the role's
 }
 
 func (s *Store) NewTgAdminInvite(ctx context.Context, repID, role string) (string, error) {
@@ -611,7 +683,7 @@ ON CONFLICT(rep_id,chat_id) DO UPDATE SET role=excluded.role, name=excluded.name
 }
 
 func (s *Store) TgRepAdmins(ctx context.Context, repID string) ([]TgRepAdmin, error) {
-	rows, err := s.ro.QueryContext(ctx, `SELECT chat_id,role,name FROM rep_tg_admins WHERE rep_id=? ORDER BY added_unix`, repID)
+	rows, err := s.ro.QueryContext(ctx, `SELECT chat_id,role,name,perms FROM rep_tg_admins WHERE rep_id=? ORDER BY added_unix`, repID)
 	if err != nil {
 		return nil, err
 	}
@@ -619,8 +691,12 @@ func (s *Store) TgRepAdmins(ctx context.Context, repID string) ([]TgRepAdmin, er
 	var out []TgRepAdmin
 	for rows.Next() {
 		var a TgRepAdmin
-		if err := rows.Scan(&a.ChatID, &a.Role, &a.Name); err != nil {
+		var perms string
+		if err := rows.Scan(&a.ChatID, &a.Role, &a.Name, &perms); err != nil {
 			return nil, err
+		}
+		if perms != "" {
+			a.Perms = strings.Split(perms, ",")
 		}
 		out = append(out, a)
 	}
@@ -632,19 +708,29 @@ func (s *Store) RemoveTgRepAdmin(ctx context.Context, repID string, chat int64) 
 	return err
 }
 
+// CustomCan reads a "custom:a,b,c" role: does it give what?
+func CustomCan(role, what string) (can, custom bool) {
+	list, ok := strings.CutPrefix(role, "custom:")
+	if !ok {
+		return false, false
+	}
+	for _, p := range strings.Split(list, ",") {
+		if p == what || (what == "shop" && p == "settings") {
+			return true, true
+		}
+	}
+	return false, true
+}
+
 // TgRepRole returns the reseller a chat works for and its role: "owner" for
 // the reseller's own chat, else the helper role ("" if none).
 func (s *Store) TgRepRole(ctx context.Context, chat int64) (rep, role string) {
-	if rep = s.TgRep(ctx, chat); rep != "" {
-		return rep, "owner"
-	}
-	_ = s.ro.QueryRowContext(ctx, `SELECT a.rep_id,a.role FROM rep_tg_admins a JOIN reps r ON r.id=a.rep_id WHERE a.chat_id=? AND r.enabled=1 ORDER BY a.added_unix LIMIT 1`, chat).Scan(&rep, &role)
-	return rep, role
+	return s.TgRepRoleIn(ctx, chat, "", nil)
 }
 
 // TgRepChats lists every chat that should see a reseller's order cards.
 func (s *Store) TgRepChats(ctx context.Context, repID string) []int64 {
-	out := s.TgRepOwners(ctx, repID)
+	out := append(s.TgRepOwners(ctx, repID), s.chatPanelChats(ctx, repID)...)
 	rows, err := s.ro.QueryContext(ctx, `SELECT chat_id FROM rep_tg_admins WHERE rep_id=? AND role IN ('manager','sales')`, repID)
 	if err != nil {
 		return out
@@ -656,7 +742,8 @@ func (s *Store) TgRepChats(ctx context.Context, repID string) []int64 {
 			out = append(out, c)
 		}
 	}
-	return out
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // ---- required channel membership ----

@@ -170,6 +170,12 @@ func (s *Store) PutProduct(ctx context.Context, by Principal, p Product) error {
 		if pol.MaxClientGB > 0 && p.GB > pol.MaxClientGB {
 			return fmt.Errorf("%w: the largest volume allowed is %d GB", ErrPolicy, pol.MaxClientGB)
 		}
+		if by.Role == "rep" && by.RepID == p.Seller && p.Status == "published" {
+			// A sub-seller's own plan: never below its reseller's floor.
+			if err := s.subPlanFloor(ctx, p.Seller, p); err != nil {
+				return err
+			}
+		}
 		if len(pol.Inbounds) > 0 {
 			ok := map[string]bool{}
 			for _, t := range pol.Inbounds {
@@ -188,9 +194,15 @@ func (s *Store) PutProduct(ctx context.Context, by Principal, p Product) error {
 	}
 	defer tx.Rollback()
 	var cur, curSeller string
+	var rowid any // NULL keeps an existing row's id
 	err = tx.QueryRowContext(ctx, `SELECT status,seller FROM products WHERE id=?`, p.ID).Scan(&cur, &curSeller)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
+		id, err := newRowID(ctx, tx, "products")
+		if err != nil {
+			return err
+		}
+		rowid = id
 	case err != nil:
 		return err
 	case !s.canStock(ctx, by, curSeller):
@@ -205,12 +217,12 @@ func (s *Store) PutProduct(ctx context.Context, by Principal, p Product) error {
 	if p.Seller != "" {
 		p.PriceStars = 0 // Stars go to the owner's bot only
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO products(id,seller,name,plan,gb,days,max_ips,inbounds,price,status,first_use,created_unix,price_stars,category,no_renew,per_buyer,sort)
-VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET seller=excluded.seller, name=excluded.name, plan=excluded.plan,
+	_, err = tx.ExecContext(ctx, `INSERT INTO products(rowid,id,seller,name,plan,gb,days,max_ips,inbounds,price,status,first_use,created_unix,price_stars,category,no_renew,per_buyer,sort)
+VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET seller=excluded.seller, name=excluded.name, plan=excluded.plan,
 gb=excluded.gb, days=excluded.days, max_ips=excluded.max_ips, inbounds=excluded.inbounds, price=excluded.price,
 status=excluded.status, first_use=excluded.first_use, price_stars=excluded.price_stars, category=excluded.category,
 no_renew=excluded.no_renew, per_buyer=excluded.per_buyer, sort=excluded.sort`,
-		p.ID, p.Seller, p.Name, p.Plan, p.GB, p.Days, p.MaxIPs, strings.Join(p.Inbounds, ","), p.Price, p.Status, p.FirstUse, s.now().Unix(), p.PriceStars,
+		rowid, p.ID, p.Seller, p.Name, p.Plan, p.GB, p.Days, p.MaxIPs, strings.Join(p.Inbounds, ","), p.Price, p.Status, p.FirstUse, s.now().Unix(), p.PriceStars,
 		p.Category, p.NoRenew, p.PerBuyer, p.Sort)
 	if err != nil {
 		return err
@@ -245,6 +257,9 @@ WHERE (?='owner' OR seller=? OR seller IN (SELECT id FROM reps WHERE parent_id=?
 		}
 		if by.Role != "owner" && p.Seller == "" {
 			continue
+		}
+		if isCustomProduct(p.ID) {
+			continue // a customer's own size (customplan.go): never in a list
 		}
 		out = append(out, p)
 	}
@@ -449,6 +464,7 @@ func (s *Store) CancelOrder(ctx context.Context, by Principal, id int64) error {
 		return fmt.Errorf("%w: only pending orders can be cancelled", ErrInvalid)
 	}
 	s.releaseDiscount(ctx, id)
+	s.markCardUse(ctx, OrderRef(id), "void")
 	return nil
 }
 
@@ -486,12 +502,16 @@ func (s *Store) canManageProducts(ctx context.Context, by Principal) error {
 	if by.Role == "owner" {
 		return nil
 	}
+	if by.Role == "rep" && s.IsSubSeller(ctx, by.RepID) {
+		// Its reseller decides (subplans.go).
+		if !s.subMayPlan(ctx, by.RepID) {
+			return fmt.Errorf("%w: your reseller sets your plans", ErrPolicy)
+		}
+		return nil
+	}
 	var manage bool
 	if by.Role != "rep" || s.ro.QueryRowContext(ctx, `SELECT manage_products FROM reps WHERE id=?`, by.RepID).Scan(&manage) != nil || !manage {
 		return fmt.Errorf("%w: managing products is not allowed", ErrPolicy)
-	}
-	if s.IsSubSeller(ctx, by.RepID) {
-		return fmt.Errorf("%w: sub-sellers sell the products their reseller defines", ErrPolicy)
 	}
 	return nil
 }
@@ -512,7 +532,11 @@ func (s *Store) canStock(ctx context.Context, by Principal, seller string) bool 
 // sub-sellers; a sub-seller makes none.
 func (s *Store) repMayStock(ctx context.Context, by Principal, seller string) error {
 	if s.IsSubSeller(ctx, by.RepID) {
-		return fmt.Errorf("%w: sub-sellers sell the products their reseller defines", ErrPolicy)
+		// Its own plans only, when its reseller lets it (subplans.go).
+		if seller != by.RepID || !s.subMayPlan(ctx, by.RepID) {
+			return fmt.Errorf("%w: your reseller sets your plans", ErrPolicy)
+		}
+		return nil
 	}
 	if seller != by.RepID && !s.childOf(ctx, seller, by.RepID) {
 		return fmt.Errorf("%w: unknown seller", ErrInvalid)

@@ -3,35 +3,29 @@ package hubcore
 import (
 	"context"
 	"crypto/subtle"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
 )
 
-// The partner API: a key that can make reseller panels and nothing else, so
-// another bot or a website can sell reseller panels on its own. The owner
-// makes the key in the panel and gives it limits:
+// The partner API: a key that makes and runs reseller panels and nothing
+// else, so another bot or a website can sell reseller panels on its own.
+// The owner makes the key in the panel and gives it limits:
 //
 //   - the most credit (GB and unlimited-plan units) it may ever hand out,
 //     counted over all panels it made;
 //   - a template reseller whose rules (limits, inbounds, prices) every new
-//     panel copies (none = the default rules).
+//     panel starts from (none = the default rules), and the packages of the
+//     reseller sale it may sell; a key can only tighten those rules;
+//   - scopes: deleting panels, taking credit back and reading the panels'
+//     customers are off unless the owner turns them on;
+//   - optionally the addresses it may be used from, an expiry and a rate.
 //
-// A key sees and changes only the panels it made itself. It cannot delete a
-// panel or take credit back: the owner does that in the panel. Format:
-// dp_<id>_<secret>; only the secret's hash is kept.
-//
-//	GET  /api/v2/partner                      the key: limits and what is used
-//	POST /api/v2/partner/reps                 make a panel {name, id?, username?, password?, credit_gb, units}
-//	GET  /api/v2/partner/reps                 its panels
-//	GET  /api/v2/partner/reps/{id}            one panel
-//	POST /api/v2/partner/reps/{id}/credit     add credit {credit_gb, units}
-//	POST /api/v2/partner/reps/{id}/enable     turn on
-//	POST /api/v2/partner/reps/{id}/disable    turn off
-//	POST /api/v2/partner/reps/{id}/password   a new random password
+// A key sees and changes only the panels it made itself. Format:
+// dp_<id>_<secret>; only the secret's hash is kept. The routes are listed
+// in partnerapi.go; the shared rules (errors, Idempotency-Key, rates,
+// events) in extapi.go.
 
 const partnerSchema = `
 CREATE TABLE IF NOT EXISTS partner_keys (
@@ -57,24 +51,110 @@ CREATE INDEX IF NOT EXISTS partner_reps_key ON partner_reps(key_id);
 `
 
 func (s *Store) ensurePartnerSchema() error {
-	_, err := s.db.Exec(partnerSchema)
+	if _, err := s.db.Exec(partnerSchema); err != nil {
+		return err
+	}
+	for _, c := range []struct{ col, def string }{
+		{"scopes", "TEXT NOT NULL DEFAULT '" + strings.Join(partnerDefaultScopes, ",") + "'"},
+		{"allowed_ips", "TEXT NOT NULL DEFAULT ''"},
+		{"expires_unix", "INTEGER NOT NULL DEFAULT 0"},
+		{"rate_per_min", "INTEGER NOT NULL DEFAULT 0"},
+		{"packages", "TEXT NOT NULL DEFAULT ''"},
+	} {
+		if err := s.addColumn("partner_keys", c.col, c.def); err != nil {
+			return err
+		}
+	}
+	hadGiven := s.hasColumn("partner_reps", "given_bytes")
+	for _, c := range []struct{ col, def string }{
+		{"external_ref", "TEXT NOT NULL DEFAULT ''"},
+		{"note", "TEXT NOT NULL DEFAULT ''"},
+		{"package", "TEXT NOT NULL DEFAULT ''"},
+		{"ceiling", "TEXT NOT NULL DEFAULT ''"},
+		{"given_bytes", "INTEGER NOT NULL DEFAULT 0"},
+		{"given_units", "INTEGER NOT NULL DEFAULT 0"},
+	} {
+		if err := s.addColumn("partner_reps", c.col, c.def); err != nil {
+			return err
+		}
+	}
+	// Rows of resellers deleted before deleting a reseller cleaned them up.
+	if _, err := s.db.Exec(`DELETE FROM partner_reps WHERE rep_id NOT IN (SELECT id FROM reps)`); err != nil {
+		return err
+	}
+	if !hadGiven {
+		// What each key gave each panel so far, from the credit ledger.
+		if _, err := s.db.Exec(`UPDATE partner_reps SET
+given_bytes=MAX(0,COALESCE((SELECT SUM(l.volume_delta) FROM credit_ledger l WHERE l.rep_id=partner_reps.rep_id AND l.kind='adjust' AND l.actor LIKE 'partner:%'),0)),
+given_units=MAX(0,COALESCE((SELECT SUM(l.units_delta) FROM credit_ledger l WHERE l.rep_id=partner_reps.rep_id AND l.kind='adjust' AND l.actor LIKE 'partner:%'),0))`); err != nil {
+			return err
+		}
+	}
+	// external_ref is unique per key; should two panels share one, the
+	// older keeps it.
+	if _, err := s.db.Exec(`UPDATE partner_reps SET external_ref='' WHERE external_ref<>'' AND rowid NOT IN
+(SELECT MIN(rowid) FROM partner_reps WHERE external_ref<>'' GROUP BY key_id, external_ref)`); err != nil {
+		return err
+	}
+	if _, err := s.db.Exec(`DROP INDEX IF EXISTS partner_reps_ref`); err != nil {
+		return err
+	}
+	_, err := s.db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS partner_reps_ref_u ON partner_reps(key_id, external_ref) WHERE external_ref<>''`)
 	return err
 }
 
+// hasColumn tells whether a table has a column.
+func (s *Store) hasColumn(table, col string) bool {
+	var n int
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info(?) WHERE name=?`, table, col).Scan(&n)
+	return n > 0
+}
+
+// errRefTaken means another panel of the key has that external_ref.
+func refTaken(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "UNIQUE") && strings.Contains(err.Error(), "external_ref")
+}
+
+// Partner key scopes. A key made before scopes existed has the default set.
+const (
+	scopePanelsRead   = "panels:read"   // its panels, their credit, history and numbers
+	scopePanelsWrite  = "panels:write"  // make panels, change them, on/off, passwords, sign-in links
+	scopeCreditAdd    = "credit:add"    // add credit to its panels
+	scopeCreditRevoke = "credit:revoke" // take unused credit back (off unless the owner allows)
+	scopePanelsDelete = "panels:delete" // delete its panels (off unless the owner allows)
+	scopeClientsRead  = "clients:read"  // read its panels' customers (off unless the owner allows)
+	scopeEvents       = "events"        // read its events and set its webhook
+)
+
+var (
+	partnerScopes        = []string{scopeClientsRead, scopeCreditAdd, scopeCreditRevoke, scopeEvents, scopePanelsDelete, scopePanelsRead, scopePanelsWrite}
+	partnerDefaultScopes = []string{scopeCreditAdd, scopeEvents, scopePanelsRead, scopePanelsWrite}
+)
+
 // PartnerKey is a key without its secret.
 type PartnerKey struct {
-	ID         string  `json:"id"`
-	Name       string  `json:"name"`
-	Enabled    bool    `json:"enabled"`
-	MaxGB      float64 `json:"max_gb"`    // 0 = no limit
-	MaxUnits   int64   `json:"max_units"` // 0 = no limit
-	GivenGB    float64 `json:"given_gb"`
-	GivenUnits int64   `json:"given_units"`
-	Template   string  `json:"template"`
-	Created    int64   `json:"created_unix"`
-	LastUsed   int64   `json:"last_used"`
-	LastIP     string  `json:"last_ip"`
-	Panels     int     `json:"panels"`
+	ID         string   `json:"id"`
+	Name       string   `json:"name"`
+	Enabled    bool     `json:"enabled"`
+	MaxGB      float64  `json:"max_gb"`    // 0 = no limit
+	MaxUnits   int64    `json:"max_units"` // 0 = no limit
+	GivenGB    float64  `json:"given_gb"`
+	GivenUnits int64    `json:"given_units"`
+	Template   string   `json:"template"`
+	Created    int64    `json:"created_unix"`
+	LastUsed   int64    `json:"last_used"`
+	LastIP     string   `json:"last_ip"`
+	Panels     int      `json:"panels"`
+	Scopes     []string `json:"scopes"`
+	AllowedIPs []string `json:"allowed_ips"`  // empty: any address
+	Expires    int64    `json:"expires_unix"` // 0: never
+	RatePerMin int      `json:"rate_per_min"` // 0: the default
+	Packages   []string `json:"packages"`     // reseller-sale packages it may sell; empty: all
+	PartnerBilling
+	Balance int64 `json:"balance"` // the wallet, toman (partnerwallet.go)
+	// Left to hand out: -1 = no limit.
+	RemainingGB    float64 `json:"remaining_gb"`
+	RemainingUnits int64   `json:"remaining_units"`
 	// Key is only set right after it was made.
 	Key string `json:"key,omitempty"`
 }
@@ -84,13 +164,24 @@ const gibF = float64(1 << 30)
 func (s *Store) scanPartner(row interface{ Scan(...any) error }) (PartnerKey, error) {
 	var k PartnerKey
 	var maxB, givenB int64
-	err := row.Scan(&k.ID, &k.Name, &k.Enabled, &maxB, &k.MaxUnits, &givenB, &k.GivenUnits, &k.Template, &k.Created, &k.LastUsed, &k.LastIP, &k.Panels)
+	var scopes, ips, pkgs string
+	err := row.Scan(&k.ID, &k.Name, &k.Enabled, &maxB, &k.MaxUnits, &givenB, &k.GivenUnits, &k.Template, &k.Created, &k.LastUsed, &k.LastIP, &k.Panels,
+		&scopes, &ips, &k.Expires, &k.RatePerMin, &pkgs, &k.Billing, &k.PriceGB, &k.PriceUnit, &k.PriceMonth, &k.PackageDiscount, &k.Balance)
 	k.MaxGB, k.GivenGB = float64(maxB)/gibF, float64(givenB)/gibF
+	k.Scopes, k.AllowedIPs, k.Packages = splitTags(scopes), splitTags(ips), splitTags(pkgs)
+	k.RemainingGB, k.RemainingUnits = -1, -1
+	if maxB > 0 {
+		k.RemainingGB = float64(max(0, maxB-givenB)) / gibF
+	}
+	if k.MaxUnits > 0 {
+		k.RemainingUnits = max(0, k.MaxUnits-k.GivenUnits)
+	}
 	return k, err
 }
 
 const partnerCols = `k.id,k.name,k.enabled,k.max_bytes,k.max_units,k.given_bytes,k.given_units,k.template,k.created_unix,k.last_used,k.last_ip,
-(SELECT COUNT(*) FROM partner_reps p WHERE p.key_id=k.id)`
+(SELECT COUNT(*) FROM partner_reps p WHERE p.key_id=k.id),k.scopes,k.allowed_ips,k.expires_unix,k.rate_per_min,k.packages,
+k.billing,k.price_gb,k.price_unit,k.price_month,k.package_discount,COALESCE((SELECT SUM(w.amount) FROM partner_wallet w WHERE w.key_id=k.id),0)`
 
 // PartnerKeys lists the keys.
 func (s *Store) PartnerKeys(ctx context.Context) ([]PartnerKey, error) {
@@ -118,13 +209,25 @@ func (s *Store) partnerKey(ctx context.Context, id string) (PartnerKey, error) {
 	return k, nil
 }
 
-// PartnerKeyIn is what the owner sets on a key.
+// PartnerKeyIn is what the owner sets on a key. The pointer fields keep
+// their value when left out of a change (and take the default on a new key).
 type PartnerKeyIn struct {
-	Name     string  `json:"name"`
-	MaxGB    float64 `json:"max_gb"`
-	MaxUnits int64   `json:"max_units"`
-	Template string  `json:"template"`
-	Enabled  *bool   `json:"enabled"`
+	Name       string    `json:"name"`
+	MaxGB      float64   `json:"max_gb"`
+	MaxUnits   int64     `json:"max_units"`
+	Template   string    `json:"template"`
+	Enabled    *bool     `json:"enabled"`
+	Scopes     *[]string `json:"scopes"`
+	AllowedIPs *[]string `json:"allowed_ips"`
+	Expires    *int64    `json:"expires_unix"`
+	RatePerMin *int      `json:"rate_per_min"`
+	Packages   *[]string `json:"packages"`
+	// Billing (partnerwallet.go); left out: kept.
+	Billing         *string `json:"billing"`
+	PriceGB         *int64  `json:"price_gb"`
+	PriceUnit       *int64  `json:"price_unit"`
+	PriceMonth      *int64  `json:"price_month"`
+	PackageDiscount *int    `json:"package_discount"`
 }
 
 func (s *Store) checkPartnerIn(ctx context.Context, in *PartnerKeyIn) error {
@@ -140,6 +243,110 @@ func (s *Store) checkPartnerIn(ctx context.Context, in *PartnerKeyIn) error {
 			return fmt.Errorf("%w: template reseller %q not found", ErrInvalid, in.Template)
 		}
 	}
+	if in.Scopes != nil {
+		sc, err := normScopes(*in.Scopes, partnerScopes)
+		if err != nil {
+			return err
+		}
+		in.Scopes = &sc
+	}
+	if in.AllowedIPs != nil {
+		ips, err := normIPs(*in.AllowedIPs)
+		if err != nil {
+			return err
+		}
+		in.AllowedIPs = &ips
+	}
+	if in.Expires != nil && *in.Expires < 0 {
+		return fmt.Errorf("%w: expires_unix is 0 (never) or a Unix time", ErrInvalid)
+	}
+	if in.RatePerMin != nil {
+		if err := checkKeyRate(*in.RatePerMin); err != nil {
+			return err
+		}
+	}
+	b := PartnerBilling{Billing: "cap"}
+	if in.Billing != nil {
+		b.Billing = *in.Billing
+	}
+	for _, v := range []*int64{in.PriceGB, in.PriceUnit, in.PriceMonth} {
+		if v != nil && *v < 0 {
+			return fmt.Errorf("%w: prices cannot be negative", ErrInvalid)
+		}
+	}
+	if in.PackageDiscount != nil {
+		b.PackageDiscount = *in.PackageDiscount
+	}
+	if err := checkBilling(b); err != nil {
+		return err
+	}
+	if in.Packages != nil {
+		known := []string{}
+		for _, p := range s.RepSale(ctx).Packages {
+			known = append(known, p.ID)
+		}
+		pk, err := normNames(*in.Packages, known, false)
+		if err != nil {
+			return err
+		}
+		in.Packages = &pk
+	}
+	return nil
+}
+
+// keySettings writes a key's optional settings that were sent.
+func (s *Store) partnerKeySettings(ctx context.Context, id string, in PartnerKeyIn) error {
+	set := func(col string, v any) error {
+		_, err := s.db.ExecContext(ctx, `UPDATE partner_keys SET `+col+`=? WHERE id=?`, v, id)
+		return err
+	}
+	if in.Scopes != nil {
+		if err := set("scopes", strings.Join(*in.Scopes, ",")); err != nil {
+			return err
+		}
+	}
+	if in.AllowedIPs != nil {
+		if err := set("allowed_ips", strings.Join(*in.AllowedIPs, ",")); err != nil {
+			return err
+		}
+	}
+	if in.Expires != nil {
+		if err := set("expires_unix", *in.Expires); err != nil {
+			return err
+		}
+	}
+	if in.RatePerMin != nil {
+		if err := set("rate_per_min", *in.RatePerMin); err != nil {
+			return err
+		}
+	}
+	if in.Packages != nil {
+		if err := set("packages", strings.Join(*in.Packages, ",")); err != nil {
+			return err
+		}
+	}
+	for col, v := range map[string]any{"billing": in.Billing, "price_gb": in.PriceGB, "price_unit": in.PriceUnit, "price_month": in.PriceMonth, "package_discount": in.PackageDiscount} {
+		switch x := v.(type) {
+		case *string:
+			if x != nil {
+				if err := set(col, *x); err != nil {
+					return err
+				}
+			}
+		case *int64:
+			if x != nil {
+				if err := set(col, *x); err != nil {
+					return err
+				}
+			}
+		case *int:
+			if x != nil {
+				if err := set(col, *x); err != nil {
+					return err
+				}
+			}
+		}
+	}
 	return nil
 }
 
@@ -151,6 +358,9 @@ func (s *Store) CreatePartnerKey(ctx context.Context, in PartnerKeyIn) (PartnerK
 	id, secret := randomHex(4), randomHex(24)
 	if _, err := s.db.ExecContext(ctx, `INSERT INTO partner_keys(id,name,secret_sha256,max_bytes,max_units,template,created_unix) VALUES(?,?,?,?,?,?,?)`,
 		id, in.Name, hashToken(secret), int64(in.MaxGB*gibF), in.MaxUnits, in.Template, s.now().Unix()); err != nil {
+		return PartnerKey{}, err
+	}
+	if err := s.partnerKeySettings(ctx, id, in); err != nil {
 		return PartnerKey{}, err
 	}
 	k, err := s.partnerKey(ctx, id)
@@ -175,6 +385,9 @@ func (s *Store) UpdatePartnerKey(ctx context.Context, id string, in PartnerKeyIn
 	if n, _ := r.RowsAffected(); n == 0 {
 		return PartnerKey{}, ErrNotFound
 	}
+	if err := s.partnerKeySettings(ctx, id, in); err != nil {
+		return PartnerKey{}, err
+	}
 	return s.partnerKey(ctx, id)
 }
 
@@ -191,32 +404,29 @@ func (s *Store) DeletePartnerKey(ctx context.Context, id string) error {
 	return err
 }
 
-// partnerAuth is the key behind a request (Bearer dp_<id>_<secret>).
-func (s *Store) partnerAuth(r *http.Request) (PartnerKey, bool) {
-	tok, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+// partnerCaller is the key behind a request (Bearer dp_<id>_<secret>, or
+// the same in X-API-Key).
+func (s *Store) partnerCaller(r *http.Request) (apiCaller, error) {
+	id, secret, ok := splitKey(bearerKey(r), "dp_")
 	if !ok {
-		tok = r.Header.Get("X-API-Key")
+		return apiCaller{}, errKeyInvalid
 	}
-	rest, ok := strings.CutPrefix(strings.TrimSpace(tok), "dp_")
-	if !ok {
-		return PartnerKey{}, false
+	ctx := r.Context()
+	var sha, name, scopes, ips string
+	var exp, last int64
+	var rate int
+	if s.ro.QueryRowContext(ctx, `SELECT secret_sha256,name,scopes,allowed_ips,expires_unix,rate_per_min,last_used FROM partner_keys WHERE id=? AND enabled=1`, id).
+		Scan(&sha, &name, &scopes, &ips, &exp, &rate, &last) != nil || subtle.ConstantTimeCompare([]byte(sha), []byte(hashToken(secret))) != 1 {
+		return apiCaller{}, errKeyInvalid
 	}
-	id, secret, ok := strings.Cut(rest, "_")
-	if !ok || id == "" || secret == "" {
-		return PartnerKey{}, false
+	now := s.now().Unix()
+	if exp > 0 && now >= exp {
+		return apiCaller{}, errKeyExpired
 	}
-	var sha string
-	if s.ro.QueryRowContext(r.Context(), `SELECT secret_sha256 FROM partner_keys WHERE id=? AND enabled=1`, id).Scan(&sha) != nil || subtle.ConstantTimeCompare([]byte(sha), []byte(hashToken(secret))) != 1 {
-		return PartnerKey{}, false
+	if now-last >= 60 {
+		_, _ = s.db.ExecContext(ctx, `UPDATE partner_keys SET last_used=?, last_ip=? WHERE id=?`, now, realIP(r), id)
 	}
-	k, err := s.partnerKey(r.Context(), id)
-	if err != nil {
-		return PartnerKey{}, false
-	}
-	if now := s.now().Unix(); now-k.LastUsed >= 60 {
-		_, _ = s.db.ExecContext(r.Context(), `UPDATE partner_keys SET last_used=?, last_ip=? WHERE id=?`, now, realIP(r), id)
-	}
-	return k, true
+	return apiCaller{Kind: "partner", KeyID: id, Name: name, Scopes: scopeSet(scopes), IPs: prefixes(ips), Rate: rate, Expires: exp}, nil
 }
 
 // partnerGive reserves credit under a key's limits; false = over the limit.
@@ -234,55 +444,28 @@ func (s *Store) partnerUngive(ctx context.Context, keyID string, bytes, units in
 	_, _ = s.db.ExecContext(ctx, `UPDATE partner_keys SET given_bytes=MAX(0,given_bytes-?), given_units=MAX(0,given_units-?) WHERE id=?`, bytes, units, keyID)
 }
 
-// PartnerPanel is a reseller panel as the partner sees it.
-type PartnerPanel struct {
-	ID       string  `json:"id"`
-	Name     string  `json:"name"`
-	Username string  `json:"username"`
-	Enabled  bool    `json:"enabled"`
-	CreditGB float64 `json:"credit_gb"`
-	Units    int64   `json:"units"`
-	Clients  int     `json:"clients"`
-	UsedGB   float64 `json:"used_gb"`
-	PanelURL string  `json:"panel_url"`
-	Password string  `json:"password,omitempty"` // only when just made
-	Message  string  `json:"message,omitempty"`  // ready-to-send text, only when just made
+// partnerGavePanel counts credit a key gave one of its panels.
+func (s *Store) partnerGavePanel(ctx context.Context, keyID, repID string, bytes, units int64) {
+	_, _ = s.db.ExecContext(ctx, `UPDATE partner_reps SET given_bytes=given_bytes+?, given_units=given_units+? WHERE rep_id=? AND key_id=?`, bytes, units, repID, keyID)
 }
 
-// partnerPanels lists a key's panels (one when id is set).
-func (s *Store) partnerPanels(ctx context.Context, keyID, id string) ([]PartnerPanel, error) {
-	reps, err := s.Reps(ctx)
-	if err != nil {
-		return nil, err
+// partnerGivenTo is what a key has given a panel and not taken back.
+func (s *Store) partnerGivenTo(ctx context.Context, keyID, repID string) (bytes, units int64) {
+	_ = s.db.QueryRowContext(ctx, `SELECT given_bytes,given_units FROM partner_reps WHERE rep_id=? AND key_id=?`, repID, keyID).Scan(&bytes, &units)
+	return
+}
+
+// partnerRelease lets a key hand out again credit that came back from one
+// of its panels, but never more than the key gave that panel: credit the
+// owner added there is not the key's.
+func (s *Store) partnerRelease(ctx context.Context, keyID, repID string, bytes, units int64) {
+	gb, gu := s.partnerGivenTo(ctx, keyID, repID)
+	rb, ru := min(max(bytes, 0), gb), min(max(units, 0), gu)
+	if rb == 0 && ru == 0 {
+		return
 	}
-	mine := map[string]bool{}
-	rows, err := s.ro.QueryContext(ctx, `SELECT rep_id FROM partner_reps WHERE key_id=?`, keyID)
-	if err != nil {
-		return nil, err
-	}
-	for rows.Next() {
-		var r string
-		if rows.Scan(&r) == nil {
-			mine[r] = true
-		}
-	}
-	rows.Close()
-	out := []PartnerPanel{}
-	for _, r := range reps {
-		if !mine[r.ID] || (id != "" && r.ID != id) {
-			continue
-		}
-		user := ""
-		if l := s.RepLogins(ctx, r.ID); len(l) > 0 {
-			user = l[0]
-		}
-		out = append(out, PartnerPanel{ID: r.ID, Name: r.Name, Username: user, Enabled: r.Enabled,
-			CreditGB: float64(r.VolumeCredit) / gibF, Units: r.UnlimitedUnits, Clients: r.Clients, UsedGB: float64(r.UsedBytes) / gibF})
-	}
-	if id != "" && len(out) == 0 {
-		return nil, ErrNotFound
-	}
-	return out, nil
+	_, _ = s.db.ExecContext(ctx, `UPDATE partner_reps SET given_bytes=given_bytes-?, given_units=given_units-? WHERE rep_id=? AND key_id=?`, rb, ru, repID, keyID)
+	s.partnerUngive(ctx, keyID, rb, ru)
 }
 
 // panelAddress is where resellers sign in.
@@ -300,198 +483,4 @@ func (s *Store) panelAddress(r *http.Request) string {
 		return "https://" + host + ":" + strconv.Itoa(ph.Port) + "/" + path
 	}
 	return strings.TrimRight(publicBase("", r), "/") + "/" + path
-}
-
-func partnerMessage(url, user, pass, name string) string {
-	return fmt.Sprintf("پنل نمایندگی %s آماده است ✅\n\n🌐 آدرس پنل:\n%s\n\n👤 نام کاربری: %s\n🔑 رمز: %s\n\nبعد از اولین ورود، رمز را از تنظیمات عوض کنید.", name, url, user, pass)
-}
-
-func partnerRoutes(s *Store, mux *http.ServeMux) {
-	auth := func(h func(http.ResponseWriter, *http.Request, PartnerKey)) http.HandlerFunc {
-		return func(w http.ResponseWriter, r *http.Request) {
-			k, ok := s.partnerAuth(r)
-			if !ok {
-				w.Header().Set("WWW-Authenticate", "Bearer")
-				pgErr(w, http.StatusUnauthorized, "invalid or disabled key")
-				return
-			}
-			if r.Method != http.MethodGet {
-				sw := &statusWriter{ResponseWriter: w}
-				h(sw, r, k)
-				s.Audit(r.Context(), Principal{User: "partner:" + k.Name, Role: "owner"}, r, sw.status)
-				return
-			}
-			h(w, r, k)
-		}
-	}
-	fail := func(w http.ResponseWriter, err error) {
-		switch {
-		case errors.Is(err, ErrNotFound):
-			pgErr(w, http.StatusNotFound, "panel not found")
-		case errors.Is(err, ErrInvalid), errors.Is(err, ErrPolicy):
-			pgErr(w, http.StatusUnprocessableEntity, err.Error())
-		default:
-			pgErr(w, http.StatusInternalServerError, "internal error")
-		}
-	}
-	type creditIn struct {
-		CreditGB float64 `json:"credit_gb"`
-		Units    int64   `json:"units"`
-	}
-	read := func(w http.ResponseWriter, r *http.Request, v any) bool {
-		if r.ContentLength == 0 {
-			return true
-		}
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<14)).Decode(v); err != nil {
-			pgErr(w, http.StatusBadRequest, "invalid JSON")
-			return false
-		}
-		return true
-	}
-	one := func(w http.ResponseWriter, r *http.Request, k PartnerKey) (PartnerPanel, bool) {
-		list, err := s.partnerPanels(r.Context(), k.ID, r.PathValue("id"))
-		if err != nil {
-			fail(w, err)
-			return PartnerPanel{}, false
-		}
-		list[0].PanelURL = s.panelAddress(r)
-		return list[0], true
-	}
-
-	mux.HandleFunc("GET /api/v2/partner", auth(func(w http.ResponseWriter, r *http.Request, k PartnerKey) {
-		k.LastIP = ""
-		pgJSON(w, k)
-	}))
-	mux.HandleFunc("GET /api/v2/partner/reps", auth(func(w http.ResponseWriter, r *http.Request, k PartnerKey) {
-		list, err := s.partnerPanels(r.Context(), k.ID, "")
-		if err != nil {
-			fail(w, err)
-			return
-		}
-		u := s.panelAddress(r)
-		for i := range list {
-			list[i].PanelURL = u
-		}
-		pgJSON(w, list)
-	}))
-	mux.HandleFunc("GET /api/v2/partner/reps/{id}", auth(func(w http.ResponseWriter, r *http.Request, k PartnerKey) {
-		if p, ok := one(w, r, k); ok {
-			pgJSON(w, p)
-		}
-	}))
-	mux.HandleFunc("POST /api/v2/partner/reps", auth(func(w http.ResponseWriter, r *http.Request, k PartnerKey) {
-		var in struct {
-			ID       string  `json:"id"`
-			Name     string  `json:"name"`
-			Username string  `json:"username"`
-			Password string  `json:"password"`
-			CreditGB float64 `json:"credit_gb"`
-			Units    int64   `json:"units"`
-		}
-		if !read(w, r, &in) {
-			return
-		}
-		if in.CreditGB < 0 || in.Units < 0 || in.CreditGB > 1e6 {
-			pgErr(w, http.StatusUnprocessableEntity, "credit cannot be negative")
-			return
-		}
-		in.ID = strings.ToLower(strings.TrimSpace(in.ID))
-		if in.ID == "" {
-			for range 5 {
-				if id := "p" + randomHex(3); s.RepNameFree(r.Context(), id) {
-					in.ID = id
-					break
-				}
-			}
-		}
-		if in.Password == "" {
-			in.Password = RandomPassword()
-		}
-		bytes := int64(in.CreditGB * gibF)
-		if !s.partnerGive(r.Context(), k.ID, bytes, in.Units) {
-			pgErr(w, http.StatusForbidden, "this key's credit limit is used up")
-			return
-		}
-		rc := RepCreate{ID: in.ID, Name: in.Name, Username: in.Username, Password: in.Password, CreditGB: in.CreditGB, Units: in.Units}
-		if k.Template != "" {
-			if pol, err := s.RepPolicyOf(r.Context(), k.Template); err == nil {
-				rc.Policy = &pol
-			}
-		}
-		if err := s.CreateRep(r.Context(), "partner:"+k.Name, rc); err != nil {
-			s.partnerUngive(r.Context(), k.ID, bytes, in.Units)
-			fail(w, err)
-			return
-		}
-		_, _ = s.db.ExecContext(r.Context(), `INSERT OR REPLACE INTO partner_reps(rep_id,key_id,created_unix) VALUES(?,?,?)`, rc.ID, k.ID, s.now().Unix())
-		list, err := s.partnerPanels(r.Context(), k.ID, rc.ID)
-		if err != nil {
-			fail(w, err)
-			return
-		}
-		p := list[0]
-		p.PanelURL, p.Password = s.panelAddress(r), strings.TrimSpace(in.Password)
-		p.Message = partnerMessage(p.PanelURL, p.Username, p.Password, p.Name)
-		pgJSON(w, p)
-	}))
-	mux.HandleFunc("POST /api/v2/partner/reps/{id}/credit", auth(func(w http.ResponseWriter, r *http.Request, k PartnerKey) {
-		p, ok := one(w, r, k)
-		if !ok {
-			return
-		}
-		var in creditIn
-		if !read(w, r, &in) {
-			return
-		}
-		if in.CreditGB < 0 || in.Units < 0 || (in.CreditGB == 0 && in.Units == 0) || in.CreditGB > 1e6 {
-			pgErr(w, http.StatusUnprocessableEntity, "credit_gb or units: more than 0 (credit can only be added)")
-			return
-		}
-		bytes := int64(in.CreditGB * gibF)
-		if !s.partnerGive(r.Context(), k.ID, bytes, in.Units) {
-			pgErr(w, http.StatusForbidden, "this key's credit limit is used up")
-			return
-		}
-		if err := s.AdjustCredit(r.Context(), "partner:"+k.Name, p.ID, bytes, in.Units, "partner API"); err != nil {
-			s.partnerUngive(r.Context(), k.ID, bytes, in.Units)
-			fail(w, err)
-			return
-		}
-		if p, ok := one(w, r, k); ok {
-			pgJSON(w, p)
-		}
-	}))
-	for _, on := range []bool{true, false} {
-		verb := "disable"
-		if on {
-			verb = "enable"
-		}
-		mux.HandleFunc("POST /api/v2/partner/reps/{id}/"+verb, auth(func(w http.ResponseWriter, r *http.Request, k PartnerKey) {
-			p, ok := one(w, r, k)
-			if !ok {
-				return
-			}
-			if err := s.PutRep(r.Context(), Rep{ID: p.ID, Name: p.Name, Enabled: on}); err != nil {
-				fail(w, err)
-				return
-			}
-			if p, ok := one(w, r, k); ok {
-				pgJSON(w, p)
-			}
-		}))
-	}
-	mux.HandleFunc("POST /api/v2/partner/reps/{id}/password", auth(func(w http.ResponseWriter, r *http.Request, k PartnerKey) {
-		p, ok := one(w, r, k)
-		if !ok {
-			return
-		}
-		pass := RandomPassword()
-		if err := s.SetRepLogin(r.Context(), p.Username, pass, p.ID); err != nil {
-			fail(w, err)
-			return
-		}
-		p.Password = pass
-		p.Message = partnerMessage(p.PanelURL, p.Username, pass, p.Name)
-		pgJSON(w, p)
-	}))
 }

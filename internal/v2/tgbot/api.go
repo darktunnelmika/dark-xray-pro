@@ -68,19 +68,30 @@ type Chat struct {
 }
 
 type Message struct {
-	ID      int64  `json:"message_id"`
-	From    *User  `json:"from"`
-	Chat    Chat   `json:"chat"`
-	Text    string `json:"text"`
-	Caption string `json:"caption"`
-	Photo   []struct {
-		FileID string `json:"file_id"`
-	} `json:"photo"`
+	ID              int64              `json:"message_id"`
+	From            *User              `json:"from"`
+	Chat            Chat               `json:"chat"`
+	Text            string             `json:"text"`
+	Caption         string             `json:"caption"`
+	Photo           []PhotoSize        `json:"photo"`
+	Contact         *Contact           `json:"contact"`
 	ReplyTo         *Message           `json:"reply_to_message"`
 	Thread          int64              `json:"message_thread_id"`
 	Paid            *SuccessfulPayment `json:"successful_payment"`
 	Entities        []MessageEntity    `json:"entities"`
 	CaptionEntities []MessageEntity    `json:"caption_entities"`
+}
+
+// PhotoSize is one size of a received photo.
+type PhotoSize struct {
+	FileID   string `json:"file_id"`
+	UniqueID string `json:"file_unique_id"`
+}
+
+// Contact is a shared phone number (request_contact button).
+type Contact struct {
+	PhoneNumber string `json:"phone_number"`
+	UserID      int64  `json:"user_id"`
 }
 
 // MessageEntity marks a span of text (offsets in UTF-16 units).
@@ -356,6 +367,18 @@ func (a *HTTPAPI) EditText(ctx context.Context, chat, msgID int64, text string, 
 
 func (a *HTTPAPI) Answer(ctx context.Context, id, text string) error {
 	return a.callJSON(ctx, "answerCallbackQuery", map[string]any{"callback_query_id": id, "text": text}, nil)
+}
+
+// SetWebhook has Telegram post this bot's updates to url, with secret in
+// the X-Telegram-Bot-Api-Secret-Token header, one request at a time.
+func (a *HTTPAPI) SetWebhook(ctx context.Context, url, secret string) error {
+	return a.callJSON(ctx, "setWebhook", map[string]any{"url": url, "secret_token": secret, "max_connections": 1,
+		"allowed_updates": []string{"message", "callback_query", "pre_checkout_query"}}, nil)
+}
+
+// DeleteWebhook goes back to getUpdates (updates waiting are kept).
+func (a *HTTPAPI) DeleteWebhook(ctx context.Context) error {
+	return a.callJSON(ctx, "deleteWebhook", map[string]any{"drop_pending_updates": false}, nil)
 }
 
 func (a *HTTPAPI) Me(ctx context.Context) (string, error) {

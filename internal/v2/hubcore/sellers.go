@@ -121,6 +121,11 @@ func (s *Store) TransferCredit(ctx context.Context, actor, parent, child string,
 	if err != nil || p != parent || parent == "" {
 		return ErrNotFound
 	}
+	if volume > 0 || units > 0 {
+		if err := repStopQ(ctx, tx, parent, s.now().Unix()); err != nil {
+			return err
+		}
+	}
 	move := func(id string, v, u int64) error {
 		r, err := tx.ExecContext(ctx, `UPDATE reps SET volume_credit=volume_credit+?, unlimited_units=unlimited_units+?
 WHERE id=? AND volume_credit+?>=0 AND unlimited_units+?>=0`, v, u, id, v, u)
@@ -152,7 +157,12 @@ WHERE id=? AND volume_credit+?>=0 AND unlimited_units+?>=0`, v, u, id, v, u)
 			return err
 		}
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.creditEvent(ctx, parent, -volume, -units, "transfer to "+child)
+	s.creditEvent(ctx, child, volume, units, "transfer from "+parent)
+	return nil
 }
 
 // SetSellerPolicy lets a parent tighten its seller's limits; anything looser

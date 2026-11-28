@@ -13,6 +13,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -108,7 +109,8 @@ type MiniAppService struct {
 	DaysOnUse int64   `json:"days_on_use"`
 	Online    bool    `json:"online"`
 	SubURL    string  `json:"sub_url"`
-	Days      []int64 `json:"days"` // last 7 days of traffic, oldest first
+	Days      []int64 `json:"days"`             // last 7 days of traffic, oldest first
+	Paused    bool    `json:"paused,omitempty"` // turned off by the customer (custpause.go)
 }
 
 type miniOrder struct {
@@ -118,6 +120,8 @@ type miniOrder struct {
 	Status  string `json:"status"`
 	Renew   string `json:"renew"`
 	Created int64  `json:"created"`
+	// NeedsReceipt: a card order that still waits for its receipt photo.
+	NeedsReceipt bool `json:"needs_receipt"`
 }
 
 func (s *Store) miniServices(ctx context.Context, chat int64, subBase, seller string) ([]MiniAppService, error) {
@@ -148,6 +152,9 @@ func (s *Store) miniServices(ctx context.Context, chat int64, subBase, seller st
 		switch {
 		case !c.Enabled:
 			sv.Status = "disabled"
+			if s.CustomerPaused(ctx, c.Email) {
+				sv.Status, sv.Paused = "paused", true
+			}
 		case c.Remaining == 0:
 			sv.Status = "ended"
 		case c.EffectiveUntil > 0 && c.EffectiveUntil <= now:
@@ -159,7 +166,8 @@ func (s *Store) miniServices(ctx context.Context, chat int64, subBase, seller st
 }
 
 func (s *Store) miniOrders(ctx context.Context, chat int64) ([]miniOrder, error) {
-	rows, err := s.ro.QueryContext(ctx, `SELECT o.id,COALESCE(p.name,o.product_id),o.amount,o.status,CASE WHEN o.renew=1 THEN o.client_email ELSE '' END,o.created_unix
+	rows, err := s.ro.QueryContext(ctx, `SELECT o.id,COALESCE(p.name,o.product_id),o.amount,o.status,CASE WHEN o.renew=1 THEN o.client_email ELSE '' END,o.created_unix,
+o.status='pending' AND o.receipt='' AND o.method='manual' AND o.amount>0
 FROM orders o LEFT JOIN products p ON p.id=o.product_id WHERE o.buyer=? ORDER BY o.id DESC LIMIT 30`, TgBuyer(chat))
 	if err != nil {
 		return nil, err
@@ -168,7 +176,7 @@ FROM orders o LEFT JOIN products p ON p.id=o.product_id WHERE o.buyer=? ORDER BY
 	out := []miniOrder{}
 	for rows.Next() {
 		var o miniOrder
-		if err := rows.Scan(&o.ID, &o.Product, &o.Amount, &o.Status, &o.Renew, &o.Created); err != nil {
+		if err := rows.Scan(&o.ID, &o.Product, &o.Amount, &o.Status, &o.Renew, &o.Created, &o.NeedsReceipt); err != nil {
 			return nil, err
 		}
 		out = append(out, o)
@@ -206,7 +214,7 @@ func registerMiniApp(mux *http.ServeMux, s *Store) {
 	static, _ := fs.Sub(miniappFS, "miniapp")
 	files := http.FileServer(http.FS(static))
 	mux.Handle("GET /app/", http.StripPrefix("/app/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self' https://telegram.org; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self' https://telegram.org; style-src 'self'; img-src 'self' data: https://t.me; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Cache-Control", "no-cache")
 		files.ServeHTTP(w, r)
@@ -224,6 +232,10 @@ func registerMiniApp(mux *http.ServeMux, s *Store) {
 			http.Error(w, "the store is closed", http.StatusServiceUnavailable)
 			return TgUser{}, false
 		}
+		if s.TgBanned(r.Context(), seller, u.ID) {
+			http.Error(w, "⛔️ دسترسی شما به این فروشگاه محدود شده است.", http.StatusForbidden)
+			return TgUser{}, false
+		}
 		_ = s.TgTouch(r.Context(), u.ID, u.FirstName, u.Username)
 		*r = *r.WithContext(context.WithValue(r.Context(), miniSellerKey{}, seller))
 		return u, true
@@ -236,6 +248,7 @@ func registerMiniApp(mux *http.ServeMux, s *Store) {
 		return s.TgClients(r.Context(), chat)
 	}
 	owner := Principal{User: "miniapp", Role: "owner"}
+	registerMiniAdmin(mux, s, base) // management for resellers and the owner (miniadmin.go)
 	mux.HandleFunc("GET /app/api/me", func(w http.ResponseWriter, r *http.Request) {
 		u, ok := user(w, r)
 		if !ok {
@@ -268,14 +281,16 @@ func registerMiniApp(mux *http.ServeMux, s *Store) {
 		out := map[string]any{"user": u, "services": services, "orders": orders, "products": products,
 			"pay_text": s.Setting(r.Context(), "tg_pay_text"), "support": ss.SupportURL, "title": ss.Title, "announce": ss.Announce,
 			"stars": invoiceLinker != nil && seller == "", "wallet": 0, "bot": s.Setting(r.Context(), "tg_username"),
-			"toman": s.TomanBalance(r.Context(), seller, u.ID), "accent": ss.Accent, "logo": ss.Logo}
+			"toman": s.TomanBalance(r.Context(), seller, u.ID), "accent": ss.Accent, "logo": ss.Logo, "shop_text": s.ShopText(r.Context(), seller), "theme": s.Setting(r.Context(), "theme:"+seller)}
 		if seller == "" {
 			out["wallet"] = s.WalletBalance(r.Context(), u.ID)
 		} else {
-			// The reseller's own brand, bot and support; Stars, trials and
-			// referrals belong to the main store.
+			// The reseller's own brand, bot and support (never the panel's
+			// own name, as in the bot); Stars, trials and referrals belong
+			// to the main store.
 			b := s.RepBrand(r.Context(), seller)
-			out["title"] = firstNonEmpty(b.Title, ss.Title)
+			out["title"] = b.Title
+			out["reseller"] = true
 			out["announce"], out["support"], out["accent"], out["logo"] = b.Announce, b.SupportURL, b.Accent, b.Logo
 			out["bot"] = s.RepBotOf(r.Context(), seller).Username
 			out["pay_text"] = ""
@@ -322,7 +337,7 @@ func registerMiniApp(mux *http.ServeMux, s *Store) {
 		_ = s.ro.QueryRowContext(r.Context(), `SELECT id FROM orders WHERE buyer=? AND product_id=? AND client_email=? AND status='pending' ORDER BY id DESC LIMIT 1`,
 			TgBuyer(u.ID), in.Product, in.Renew).Scan(&open)
 		if open > 0 {
-			reply(w, map[string]any{"id": open, "existing": true}, nil)
+			reply(w, s.miniPayInfo(r.Context(), sellerOf(r), u.ID, open, map[string]any{"id": open, "existing": true}), nil)
 			return
 		}
 		if !s.productOf(r.Context(), in.Product, sellerOf(r)) {
@@ -330,7 +345,198 @@ func registerMiniApp(mux *http.ServeMux, s *Store) {
 			return
 		}
 		id, err := s.CreateOrder(r.Context(), owner, in.Product, TgBuyer(u.ID), in.Renew, "mini app")
-		reply(w, map[string]any{"id": id}, err)
+		if err != nil {
+			reply(w, nil, err)
+			return
+		}
+		reply(w, s.miniPayInfo(r.Context(), sellerOf(r), u.ID, id, map[string]any{"id": id}), nil)
+	})
+	// The customer's own volume and days (customplan.go).
+	mux.HandleFunc("GET /app/api/custom", func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := user(w, r); !ok {
+			return
+		}
+		c := s.CustomPlanFor(r.Context(), sellerOf(r))
+		if !c.Enabled || (sellerOf(r) != "" && s.IsSubSeller(r.Context(), sellerOf(r))) {
+			reply(w, map[string]any{"enabled": false}, nil)
+			return
+		}
+		reply(w, c, nil)
+	})
+	mux.HandleFunc("POST /app/api/custom", func(w http.ResponseWriter, r *http.Request) {
+		u, ok := user(w, r)
+		if !ok {
+			return
+		}
+		var in struct {
+			GB    int64  `json:"gb"`
+			Days  int64  `json:"days"`
+			Renew string `json:"renew"`
+			Quote bool   `json:"quote"` // only the product: the app then pays it like any plan
+		}
+		if !decode(w, r, &in) {
+			return
+		}
+		if in.Renew != "" {
+			list, _ := mine(r, u.ID)
+			found := false
+			for _, e := range list {
+				found = found || e == in.Renew
+			}
+			if !found {
+				http.Error(w, "not your service", http.StatusForbidden)
+				return
+			}
+		}
+		p, err := s.CustomProduct(r.Context(), sellerOf(r), in.GB, in.Days)
+		if err != nil {
+			http.Error(w, "این حجم یا مدت مجاز نیست.", http.StatusBadRequest)
+			return
+		}
+		if in.Quote {
+			p.Inbounds = nil
+			reply(w, p, nil)
+			return
+		}
+		var open int64
+		_ = s.ro.QueryRowContext(r.Context(), `SELECT id FROM orders WHERE buyer=? AND product_id=? AND client_email=? AND status='pending' ORDER BY id DESC LIMIT 1`,
+			TgBuyer(u.ID), p.ID, in.Renew).Scan(&open)
+		if open == 0 {
+			if open, err = s.CreateOrder(r.Context(), owner, p.ID, TgBuyer(u.ID), in.Renew, "mini app (custom)"); err != nil {
+				reply(w, nil, err)
+				return
+			}
+		}
+		out := s.miniPayInfo(r.Context(), sellerOf(r), u.ID, open, map[string]any{"id": open})
+		out["product"] = p
+		reply(w, out, nil)
+	})
+	// The customer's choice of countries for one of its services (subnodes.go).
+	owns := func(r *http.Request, chat int64, email string) bool {
+		list, _ := mine(r, chat)
+		return email != "" && slices.Contains(list, email)
+	}
+	mux.HandleFunc("GET /app/api/servers", func(w http.ResponseWriter, r *http.Request) {
+		u, ok := user(w, r)
+		if !ok {
+			return
+		}
+		email := r.URL.Query().Get("service")
+		if !owns(r, u.ID, email) {
+			http.Error(w, "not your service", http.StatusForbidden)
+			return
+		}
+		nodes, err := s.SubNodes(r.Context(), email)
+		reply(w, map[string]any{"servers": nodes}, err)
+	})
+	mux.HandleFunc("POST /app/api/servers", func(w http.ResponseWriter, r *http.Request) {
+		u, ok := user(w, r)
+		if !ok {
+			return
+		}
+		var in struct {
+			Service string   `json:"service"`
+			Hidden  []string `json:"hidden"`
+		}
+		if !decode(w, r, &in) {
+			return
+		}
+		if !owns(r, u.ID, in.Service) {
+			http.Error(w, "not your service", http.StatusForbidden)
+			return
+		}
+		if len(in.Hidden) > 200 {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		if err := s.PutSubHidden(r.Context(), in.Service, in.Hidden); err != nil {
+			http.Error(w, "حداقل یک کشور باید روشن بماند.", http.StatusBadRequest)
+			return
+		}
+		reply(w, map[string]any{"ok": true}, nil)
+	})
+	// The customer's own on/off for one service (custpause.go).
+	mux.HandleFunc("POST /app/api/service/power", func(w http.ResponseWriter, r *http.Request) {
+		u, ok := user(w, r)
+		if !ok {
+			return
+		}
+		var in struct {
+			Service string `json:"service"`
+			On      bool   `json:"on"`
+		}
+		if !decode(w, r, &in) {
+			return
+		}
+		if !owns(r, u.ID, in.Service) {
+			http.Error(w, "not your service", http.StatusForbidden)
+			return
+		}
+		if err := s.CustomerSetOn(r.Context(), in.Service, in.On); err != nil {
+			http.Error(w, "این سرویس را پشتیبانی خاموش کرده است؛ برای روشن کردن با پشتیبانی در تماس باشید.", http.StatusForbidden)
+			return
+		}
+		reply(w, map[string]any{"ok": true}, nil)
+	})
+	// The daily wheel of fortune (wheel.go).
+	mux.HandleFunc("GET /app/api/wheel", func(w http.ResponseWriter, r *http.Request) {
+		u, ok := user(w, r)
+		if !ok {
+			return
+		}
+		reply(w, s.WheelStatus(r.Context(), sellerOf(r), u.ID), nil)
+	})
+	mux.HandleFunc("POST /app/api/wheel/spin", func(w http.ResponseWriter, r *http.Request) {
+		u, ok := user(w, r)
+		if !ok {
+			return
+		}
+		sp, err := s.SpinWheel(r.Context(), sellerOf(r), u.ID)
+		switch {
+		case err == nil:
+			reply(w, sp, nil)
+		case errors.Is(err, ErrSpun):
+			http.Error(w, "امروز گردونه را چرخانده‌اید؛ فردا دوباره سر بزنید.", http.StatusConflict)
+		case errors.Is(err, ErrNotFound):
+			http.Error(w, "گردونه فعلاً خاموش است.", http.StatusNotFound)
+		case strings.Contains(err.Error(), "buy a service"):
+			http.Error(w, "برای چرخاندن گردونه اول یک سرویس بخرید.", http.StatusForbidden)
+		case strings.Contains(err.Error(), "all given"):
+			http.Error(w, "جایزه‌های امروز تمام شد؛ فردا دوباره سر بزنید.", http.StatusForbidden)
+		default:
+			http.Error(w, "چرخاندن ممکن نشد؛ کمی بعد دوباره امتحان کنید.", http.StatusBadRequest)
+		}
+	})
+	// A discount code, checked and held for the buyer's next order of this plan.
+	mux.HandleFunc("POST /app/api/coupon", func(w http.ResponseWriter, r *http.Request) {
+		u, ok := user(w, r)
+		if !ok {
+			return
+		}
+		var in struct {
+			Code    string `json:"code"`
+			Product string `json:"product"`
+		}
+		if !decode(w, r, &in) {
+			return
+		}
+		if !s.productOf(r.Context(), in.Product, sellerOf(r)) {
+			http.Error(w, "این پلن اینجا فروخته نمی‌شود.", http.StatusForbidden)
+			return
+		}
+		d, err := s.HoldDiscount(r.Context(), TgBuyer(u.ID), in.Code, in.Product)
+		if err != nil {
+			msg := map[error]string{ErrCodeUnknown: "این کد وجود ندارد.", ErrCodeExpired: "مهلت این کد تمام شده.", ErrCodeUsedUp: "ظرفیت این کد تمام شده.",
+				ErrCodeUsed: "این کد را قبلاً استفاده کرده‌اید.", ErrCodeProduct: "این کد برای این پلن نیست.", ErrCodeDisabled: "این کد فعال نیست."}[err]
+			if msg == "" {
+				msg = "این کد پذیرفته نشد."
+			}
+			http.Error(w, msg, http.StatusBadRequest)
+			return
+		}
+		p, _ := scanProduct(s.ro.QueryRowContext(r.Context(), `SELECT `+productCols+` FROM products WHERE id=?`, in.Product))
+		price, stars := d.Discounted(p.Price, p.PriceStars)
+		reply(w, map[string]any{"code": d.Code, "percent": d.Percent, "amount": d.Amount, "price": price, "price_stars": stars}, nil)
 	})
 	mux.HandleFunc("POST /app/api/pay", func(w http.ResponseWriter, r *http.Request) {
 		u, ok := user(w, r)
@@ -402,8 +608,24 @@ func registerMiniApp(mux *http.ServeMux, s *Store) {
 			http.Error(w, "card payment is not set up", http.StatusServiceUnavailable)
 			return
 		}
+		if !s.PhoneOK(r.Context(), sellerOf(r), u.ID) {
+			http.Error(w, "اول در ربات شمارهٔ موبایل خود را تأیید کنید (از «شارژ کیف پول» در ربات).", http.StatusForbidden)
+			return
+		}
 		id, err := s.CreateTopup(r.Context(), sellerOf(r), u.ID, in.Amount)
-		reply(w, map[string]any{"id": id}, err)
+		if err != nil {
+			reply(w, nil, err)
+			return
+		}
+		out := map[string]any{"id": id}
+		if c, err := s.CardForPay(r.Context(), sellerOf(r), TopupRef(id), in.Amount); err == nil {
+			out["card"] = c
+		} else {
+			_, _ = s.DecideTopup(r.Context(), sellerOf(r), id, false, "no card")
+			http.Error(w, "امروز امکان پرداخت کارت‌به‌کارت نیست؛ کمی بعد دوباره امتحان کنید.", http.StatusServiceUnavailable)
+			return
+		}
+		reply(w, out, nil)
 	})
 	mux.HandleFunc("POST /app/api/trial", func(w http.ResponseWriter, r *http.Request) {
 		u, ok := user(w, r)
@@ -492,4 +714,24 @@ func (s *Store) RepMiniAppURL(ctx context.Context, seller, subBase string) strin
 func (s *Store) productOf(ctx context.Context, id, seller string) bool {
 	var got string
 	return s.ro.QueryRowContext(ctx, `SELECT seller FROM products WHERE id=?`, id).Scan(&got) == nil && got == seller
+}
+
+// miniPayInfo adds to an order reply the card this order pays to (several
+// cards: each order keeps its own), or that the phone must be verified in
+// the bot first, or that no card can take it today.
+func (s *Store) miniPayInfo(ctx context.Context, seller string, chat, id int64, out map[string]any) map[string]any {
+	o, err := s.OrderByID(ctx, id)
+	if err != nil || o.Amount <= 0 || s.CardFor(ctx, seller).Number == "" {
+		return out
+	}
+	if !s.PhoneOK(ctx, seller, chat) {
+		out["phone_needed"] = true
+		return out
+	}
+	if c, err := s.CardForPay(ctx, seller, OrderRef(id), o.Amount); err == nil {
+		out["card"] = c
+	} else {
+		out["no_card"] = true
+	}
+	return out
 }

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -21,10 +22,11 @@ type AlertSettings struct {
 	RAMPercent  int  `json:"ram_percent"`  // 0 = off
 	ReportHours int  `json:"report_hours"` // the bot's report: every N hours (24 = daily)
 	Nodes       bool `json:"nodes"`        // a node or its Xray going down and coming back (on by default)
+	Partner     bool `json:"partner"`      // partner API keys making panels, adding or taking credit, deleting (on by default)
 }
 
 func (s *Store) Alerts(ctx context.Context) AlertSettings {
-	a := AlertSettings{Login: s.Setting(ctx, "alert_login") == "1", ReportHours: 24, Nodes: s.Setting(ctx, "alert_nodes") != "0"}
+	a := AlertSettings{Login: s.Setting(ctx, "alert_login") == "1", ReportHours: 24, Nodes: s.Setting(ctx, "alert_nodes") != "0", Partner: s.Setting(ctx, "alert_partner") != "0"}
 	a.CPUPercent, _ = strconv.Atoi(s.Setting(ctx, "alert_cpu"))
 	a.RAMPercent, _ = strconv.Atoi(s.Setting(ctx, "alert_ram"))
 	if h, err := strconv.Atoi(s.Setting(ctx, "tg_report_hours")); err == nil && h > 0 {
@@ -50,7 +52,11 @@ func (s *Store) PutAlerts(ctx context.Context, a AlertSettings) error {
 	if a.Nodes {
 		nodesOn = "1"
 	}
-	for k, v := range map[string]string{"alert_nodes": nodesOn, "alert_login": login, "alert_cpu": strconv.Itoa(a.CPUPercent), "alert_ram": strconv.Itoa(a.RAMPercent), "tg_report_hours": strconv.Itoa(a.ReportHours)} {
+	partner := "0"
+	if a.Partner {
+		partner = "1"
+	}
+	for k, v := range map[string]string{"alert_partner": partner, "alert_nodes": nodesOn, "alert_login": login, "alert_cpu": strconv.Itoa(a.CPUPercent), "alert_ram": strconv.Itoa(a.RAMPercent), "tg_report_hours": strconv.Itoa(a.ReportHours)} {
 		if err := s.SetSetting(ctx, k, v); err != nil {
 			return err
 		}
@@ -150,7 +156,21 @@ func (s *Store) watchLoad(ctx context.Context) {
 			s.checkDown(ctx, "off:"+n.ID, "🔴 نود "+name+" قطع شد: بیش از چند دقیقه است که به هاب وصل نشده. کاربرهای این نود احتمالاً وصل نمی‌شوند.", "🟢 نود "+name+" دوباره وصل شد", !on)
 			if on {
 				s.checkDown(ctx, "xray:"+n.ID, "⚠️ Xray روی نود "+name+" اجرا نمی‌شود"+lastErr(n.LastError), "✅ Xray روی نود "+name+" دوباره کار می‌کند", !n.XrayRunning)
+				s.checkDown(ctx, "cfg:"+n.ID, "⚠️ نود "+name+" کانفیگ جدید را نپذیرفت و روی کانفیگ قبلی مانده؛ تغییر کاربرها روی این نود اعمال نمی‌شود"+lastErr(n.LastError),
+					"✅ نود "+name+" دوباره کانفیگ جدید را می‌پذیرد", n.XrayRunning && configRejected(n.LastError))
 			}
+		}
+		if cl, err := s.CaseClashes(ctx); err == nil {
+			var names []string
+			for i, g := range cl {
+				if i == 10 {
+					names = append(names, "…")
+					break
+				}
+				names = append(names, strings.Join(g, " / "))
+			}
+			s.checkDown(ctx, "caseclash", "⚠️ این کاربرها فقط در حروف بزرگ و کوچک فرق دارند و Xray آن‌ها را یکی می‌داند: "+strings.Join(names, "، ")+
+				"\nفقط قدیمی‌ترینِ هر دسته روی نودها فعال است؛ بقیه را تغییر نام بدهید.", "✅ کاربر هم‌نامی با حروف بزرگ و کوچک دیگر نمانده", len(cl) > 0)
 		}
 	}
 	if a.CPUPercent == 0 && a.RAMPercent == 0 {
