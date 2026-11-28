@@ -206,6 +206,7 @@ const FA_ERRS = [
   [/old users cannot be renewed/i, "کاربرهای قدیمی (منتقل‌شده از پنل قبلی) تمدید نمی‌شوند؛ برایشان کاربر جدید بسازید"],
   [/overdue bill is unpaid/i, "یک فاکتور از مهلتش گذشته و پرداخت نشده؛ تا پرداخت آن فروش و ساخت کاربر قفل است"],
   [/no volume credit left/i, "اعتبار حجمی تمام شده است"],
+  [/representatives sell a fixed term/i, "نماینده‌ها فقط با مدت مشخص می‌فروشند؛ تعداد روز یا تاریخ انقضا را وارد کنید"],
   [/wallet does not cover the wholesale price/i, "موجودی کیف پول برای قیمت عمده کافی نیست؛ اول کیف پول را از ربات اصلی شارژ کنید"],
   [/panel sale is (no longer )?(not )?allowed/i, "فروش پنل برای این نماینده مجاز نیست"],
   [/this username is taken or not valid/i, "این نام کاربری گرفته شده یا معتبر نیست"],
@@ -2338,13 +2339,15 @@ function clientForm(c, inbounds, ctx = { reps: [] }) {
 
   // term
   const daysLeft = v.ExpiresUnix ? Math.max(0, Math.round((v.ExpiresUnix - now()) / 86400)) : Math.round((v.DurationSeconds || 0) / 86400);
-  const days = h("input", { type: "number", min: "0", max: "3650", dir: "ltr", value: daysLeft });
+  // Resellers always sell a fixed term (the server refuses one without), so
+  // they get no "no expiry" choice.
+  const days = h("input", { type: "number", min: rep ? "1" : "0", max: "3650", dir: "ltr", value: daysLeft });
   const date = h("input", { type: "date", dir: "ltr" });
   const fromDays = () => { const d = +days.value || 0; date.value = d ? new Date((now() + d * 86400) * 1000).toISOString().slice(0, 10) : ""; };
   date.addEventListener("change", () => { days.value = date.value ? Math.max(1, Math.ceil((new Date(date.value + "T23:59:59").getTime() / 1000 - now()) / 86400)) : 0; calc(); });
   days.addEventListener("input", fromDays);
   const dateFa = h("span", { class: "small muted datefa" });
-  const dayChips = chipRow([7, 30, 60, 90, 180, 365, 0], (x) => { days.value = x; fromDays(); }, (x) => (x ? (x % 30 === 0 ? T(`${fmtNum(x / 30)} ماه`, `${x / 30} mo`) : x === 365 ? T("۱ سال", "1 yr") : T(`${fmtNum(x)} روز`, `${x} d`)) : "∞"));
+  const dayChips = chipRow([7, 30, 60, 90, 180, 365].concat(rep ? [] : [0]), (x) => { days.value = x; fromDays(); }, (x) => (x ? (x % 30 === 0 ? T(`${fmtNum(x / 30)} ماه`, `${x / 30} mo`) : x === 365 ? T("۱ سال", "1 yr") : T(`${fmtNum(x)} روز`, `${x} d`)) : "∞"));
   const firstUse0 = isNew ? true : !v.ExpiresUnix && v.DurationSeconds > 0;
   const start = seg([["now", T("از همین الان", "From now")], ["first", T("از اولین اتصال", "First connection")]], firstUse0 ? "first" : "now");
   const holdDays = h("input", { type: "number", min: "1", max: "365", dir: "ltr", value: v.StartBy ? Math.max(1, Math.round((v.StartBy - now()) / 86400)) : 7 });
@@ -2440,6 +2443,14 @@ function clientForm(c, inbounds, ctx = { reps: [] }) {
     h("p", { class: "small muted note-end" }, T("اگر تا این مهلت وصل نشود، زمانش خودکار شروع می‌شود.", "If unused by then, the term starts anyway.")));
   const startRow = h("div", {}, h("span", { class: "lbl" }, T("شروع زمان", "Term starts")), start);
   const unitsFor = (d) => (d > 0 ? Math.ceil(d / 30) : 0);
+  // The term the form sends; an unchanged day count keeps an existing expiry.
+  const termOf = (d, first) => {
+    const r = { ExpiresUnix: d && !first ? now() + d * 86400 : 0, DurationSeconds: d && first ? d * 86400 : 0 };
+    if (!isNew && !first && v.ExpiresUnix && d === daysLeft) r.ExpiresUnix = v.ExpiresUnix;
+    return r;
+  };
+  const noTerm = (d, first) => { const r = termOf(d, first); return rep && !r.ExpiresUnix && !r.DurationSeconds; };
+  const noTermMsg = T("نماینده‌ها فقط با مدت مشخص می‌فروشند؛ تعداد روز یا تاریخ انقضا را وارد کنید.", "Resellers sell a fixed term: enter days or an expiry date.");
   function calc() {
     const st = status.dataset.v, gb = +vol.value || 0, d = +days.value || 0;
     holdRow.hidden = st !== "hold"; startRow.hidden = st === "hold" || !d;
@@ -2464,7 +2475,9 @@ function clientForm(c, inbounds, ctx = { reps: [] }) {
         short ? h("div", {}, T("اعتبار کافی نیست.", "Not enough credit.")) : null));
     }
     if (!n) kids.push(h("div", { class: "small fg-warn" }, T("هیچ اینباندی انتخاب نشده؛ کاربر کانفیگی نمی‌گیرد.", "No inbound selected; the user gets no configs.")));
-    save.disabled = short;
+    const needTerm = noTerm(d, st === "hold" || start.dataset.v === "first");
+    if (needTerm) kids.push(h("div", { class: "small bad-text" }, noTermMsg));
+    save.disabled = short || needTerm;
     sumBox.replaceChildren(...kids);
   }
   [vol, ips, hwid, reset, days].forEach((x) => x.addEventListener("input", calc));
@@ -2476,15 +2489,14 @@ function clientForm(c, inbounds, ctx = { reps: [] }) {
     if (!name.reportValidity() || (uuid.value && !uuid.reportValidity()) || (subTok.value && !subTok.reportValidity())) return;
     const st = status.dataset.v, d = +days.value || 0, gb = +vol.value || 0;
     const first = st === "hold" || start.dataset.v === "first";
+    if (noTerm(d, first)) { err.textContent = noTermMsg; days.focus(); return; }
     const body = {
       Enabled: st !== "off", MaxIPs: +ips.value || 0,
       VolumeBytes: gb > 0 ? Math.round(gb * 2 ** 30) : -1,
-      ExpiresUnix: d && !first ? now() + d * 86400 : 0,
-      DurationSeconds: d && first ? d * 86400 : 0,
+      ...termOf(d, first),
       Inbounds: pickedIb(),
       Plan: gb > 0 ? "volume" : "unlimited",
     };
-    if (!isNew && !first && v.ExpiresUnix && d === daysLeft) body.ExpiresUnix = v.ExpiresUnix;
     if (owner && uuid.value && uuid.value !== v.UUID) body.UUID = uuid.value;
     if (owner && subTok.value && subTok.value !== v.SubToken) body.SubToken = subTok.value;
     if (!isNew && owner) { body.UUID ||= v.UUID; body.SubToken ||= v.SubToken; }

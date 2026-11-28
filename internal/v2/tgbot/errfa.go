@@ -16,6 +16,7 @@ var faErrs = []struct {
 	{regexp.MustCompile(`no volume credit left|insufficient credit`), "اعتبار کافی نیست؛ اول اعتبار را شارژ کنید."},
 	{regexp.MustCompile(`panel sale is (no longer )?not allowed|panel sale is no longer allowed`), "فروش پنل برای این نماینده مجاز نیست."},
 	{regexp.MustCompile(`the client limit \((\d+)\) is reached`), "به سقف تعداد کاربر (${1}) رسیده‌اید."},
+	{regexp.MustCompile(`representatives sell a fixed term`), "نماینده‌ها فقط با مدت مشخص می‌فروشند؛ تعداد روز یا تاریخ انقضا را وارد کنید."},
 	{regexp.MustCompile(`the longest term allowed is (\d+) days`), "بیشترین مدت مجاز ${1} روز است."},
 	{regexp.MustCompile(`the largest volume allowed is (\d+) GB`), "بیشترین حجم مجاز ${1} گیگ است."},
 	{regexp.MustCompile(`renewing clients is not allowed`), "تمدید کاربر برای شما مجاز نیست."},
