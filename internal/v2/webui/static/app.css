@@ -1265,3 +1265,33 @@ fieldset.scopes legend { padding: 0 4px; font-size: 13px; }
 .api-docs .api-sec { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
 .api-docs .api-sec > summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
 .api-docs .api-sec[open] > summary { margin-block-end: 6px; }
+
+/* Classes that replace inline style="" attributes: the panel's CSP is
+   style-src 'self', so app.js never writes a style attribute. Values that
+   change at run time (bar widths, avatar hue) are passed as custom
+   properties through h()'s vars (CSSOM, allowed by the CSP). */
+.m0 { margin: 0; }
+.ms8 { margin-inline-start: 8px; }
+.pad10 { padding: 10px; }
+.pad14 { padding: 14px; }
+.row.gap2 { gap: 2px; }
+.row.gap4 { gap: 4px; }
+.grow { flex: 1; }
+.grow13 { flex: 1.3; }
+.minw0 { min-inline-size: 0; }
+.maxw110 { max-inline-size: 110px; }
+.maxw140 { max-inline-size: 140px; }
+.self-end { align-self: end; }
+.note-end { align-self: end; margin: 0 0 8px; }
+.block { display: block; }
+.fg-warn { color: var(--warn); }
+.fg-good { color: var(--good); }
+.fg-ion { color: var(--ion); }
+.upper { text-transform: uppercase; }
+.clickable { cursor: pointer; }
+.code-clip { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.tester-node { max-inline-size: 220px; flex: none; }
+input.emoji-in { inline-size: 56px; text-align: center; }
+input[type="checkbox"].auto-w { inline-size: auto; }
+fieldset.bare { border: 0; padding: 0; margin: 0; }
+.bar > i, .scorebar > i { inline-size: var(--pct, auto); }
