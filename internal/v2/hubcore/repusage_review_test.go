@@ -592,3 +592,27 @@ func TestUsageBillingReview2(t *testing.T) {
 		}
 	})
 }
+
+// Third review: an old user is not switched on during a term suspension.
+func TestUsageBillingLegacyDuringSuspension(t *testing.T) {
+	r := newRV(t)
+	ctx := context.Background()
+	if err := r.s.CreateRep(ctx, "admin", RepCreate{ID: "shop", Password: "shop-password-1", CreditGB: 100}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.s.db.Exec(`INSERT INTO clients(email,uuid,secret,enabled,volume_bytes,expires_unix,duration_seconds,max_ips,sub_token,created_unix,rep_id,plan) VALUES('o1','u-o1','x',1,0,0,0,0,'tok-o1',1,'shop','volume')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.s.db.Exec(`INSERT INTO legacy_clients(email,rep_id) VALUES('o1','shop')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.s.db.Exec(`UPDATE reps SET term_until=?, term_mode='suspend', term_told=4 WHERE id='shop'`, r.clock.Unix()-86400); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.s.suspendRepClients(ctx, "shop"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.s.pgSetEnabled(ctx, "shop", "o1", true); !errors.Is(err, ErrPolicy) || r.enabled("o1") {
+		t.Fatalf("old user on during the suspension: %v", err)
+	}
+}

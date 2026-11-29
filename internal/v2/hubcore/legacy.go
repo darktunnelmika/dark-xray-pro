@@ -1237,6 +1237,10 @@ func (s *Store) repPutLegacy(ctx context.Context, repID string, c Client, plan s
 		if credit <= 0 {
 			return fmt.Errorf("%w: no volume credit left", ErrCredit)
 		}
+		// Not while an ended term or a frozen trial holds its clients off.
+		if err := enableGateQ(ctx, s.ro, repID, s.now().Unix()); err != nil {
+			return err
+		}
 	}
 	if _, err := s.db.ExecContext(ctx, `UPDATE clients SET enabled=?, max_ips=? WHERE email=?`, c.Enabled, c.MaxIPs, c.Email); err != nil {
 		return err
