@@ -259,6 +259,8 @@ func miniFa(err error) (string, int) {
 		return "نام فقط حروف کوچک انگلیسی، عدد و . _ - باشد.", http.StatusBadRequest
 	case strings.Contains(msg, "password needs"):
 		return "رمز دست‌کم ۱۰ حرف باشد.", http.StatusBadRequest
+	case strings.Contains(msg, "card payment turns off"):
+		return "با این ذخیره هیچ کارت روشنی نمی‌ماند و پرداخت کارت به کارت برای مشتری‌ها خاموش می‌شود.", http.StatusConflict
 	case strings.Contains(msg, "bot token"):
 		return "این توکن شبیه توکن ربات از @BotFather نیست.", http.StatusBadRequest
 	case strings.Contains(msg, "already used by another reseller"):
@@ -572,11 +574,16 @@ func registerMiniAdmin2(mux *http.ServeMux, s *Store, base func(*http.Request) s
 		var in struct {
 			Cards  []PayCard   `json:"cards"`
 			Safety *CardSafety `json:"safety"`
+			Off    bool        `json:"off"` // confirmed: card payment off
 		}
 		if !read(w, r, &in) {
 			return
 		}
 		ctx := r.Context()
+		if in.Cards != nil && !in.Off && s.CardsWouldGoOff(ctx, m.Seller, in.Cards) {
+			miniErr(w, ErrCardsOff)
+			return
+		}
 		if in.Cards != nil {
 			if err := s.PutPayCards(ctx, m.Seller, in.Cards); err != nil {
 				miniErr(w, err)

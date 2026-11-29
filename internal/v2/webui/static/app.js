@@ -200,6 +200,7 @@ async function api(method, path, body) {
 
 // faErr: the server's English errors in plain Persian (numbers kept).
 const FA_ERRS = [
+  [/this leaves no card on/i, "با این ذخیره هیچ کارت روشنی نمی‌ماند و پرداخت کارت به کارت برای مشتری‌ها خاموش می‌شود"],
   [/old users cannot be renewed/i, "کاربرهای قدیمی (منتقل‌شده از پنل قبلی) تمدید نمی‌شوند؛ برایشان کاربر جدید بسازید"],
   [/overdue bill is unpaid/i, "یک فاکتور از مهلتش گذشته و پرداخت نشده؛ تا پرداخت آن فروش و ساخت کاربر قفل است"],
   [/no volume credit left/i, "اعتبار حجمی تمام شده است"],
@@ -5142,7 +5143,14 @@ function multiCardCard(path) {
     e.preventDefault();
     const cards = rows.filter((r) => r.num.value.trim()).map((r) => ({ id: r.id, number: r.num.value, holder: r.holder.value, bank: r.bank.value, enabled: r.on.checked,
       daily_cap: Math.max(0, Math.round(+r.cap.value || 0)), until: r.until.value ? Math.floor(new Date(r.until.value).getTime() / 1000) : 0 }));
-    await guarded(() => api("PUT", path, { cards, safety: { require_phone: phone.checked, iran_only: iran.checked, ask_last4: last4.checked } }));
+    const send = (off) => api("PUT", path, { cards, safety: { require_phone: phone.checked, iran_only: iran.checked, ask_last4: last4.checked }, off });
+    try { await send(false); }
+    catch (err) {
+      // No card left on: card payment would stop for every buyer, so ask first.
+      if (!/no card on|کارت روشنی نمی‌ماند/i.test(err.message) || !confirm(T("با این ذخیره هیچ کارت روشنی نمی‌ماند و مشتری‌ها نمی‌توانند کارت به کارت پرداخت کنند. پرداخت کارتی خاموش شود؟",
+        "No card would be left on, so buyers could not pay by card. Turn card payment off?"))) { toast(t("failed", { e: err.message })); return; }
+      await guarded(() => send(true)); load(); return;
+    }
     toast(t("saved")); load();
   } },
     h("h2", {}, "💳 ", T("کارت‌های من (کارت به کارت)", "My cards (card-to-card)")),
