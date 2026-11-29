@@ -453,3 +453,9 @@ html { overflow-anchor: auto; scrollbar-gutter: stable; }
 .hubc-vol { display: grid; text-align: end; }
 .hubc-vol b { font-size: 22px; }
 .hubc p { margin: 0; }
+.hubpks { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); margin-block: 6px 4px; }
+.hubpk { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 14px 16px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); color: var(--text); font: inherit; cursor: pointer; text-align: start; }
+.hubpk:active { transform: scale(0.99); }
+.hubpk-gb { font-weight: 800; font-size: 16px; }
+.hubpk-price { display: grid; text-align: end; }
+.hubpk-price s { color: var(--muted); font-size: 12px; }
