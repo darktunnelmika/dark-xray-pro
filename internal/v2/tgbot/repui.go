@@ -101,6 +101,9 @@ func (b *Bot) repOf(ctx context.Context, chat int64) (rep, role string) {
 	if rep == "" || !b.repInScope(ctx, rep) {
 		return "", ""
 	}
+	if role != "owner" && !b.managedHere(ctx, rep) {
+		return "", "" // a bot admin works in that panel's own bot (rephub.go)
+	}
 	return rep, role
 }
 
@@ -110,6 +113,11 @@ var repBackKB = &Keyboard{Rows: [][]Button{{repBtn("🏠 داشبورد", "home"
 
 // repHome is the reseller's dashboard card with the main buttons.
 func (b *Bot) repHome(ctx context.Context, chat int64, rep, role string) {
+	if rep != b.Seller {
+		// Run in its own bot; here only its volume and buying more (rephub.go).
+		b.repHubHome(ctx, chat, rep, role)
+		return
+	}
 	name, credit, units := rep, int64(0), int64(0)
 	if reps, err := b.Store.Reps(ctx); err == nil {
 		for _, r := range reps {
@@ -247,6 +255,17 @@ func (b *Bot) repCallback(ctx context.Context, chat int64, data string) bool {
 			return parts[i]
 		}
 		return ""
+	}
+	if !b.managedHere(ctx, rep) {
+		// A panel with its own bot is run there: here only its card,
+		// switching panels and the customer side.
+		switch parts[0] {
+		case "home", "sw", "cust":
+		default:
+			b.takeAwait(chat)
+			b.repHubHome(ctx, chat, rep, role)
+			return true
+		}
 	}
 	deny := func(what string) bool {
 		if repCan(role, what) {

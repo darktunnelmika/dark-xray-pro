@@ -119,6 +119,11 @@ function dashView() {
   out.push(h("div", { class: "card mhead" },
     h("div", {}, h("h2", {}, d.name || ""), h("span", { class: "pill" }, roleLabel(d.role))),
     h("div", { class: "muted small" }, `فروش امروز: ${size((d.today || {}).sold || 0)} · ${num((d.today || {}).sales || 0)} مورد`)));
+  if (d.temp) {
+    out.push(h("div", { class: "card setupcard", onclick: () => mSet("bot") },
+      h("b", {}, "🤖 ربات خودتان را بسازید"),
+      h("p", { class: "muted small" }, "این مدیریت موقت است. با وصل کردن ربات خودتان، همهٔ کارهای پنل با برند خودتان به همان ربات می‌رود و اینجا فقط حجم و خرید حجم می‌ماند.")));
+  }
   const su = d.setup;
   if (su && su.total && !su.hidden && su.done < su.total) {
     out.push(h("button", { class: "card setupcard", onclick: () => mSet("setup") },

@@ -70,7 +70,7 @@ func (s *Store) miniManager(ctx context.Context, initData string) (miniMgr, TgUs
 			}
 		}
 	}
-	rep, role := s.TgRepRoleIn(ctx, u.ID, "", s.inBotScope(ctx, seller))
+	rep, role := s.TgRepRoleIn(ctx, u.ID, "", s.mgrScope(ctx, seller))
 	if rep == "" {
 		return miniMgr{}, u, ErrTgPanel
 	}
@@ -253,6 +253,9 @@ func (s *Store) mgrHome(ctx context.Context, m miniMgr) (map[string]any, error) 
 			out["trial"] = st
 		}
 		out["panel"] = m.Seller
+		if m.Seller != m.Bot {
+			out["temp"] = true // run here until it connects its own bot
+		}
 		if m.Role == "owner" || m.Role == "manager" {
 			steps, done := s.PanelSetup(ctx, m), 0
 			for _, st := range steps {
@@ -484,7 +487,14 @@ func registerMiniAdmin(mux *http.ServeMux, s *Store, base func(*http.Request) st
 			return
 		}
 		_, seller, _ := s.verifyMiniUser(r.Context(), r.Header.Get("X-Init-Data"))
-		reply(w, map[string]any{"manage": err == nil, "role": m.Role, "store": s.MiniAppOn(r.Context(), seller), "first_name": u.FirstName}, nil)
+		out := map[string]any{"manage": err == nil, "role": m.Role, "store": s.MiniAppOn(r.Context(), seller), "first_name": u.FirstName}
+		if u.ID != 0 {
+			// Panels run in their own bots: here their volume and buying more.
+			if hp := s.HubPanels(r.Context(), u.ID, seller); len(hp) > 0 {
+				out["hub"] = hp
+			}
+		}
+		reply(w, out, nil)
 	})
 	mux.HandleFunc("GET /app/api/m/home", func(w http.ResponseWriter, r *http.Request) {
 		m, ok := mgr(w, r)

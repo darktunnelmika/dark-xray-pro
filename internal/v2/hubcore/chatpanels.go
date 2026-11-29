@@ -174,6 +174,52 @@ func (s *Store) chatPanelChats(ctx context.Context, rep string) []int64 {
 	return out
 }
 
+// mgrScope is which panels a bot's Mini App and web login run: those in its
+// scope that have no bot of their own running (a panel with its own bot is
+// run there; rephub.go in tgbot).
+func (s *Store) mgrScope(ctx context.Context, seller string) func(string) bool {
+	in := s.inBotScope(ctx, seller)
+	return func(rep string) bool {
+		return in(rep) && (rep == seller || !s.RepBotOf(ctx, rep).Running)
+	}
+}
+
+// HubPanel is a panel of this account that is run in its own bot: in the
+// bot above it, only its volume and buying more.
+type HubPanel struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Credit int64  `json:"credit"`
+	Units  int64  `json:"units"`
+	Bot    string `json:"bot"`
+	Topup  bool   `json:"topup"` // its volume is bought in this bot
+}
+
+// HubPanels lists the account's own panels run in their own bots, as the
+// bot (seller) above them shows them.
+func (s *Store) HubPanels(ctx context.Context, chat int64, seller string) []HubPanel {
+	in := s.inBotScope(ctx, seller)
+	out := []HubPanel{}
+	for _, p := range s.ChatRoles(ctx, chat) {
+		if p.Role != "owner" || p.Rep == seller || !in(p.Rep) {
+			continue
+		}
+		b := s.RepBotOf(ctx, p.Rep)
+		if !b.Running {
+			continue
+		}
+		h := HubPanel{ID: p.Rep, Name: firstNonEmpty(p.Name, p.Rep), Bot: b.Username}
+		_ = s.ro.QueryRowContext(ctx, `SELECT volume_credit, unlimited_units FROM reps WHERE id=?`, p.Rep).Scan(&h.Credit, &h.Units)
+		if seller == "" {
+			h.Topup = !s.IsSubSeller(ctx, p.Rep)
+		} else {
+			h.Topup = s.IsSellerOf(ctx, seller, p.Rep)
+		}
+		out = append(out, h)
+	}
+	return out
+}
+
 // inBotScope is which panels a bot (seller "" = the main bot) manages: all in
 // the main bot; the reseller itself and its sub-sellers in its own bot.
 func (s *Store) inBotScope(ctx context.Context, seller string) func(string) bool {
@@ -188,7 +234,7 @@ func (s *Store) inBotScope(ctx context.Context, seller string) func(string) bool
 
 // mgrPanels are the manager's panels this Mini App reaches.
 func (s *Store) mgrPanels(ctx context.Context, m miniMgr) []ChatPanel {
-	in := s.inBotScope(ctx, m.Bot)
+	in := s.mgrScope(ctx, m.Bot)
 	out := []ChatPanel{}
 	for _, p := range s.ChatRoles(ctx, m.Chat) {
 		if in(p.Rep) {

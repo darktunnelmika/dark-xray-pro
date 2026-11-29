@@ -399,6 +399,39 @@ type RepBot struct {
 
 var botTokenRE = regexp.MustCompile(`^[0-9]{5,15}:[A-Za-z0-9_-]{30,64}$`)
 
+var botTokenInRE = regexp.MustCompile(`[0-9]{5,15}:[A-Za-z0-9_-]{30,64}`)
+
+// CleanBotToken tidies a token as people paste it from Telegram: the whole
+// BotFather message, a token split over lines, invisible direction marks or
+// zero-width characters a phone adds, Persian or Arabic digits.
+func CleanBotToken(raw string) string {
+	var b strings.Builder
+	for _, r := range raw {
+		switch {
+		case r >= '۰' && r <= '۹':
+			b.WriteRune('0' + (r - '۰'))
+		case r >= '٠' && r <= '٩':
+			b.WriteRune('0' + (r - '٠'))
+		case r == '\u200b', r == '\u200c', r == '\u200d', r == '\u200e', r == '\u200f', r == '\u2060', r == '\ufeff',
+			r >= '\u202a' && r <= '\u202e', r >= '\u2066' && r <= '\u2069':
+			// invisible: dropped
+		default:
+			b.WriteRune(r)
+		}
+	}
+	t := strings.TrimSpace(b.String())
+	if t == "-" || botTokenRE.MatchString(t) {
+		return t
+	}
+	if m := botTokenInRE.FindString(t); m != "" {
+		return m // the token inside a longer text (BotFather's message)
+	}
+	if j := strings.Join(strings.Fields(t), ""); botTokenRE.MatchString(j) {
+		return j // broken over lines or spaces
+	}
+	return t
+}
+
 func (s *Store) repBotRaw(ctx context.Context, rep string) RepBot {
 	var b RepBot
 	_ = json.Unmarshal([]byte(s.Setting(ctx, "rep_bot:"+rep)), &b)
@@ -429,7 +462,7 @@ func (s *Store) PutRepBot(ctx context.Context, rep string, in RepBot) error {
 		return ErrNotFound
 	}
 	cur := s.repBotRaw(ctx, rep)
-	switch tok := strings.TrimSpace(in.Token); {
+	switch tok := CleanBotToken(in.Token); {
 	case tok == "-":
 		cur = RepBot{}
 	case tok != "":

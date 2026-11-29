@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http/httptest"
 	"strings"
 	"sync"
@@ -89,6 +90,23 @@ func TestMiniAdminCustomersAdminsLimits(t *testing.T) {
 	}
 	if code, _ := call(mainTok, "901", "GET", "/app/api/me", nil); code == 403 {
 		t.Fatal("banned in the main store too")
+	}
+
+	// An order from the main bot stays in the main store: ali's mini app
+	// neither lists it nor cancels it.
+	res, err := s.db.ExecContext(ctx, `INSERT INTO orders(product_id,seller,buyer,client_email,renew,amount,note,created_unix,method) VALUES('main-60g','',?,'',0,120000,'',?,'manual')`, TgBuyer(903), now.Unix())
+	if err != nil {
+		t.Fatal(err)
+	}
+	mainOrder, _ := res.LastInsertId()
+	if code, body := call(aliTok, "903", "GET", "/app/api/me", nil); code != 200 || strings.Contains(body, "main-60g") || strings.Contains(body, "120000") {
+		t.Fatalf("the main bot's order shows in a reseller's store: %d %s", code, body)
+	}
+	if code, body := call(mainTok, "903", "GET", "/app/api/me", nil); code != 200 || !strings.Contains(body, "120000") {
+		t.Fatalf("the main store lists its own order: %d %s", code, body)
+	}
+	if code, _ := call(aliTok, "903", "POST", fmt.Sprintf("/app/api/cancel/%d", mainOrder), nil); code != 404 {
+		t.Fatalf("a reseller's store cancelled the main bot's order: %d", code)
 	}
 
 	// Admins: invite by role, change it, remove; only the reseller itself.
