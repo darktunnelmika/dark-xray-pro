@@ -825,10 +825,19 @@ func (s *Store) chargeLegacy(ctx context.Context) {
 		if err != nil {
 			return
 		}
+		// Only from the snapshot read above: switching usage billing on or off
+		// settles last_used itself, and nothing is charged twice.
+		res, e2 := tx.ExecContext(ctx, `UPDATE legacy_clients SET last_used=?, billed=billed+? WHERE email=? AND last_used=?`, r.now, delta, r.email, r.last)
+		if e2 != nil {
+			tx.Rollback()
+			continue
+		}
+		if k, _ := res.RowsAffected(); k != 1 {
+			tx.Rollback()
+			continue
+		}
 		// A usage reseller already paid for this traffic as it came in (repusage.go).
-		_, e1 := tx.ExecContext(ctx, `UPDATE reps SET volume_credit=MAX(0, volume_credit-?) WHERE id=? AND usage_billing=0`, delta, r.rep)
-		_, e2 := tx.ExecContext(ctx, `UPDATE legacy_clients SET last_used=?, billed=billed+? WHERE email=?`, r.now, delta, r.email)
-		if e1 != nil || e2 != nil {
+		if _, e1 := tx.ExecContext(ctx, `UPDATE reps SET volume_credit=MAX(0, volume_credit-?) WHERE id=? AND usage_billing=0`, delta, r.rep); e1 != nil {
 			tx.Rollback()
 			continue
 		}

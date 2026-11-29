@@ -305,15 +305,21 @@ func (p *pgSrv) modify(ctx context.Context, seller string, cur ClientView, in pg
 		var back int64
 		_ = p.s.ro.QueryRowContext(ctx, `SELECT COALESCE(SUM(volume_delta),0) FROM credit_ledger WHERE client_email=? AND rep_id=? AND kind='refund'
 AND note='expired: unused volume' AND unix>=?`, cur.Email, seller, cur.ExpiresUnix).Scan(&back)
+		if back <= 0 { // a usage reseller's: lowered with nothing given back (repusage.go)
+			_ = p.s.ro.QueryRowContext(ctx, `SELECT COALESCE((SELECT bytes FROM usage_expired WHERE email=? AND unix>=?),0)`, cur.Email, cur.ExpiresUnix).Scan(&back)
+		}
 		c.VolumeBytes += max(back, 0)
 	}
 	if seller != "" && sameService(cur.Client, c) {
 		// Nothing to charge: only on/off (or nothing) changes, which also
 		// works on an expired user, unlike a sale.
-		if c.Enabled != cur.Enabled {
+		switch {
+		case c.Enabled != cur.Enabled:
 			if err := p.s.pgSetEnabled(ctx, seller, c.Email, c.Enabled); err != nil {
 				return err
 			}
+		case in.Status == "disabled" && !cur.Enabled:
+			p.s.pgReleaseHold(ctx, seller, c.Email) // asked off while already off
 		}
 	} else if err := p.s.pgSave(ctx, seller, c); err != nil {
 		return err
@@ -349,7 +355,7 @@ func (s *Store) pgSetEnabled(ctx context.Context, seller, email string, on bool)
 			return fmt.Errorf("%w: changing client settings is not allowed for this representative", ErrPolicy)
 		}
 		if on {
-			if err := usageEnableGateQ(ctx, s.ro, seller); err != nil {
+			if err := enableGateQ(ctx, s.ro, seller, s.now().Unix()); err != nil {
 				return err
 			}
 		}
@@ -1210,6 +1216,9 @@ func (p *pgSrv) bulkSelect(action string) pgAuthed {
 			case "disable", "enable":
 				c, cerr := p.s.clientView(ctx, e)
 				if cerr != nil || c.Enabled == (action == "enable") {
+					if cerr == nil && action == "disable" {
+						p.s.pgReleaseHold(ctx, seller, e) // asked off while already off
+					}
 					continue // already so
 				}
 				err = p.s.pgSetEnabled(ctx, seller, e, action == "enable")
@@ -1222,6 +1231,21 @@ func (p *pgSrv) bulkSelect(action string) pgAuthed {
 			pgNote(r, e)
 		}
 		pgJSON(w, map[string]any{"users": done, "count": len(done)})
+	}
+}
+
+// pgReleaseHold: a client asked off while already off for a hold (an empty
+// usage credit, an ended term) stays off when the hold ends.
+func (s *Store) pgReleaseHold(ctx context.Context, seller, email string) {
+	if seller == "" {
+		return
+	}
+	if pol, err := s.RepPolicyOf(ctx, seller); err != nil || pol.DenyEdit {
+		return
+	}
+	var owner string
+	if s.ro.QueryRowContext(ctx, `SELECT rep_id FROM clients WHERE email=?`, email).Scan(&owner) == nil && owner == seller {
+		_ = dropHolds(ctx, s.db, email)
 	}
 }
 

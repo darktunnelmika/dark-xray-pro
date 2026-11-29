@@ -34,20 +34,20 @@ func (s *Store) CustomerSetOn(ctx context.Context, email string, on bool) error 
 		return fmt.Errorf("%w: this service was turned off by support", ErrPolicy)
 	case !on && !c.Enabled:
 		// Already off for a hold (an empty usage credit, an ended term): the
-		// customer's pause wins, so the end of the hold leaves it off.
+		// pause is kept, so the end of the hold leaves it off (notPausedSQL).
 		var held int
 		_ = s.ro.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM rep_usage_off WHERE email=?)+(SELECT COUNT(*) FROM rep_term_off WHERE email=?)`, email, email).Scan(&held)
 		if held > 0 {
-			if err := dropHolds(ctx, s.db, email); err != nil {
-				return err
-			}
 			return s.SetSetting(ctx, pauseKey(email), strconv.FormatInt(s.now().Unix(), 10))
 		}
 		return nil
 	case on:
-		// Its seller pays for traffic and has none left (repusage.go).
-		if err := usageEnableGateQ(ctx, s.ro, c.RepID); err != nil {
-			return fmt.Errorf("%w: the seller's credit is used up; the service comes back when the seller tops it up", ErrPolicy)
+		// Not while its seller's account keeps its services off (an ended
+		// term, a frozen trial, no usage credit; repusage.go).
+		var held int
+		_ = s.ro.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM rep_usage_off WHERE email=?)+(SELECT COUNT(*) FROM rep_term_off WHERE email=?)`, email, email).Scan(&held)
+		if err := enableGateQ(ctx, s.ro, c.RepID, s.now().Unix()); err != nil || held > 0 {
+			return fmt.Errorf("%w: the seller's account keeps this service off for now; it comes back with it", ErrPolicy)
 		}
 	}
 	if _, err := s.BulkExtend(ctx, BulkRequest{Emails: []string{email}, Enable: &on}); err != nil {

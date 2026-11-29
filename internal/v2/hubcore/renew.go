@@ -184,8 +184,9 @@ WHERE id=? AND volume_credit>=? AND unlimited_units>=?`, net, res.ChargedUnits, 
 			giftUnits = unitsFor(days)
 		}
 	}
+	// usage_paid_days: a new period, none of it paid before (repusage.go).
 	if _, err := tx.ExecContext(ctx, `UPDATE clients SET enabled=1, volume_bytes=?, expires_unix=?, duration_seconds=?, plan=?, last_reset_unix=?, gift_bytes=?, gift_units=?, gift_until=?,
-start_by_unix=CASE WHEN ? THEN start_by_unix ELSE 0 END WHERE email=?`,
+usage_paid_days=0, start_by_unix=CASE WHEN ? THEN start_by_unix ELSE 0 END WHERE email=?`,
 		c.VolumeBytes, c.ExpiresUnix, c.DurationSeconds, plan, now, giftBytes, giftUnits, giftUntil, c.DurationSeconds > 0, email); err != nil {
 		return res, err
 	}

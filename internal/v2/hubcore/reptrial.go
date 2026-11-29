@@ -144,9 +144,15 @@ func (s *Store) ConvertRepTrial(ctx context.Context, rep string) error {
 			if err := s.SetRepPolicy(ctx, rep, f.Policy); err != nil {
 				return err
 			}
-			if len(f.Emails) > 0 {
+			back := []string{} // a client its customer paused since stays off
+			for _, e := range f.Emails {
+				if !s.CustomerPaused(ctx, e) {
+					back = append(back, e)
+				}
+			}
+			if len(back) > 0 {
 				on := true
-				if _, err := s.BulkExtend(ctx, BulkRequest{Emails: f.Emails, Enable: &on}); err != nil {
+				if _, err := s.BulkExtend(ctx, BulkRequest{Emails: back, Enable: &on}); err != nil {
 					return err
 				}
 			}

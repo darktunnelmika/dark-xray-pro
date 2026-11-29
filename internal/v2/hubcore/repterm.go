@@ -150,7 +150,7 @@ func (s *Store) changeTerm(ctx context.Context, actor, rep string, next func(int
 	// term come back on.
 	var restored int64
 	if until == 0 || until > now {
-		r, err := tx.ExecContext(ctx, `UPDATE clients SET enabled=1 WHERE email IN (SELECT email FROM rep_term_off WHERE rep_id=?)`, rep)
+		r, err := tx.ExecContext(ctx, `UPDATE clients SET enabled=1 WHERE email IN (SELECT email FROM rep_term_off WHERE rep_id=?)`+notPausedSQL, rep)
 		if err != nil {
 			return RepTerm{}, err
 		}

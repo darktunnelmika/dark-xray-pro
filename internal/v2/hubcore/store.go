@@ -896,7 +896,7 @@ WHERE id=(SELECT rep_id FROM clients WHERE email=? AND rep_id<>'')`, email, emai
 // tunnel addresses or Telegram links). Daily history, events and the
 // credit ledger stay for reports.
 func forgetClient(ctx context.Context, tx *sql.Tx, email string) error {
-	for _, table := range []string{"client_usage", "online", "ip_log", "client_devices", "wg_ips", "tg_links", "usage_resets", "rep_usage_off", "rep_term_off"} {
+	for _, table := range []string{"client_usage", "online", "ip_log", "client_devices", "wg_ips", "tg_links", "usage_resets", "rep_usage_off", "rep_term_off", "usage_expired"} {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE email=?`, email); err != nil {
 			return err
 		}

@@ -3,6 +3,7 @@ package hubcore
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -452,4 +453,142 @@ func TestUsageBillingExpiryRace(t *testing.T) {
 	if v, _, _ := r.credit("shop"); v != 90*rgb {
 		t.Fatalf("refunded once: %d GB", v/rgb)
 	}
+}
+
+// Second review: customers during a term suspension, an on/off round trip
+// of unlimited clients, deny_edit, and PasarGuard's extension of an ended
+// client of a usage reseller.
+func TestUsageBillingReview2(t *testing.T) {
+	ctx := context.Background()
+	t.Run("customer and term", func(t *testing.T) {
+		r := newRV(t)
+		if err := r.s.CreateRep(ctx, "admin", RepCreate{ID: "shop", Password: "shop-password-1", CreditGB: 100}); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.put("shop", "c1", 10*rgb, "volume", 30); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.s.db.Exec(`UPDATE reps SET term_until=?, term_mode='suspend', term_told=4 WHERE id='shop'`, r.clock.Unix()-86400); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.s.suspendRepClients(ctx, "shop"); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.s.CustomerSetOn(ctx, "c1", false); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.s.CustomerSetOn(ctx, "c1", true); err == nil || r.enabled("c1") {
+			t.Fatalf("customer on during the suspension: %v", err)
+		}
+		// Neither the reseller.
+		if _, err := r.s.repEditClient(ctx, "shop", "c1", clientEdit{Enabled: ptr(true)}); !errors.Is(err, ErrPolicy) {
+			t.Fatalf("reseller on during the suspension: %v", err)
+		}
+		if err := r.s.pgSetEnabled(ctx, "shop", "c1", true); !errors.Is(err, ErrPolicy) {
+			t.Fatalf("PasarGuard on during the suspension: %v", err)
+		}
+		cv, _ := r.s.clientView(ctx, "c1")
+		cl := cv.Client
+		cl.Enabled = true
+		if err := r.s.RepPutClient(ctx, "shop", "shop", cl, "volume"); !errors.Is(err, ErrPolicy) {
+			t.Fatalf("panel on during the suspension: %v", err)
+		}
+		// Renewed: the paused customer stays off, and may resume.
+		if _, err := r.s.SetRepTerm(ctx, "admin", "shop", r.clock.Unix()+30*86400, "", -1); err != nil {
+			t.Fatal(err)
+		}
+		if r.enabled("c1") {
+			t.Fatal("paused by its customer: stays off after the renewal")
+		}
+		if err := r.s.CustomerSetOn(ctx, "c1", true); err != nil || !r.enabled("c1") {
+			t.Fatalf("resume after the renewal: %v", err)
+		}
+	})
+	t.Run("round trip units", func(t *testing.T) {
+		r := newRV(t)
+		if err := r.s.CreateRep(ctx, "admin", RepCreate{ID: "shop", Password: "shop-password-1", CreditGB: 10, Units: 20}); err != nil {
+			t.Fatal(err)
+		}
+		for _, n := range []string{"u1", "u2", "u3", "u4", "u5"} {
+			if err := r.put("shop", n, -1, "unlimited", 45); err != nil {
+				t.Fatal(err)
+			}
+		}
+		_, u0, _ := r.credit("shop")
+		if _, err := r.s.SetRepUsageBilling(ctx, "admin", "shop", true); err != nil {
+			t.Fatal(err)
+		}
+		_, u1, _ := r.credit("shop")
+		if _, err := r.s.SetRepUsageBilling(ctx, "admin", "shop", false); err != nil {
+			t.Fatal(err)
+		}
+		if _, u2, _ := r.credit("shop"); u1 != u0+5 || u2 != u0 {
+			t.Fatalf("units %d -> %d -> %d", u0, u1, u2)
+		}
+		// Made under usage billing: a started 30 days costs a unit.
+		if _, err := r.s.SetRepUsageBilling(ctx, "admin", "shop", true); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.put("shop", "u6", -1, "unlimited", 29); err != nil {
+			t.Fatal(err)
+		}
+		_, ua, _ := r.credit("shop")
+		if _, err := r.s.SetRepUsageBilling(ctx, "admin", "shop", false); err != nil {
+			t.Fatal(err)
+		}
+		if _, ub, _ := r.credit("shop"); ua-ub != 5+1 {
+			t.Fatalf("off takes 5 for the old clients and 1 for the new: %d", ua-ub)
+		}
+	})
+	t.Run("deny_edit", func(t *testing.T) {
+		r := newRV(t)
+		if err := r.s.CreateRep(ctx, "admin", RepCreate{ID: "shop", Password: "shop-password-1", CreditGB: 1, UsageBilling: true}); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.put("shop", "c1", 10*rgb, "volume", 30); err != nil {
+			t.Fatal(err)
+		}
+		r.use("c1", 2*rgb)
+		repUsageTick(ctx, r.s)
+		pol, _ := r.s.RepPolicyOf(ctx, "shop")
+		pol.DenyEdit = true
+		if err := r.s.SetRepPolicy(ctx, "shop", pol); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.s.repEditClient(ctx, "shop", "c1", clientEdit{Enabled: ptr(false)}); !errors.Is(err, ErrPolicy) {
+			t.Fatalf("deny_edit: %v", err)
+		}
+		var n int
+		_ = r.s.ro.QueryRow(`SELECT COUNT(*) FROM rep_usage_off WHERE email='c1'`).Scan(&n)
+		if n != 1 {
+			t.Fatal("the hold stays")
+		}
+	})
+	t.Run("PasarGuard extension of an ended client", func(t *testing.T) {
+		r := newRV(t)
+		if err := r.s.CreateRep(ctx, "admin", RepCreate{ID: "shop", Password: "shop-password-1", CreditGB: 100, UsageBilling: true}); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.put("shop", "c1", 50*rgb, "volume", 1); err != nil {
+			t.Fatal(err)
+		}
+		r.use("c1", 10*rgb)
+		*r.clock = r.clock.Add(2 * 24 * time.Hour)
+		r.s.runExpiryRefunds(ctx)
+		cur, err := r.s.clientView(ctx, "c1")
+		if err != nil || cur.VolumeBytes != 10*rgb {
+			t.Fatalf("lowered to what it used: %d %v", cur.VolumeBytes/rgb, err)
+		}
+		p := &pgSrv{s: r.s}
+		exp := fmt.Sprint(r.clock.Unix() + 30*86400)
+		if err := p.modify(ctx, "shop", cur, pgIn{Expire: []byte(exp)}); err != nil {
+			t.Fatal(err)
+		}
+		if cv, _ := r.s.clientView(ctx, "c1"); cv.VolumeBytes != 50*rgb {
+			t.Fatalf("the extension keeps the unused 40 GB: %d GB", cv.VolumeBytes/rgb)
+		}
+		if v, _, _ := r.credit("shop"); v != 90*rgb {
+			t.Fatalf("free under usage billing: %d", v/rgb)
+		}
+	})
 }

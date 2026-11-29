@@ -341,6 +341,9 @@ func (s *Store) RepPutClient(ctx context.Context, actor, repID string, c Client,
 			}
 		}
 	}
+	if !isNew && c.Enabled && !old.Enabled && repSuspendedQ(ctx, tx, repID, now) {
+		return fmt.Errorf("%w: the panel's term ended and its customers are off until it is renewed", ErrPolicy)
+	}
 	if err := repStopQ(ctx, tx, repID, now); err != nil && sale {
 		// A panel bill past its due time (resale.go) or an ended term
 		// (repterm.go): no spending until paid or renewed.
@@ -376,6 +379,12 @@ WHERE id=? AND volume_credit>=? AND unlimited_units>=?`, volCharge, unitCharge, 
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO credit_ledger(unix,rep_id,actor,kind,client_email,volume_delta,units_delta) VALUES(?,?,?,?,?,?,?)`,
 			now, repID, actor, "charge", c.Email, -volCharge, -unitCharge); err != nil {
+			return err
+		}
+	}
+	if usage && plan != oldPlan {
+		// Days paid when billing went by usage were for the old plan.
+		if _, err := tx.ExecContext(ctx, `UPDATE clients SET usage_paid_days=0 WHERE email=?`, c.Email); err != nil {
 			return err
 		}
 	}

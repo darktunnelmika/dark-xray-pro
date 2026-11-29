@@ -190,6 +190,10 @@ FROM clients c LEFT JOIN client_usage u ON u.email=c.email WHERE c.next_plan<>''
 }
 
 func (s *Store) applyNextPlan(ctx context.Context, email string, p NextPlan) error {
+	// Its refund is decided before the reset and paid after it: switching a
+	// reseller's billing in between would refund the volume twice.
+	billingMu.Lock()
+	defer billingMu.Unlock()
 	// A reseller's volume left unused when the plan ends is returned, as the
 	// expiry refund would (it skips clients waiting for a next plan); the
 	// owner's own gift in it is not.
@@ -228,7 +232,7 @@ func (s *Store) applyNextPlan(ctx context.Context, email string, p NextPlan) err
 	if vol < 0 {
 		newPlan, giftUnits = "unlimited", unitsFor(int64(p.Days))
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE clients SET volume_bytes=?, expires_unix=?, duration_seconds=?, next_plan='', plan=?, gift_bytes=?, gift_units=?, gift_until=? WHERE email=?`,
+	if _, err := tx.ExecContext(ctx, `UPDATE clients SET volume_bytes=?, expires_unix=?, duration_seconds=?, next_plan='', plan=?, gift_bytes=?, gift_units=?, gift_until=?, usage_paid_days=0 WHERE email=?`,
 		vol, exp, dur, newPlan, max(vol, 0), giftUnits, exp, email); err != nil {
 		return err
 	}

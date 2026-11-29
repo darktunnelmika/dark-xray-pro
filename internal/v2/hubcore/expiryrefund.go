@@ -69,6 +69,11 @@ func (s *Store) expiryRefund(ctx context.Context, email, repID string, vol, used
 	}
 	// Read here, not at the scan: the owner may switch billing in between.
 	if repUsageQ(ctx, tx, repID) {
+		// Nothing given back; what was lowered is kept, for an extension
+		// that keeps the volume (PasarGuard).
+		if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO usage_expired(email,bytes,unix) VALUES(?,?,?)`, email, vol-used, now); err != nil {
+			return err
+		}
 		return tx.Commit()
 	}
 	back := vol - used

@@ -142,6 +142,9 @@ func (s *Store) repEditClient(ctx context.Context, repID, email string, e client
 		var held int
 		_ = tx.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM rep_usage_off WHERE email=?)+(SELECT COUNT(*) FROM rep_term_off WHERE email=?)`, email, email).Scan(&held)
 		if held > 0 {
+			if pol.DenyEdit {
+				return false, fmt.Errorf("%w: changing client settings is not allowed for this representative", ErrPolicy)
+			}
 			if err := dropHolds(ctx, tx, email); err != nil {
 				return false, err
 			}
@@ -155,8 +158,8 @@ func (s *Store) repEditClient(ctx context.Context, repID, email string, e client
 		e.MaxIPs = nil
 	}
 	if e.Enabled == nil && e.MaxIPs == nil && e.Inbounds == nil {
-		if released {
-			return true, tx.Commit()
+		if released { // nothing on the client itself changed
+			return false, tx.Commit()
 		}
 		return false, nil
 	}
@@ -174,8 +177,9 @@ func (s *Store) repEditClient(ctx context.Context, repID, email string, e client
 		}
 	}
 	if e.Enabled != nil && *e.Enabled {
-		// A usage reseller (repusage.go) switches clients on only with credit.
-		if err := usageEnableGateQ(ctx, tx, repID); err != nil {
+		// Not while an ended term or frozen trial holds its clients off, and
+		// for a usage reseller only with credit (repusage.go).
+		if err := enableGateQ(ctx, tx, repID, s.now().Unix()); err != nil {
 			return false, err
 		}
 	}

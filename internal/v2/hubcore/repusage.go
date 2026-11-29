@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"sync"
 	"time"
 )
 
@@ -31,6 +32,11 @@ const repUsageSchema = `CREATE TABLE IF NOT EXISTS rep_usage_off (
   unix INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS rep_usage_off_rep ON rep_usage_off(rep_id);
+CREATE TABLE IF NOT EXISTS usage_expired (
+  email TEXT PRIMARY KEY,
+  bytes INTEGER NOT NULL, -- the unused volume an ended client's volume was lowered by
+  unix INTEGER NOT NULL
+);
 CREATE TRIGGER IF NOT EXISTS reps_usage_settle AFTER UPDATE OF volume_credit ON reps
 WHEN NEW.usage_debt>0 AND NEW.volume_credit>0
 BEGIN
@@ -51,9 +57,19 @@ func (s *Store) ensureRepUsageSchema() error {
 			return err
 		}
 	}
+	// Days of an unlimited client still paid when usage billing was turned
+	// on (the part of a unit not given back), so turning it off charges only
+	// the rest.
+	if err := s.addColumn("clients", "usage_paid_days", "INTEGER NOT NULL DEFAULT 0"); err != nil {
+		return err
+	}
 	_, err := s.db.Exec(repUsageSchema)
 	return err
 }
+
+// billingMu keeps switching billing apart from the jobs that read a
+// reseller's billing and then act on it in more than one transaction.
+var billingMu sync.Mutex
 
 // repUsageTick runs from RunResets every minute: not in the webhook loop,
 // whose slow deliveries must not delay switching clients off.
@@ -78,14 +94,39 @@ func dropHolds(ctx context.Context, x sqlExecer, email string) error {
 	return nil
 }
 
-// usageEnableGateQ is the check before a client of a usage reseller is
-// switched on: some credit left.
-func usageEnableGateQ(ctx context.Context, q rowQueryer, rep string) error {
-	if rep == "" || !repUsageQ(ctx, q, rep) {
+// enableGateQ is the check before a reseller's client is switched on: not
+// while an ended term (the reseller's or its parent's) or a frozen trial
+// keeps its clients off, and for a usage reseller only with credit.
+func enableGateQ(ctx context.Context, q rowQueryer, rep string, now int64) error {
+	if rep == "" {
 		return nil
 	}
-	return usageGateQ(ctx, q, rep)
+	if repSuspendedQ(ctx, q, rep, now) {
+		return fmt.Errorf("%w: the panel's term ended and its customers are off until it is renewed", ErrPolicy)
+	}
+	var frozen int
+	_ = q.QueryRowContext(ctx, `SELECT COUNT(*) FROM settings WHERE key='rep_trial_frozen:'||? AND value<>''`, rep).Scan(&frozen)
+	if frozen > 0 {
+		return fmt.Errorf("%w: the trial panel ended and its customers are off until it is charged", ErrPolicy)
+	}
+	if repUsageQ(ctx, q, rep) {
+		return usageGateQ(ctx, q, rep)
+	}
+	return nil
 }
+
+// repSuspendedQ: the reseller's term, or its parent's, ended and switched
+// its customers off (repterm.go).
+func repSuspendedQ(ctx context.Context, q rowQueryer, rep string, now int64) bool {
+	var n int
+	_ = q.QueryRowContext(ctx, `SELECT COUNT(*) FROM reps WHERE term_until>0 AND term_until<=? AND term_told>=4
+AND (id=? OR id=(SELECT parent_id FROM reps WHERE id=? AND parent_id<>''))`, now, rep, rep).Scan(&n)
+	return n > 0
+}
+
+// notPausedSQL keeps the end of a hold from switching on a client its
+// customer paused itself (custpause.go).
+const notPausedSQL = ` AND NOT EXISTS (SELECT 1 FROM settings WHERE key='cpause:'||clients.email AND value<>'')`
 
 // repUsageQ reports whether a reseller pays by usage.
 func repUsageQ(ctx context.Context, q rowQueryer, rep string) bool {
@@ -126,40 +167,68 @@ type UsageSwitch struct {
 // what it used) and the 30-day units not run, less the owner's gifts; whole
 // units given back (charge=false), started ones charged (charge=true), as a
 // sale would. Old users are paid by their use and have none.
+//
+// The part of a unit not given back stays paid (usage_paid_days), and
+// turning billing off charges only the days past it: on and off again
+// costs nothing.
 func prepaidLeft(ctx context.Context, tx *sql.Tx, rep string, now int64, charge bool) (bytes, units int64, err error) {
-	rows, err := tx.QueryContext(ctx, `SELECT c.plan,c.volume_bytes,c.expires_unix,c.duration_seconds,
-COALESCE(u.up+u.down,0),COALESCE(u.first_seen_unix,0),c.gift_bytes,c.gift_units,c.gift_until
+	rows, err := tx.QueryContext(ctx, `SELECT c.email,c.plan,c.volume_bytes,c.expires_unix,c.duration_seconds,
+COALESCE(u.up+u.down,0),COALESCE(u.first_seen_unix,0),c.gift_bytes,c.gift_units,c.gift_until,c.usage_paid_days
 FROM clients c LEFT JOIN client_usage u ON u.email=c.email
 WHERE c.rep_id=? AND c.email NOT IN (SELECT email FROM legacy_clients)`, rep)
 	if err != nil {
 		return 0, 0, err
 	}
-	defer rows.Close()
+	paid := map[string]int64{}
 	for rows.Next() {
-		var plan string
+		var email, plan string
 		var c Client
-		var used, first, giftB, giftU, giftUntil int64
-		if err := rows.Scan(&plan, &c.VolumeBytes, &c.ExpiresUnix, &c.DurationSeconds, &used, &first, &giftB, &giftU, &giftUntil); err != nil {
+		var used, first, giftB, giftU, giftUntil, paidDays int64
+		if err := rows.Scan(&email, &plan, &c.VolumeBytes, &c.ExpiresUnix, &c.DurationSeconds, &used, &first, &giftB, &giftU, &giftUntil, &paidDays); err != nil {
+			rows.Close()
 			return 0, 0, err
 		}
 		switch {
 		case plan == "unlimited" || c.VolumeBytes < 0:
-			left := max(0, termEnd(c, first, now)-now)
+			days := max(0, (max(0, termEnd(c, first, now)-now)+86399)/86400-giftDaysLeft(giftU, giftUntil, first, now))
 			if charge {
-				days := max(0, (left+86399)/86400-giftDaysLeft(giftU, giftUntil, first, now))
-				units += (days + unitDays - 1) / unitDays
+				units += (max(0, days-paidDays) + unitDays - 1) / unitDays
 			} else {
-				units += max(0, left/86400-giftDaysLeft(giftU, giftUntil, first, now)) / unitDays
+				units += days / unitDays
+				paid[email] = days % unitDays
 			}
 		case c.VolumeBytes > 0:
 			bytes += max(0, c.VolumeBytes-giftB-used)
 		}
 	}
-	return bytes, units, rows.Err()
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, 0, err
+	}
+	if charge {
+		_, err = tx.ExecContext(ctx, `UPDATE clients SET usage_paid_days=0 WHERE rep_id=? AND usage_paid_days<>0`, rep)
+		return bytes, units, err
+	}
+	for email, d := range paid {
+		if _, err := tx.ExecContext(ctx, `UPDATE clients SET usage_paid_days=? WHERE email=?`, d, email); err != nil {
+			return 0, 0, err
+		}
+	}
+	return bytes, units, nil
 }
 
 // SetRepUsageBilling turns a reseller's usage billing on or off.
 func (s *Store) SetRepUsageBilling(ctx context.Context, actor, rep string, on bool) (UsageSwitch, error) {
+	out, err := s.setRepUsageBilling(ctx, actor, rep, on)
+	if err == nil && out.Changed && !on {
+		s.usageRestore(ctx, rep)
+	}
+	return out, err
+}
+
+func (s *Store) setRepUsageBilling(ctx context.Context, actor, rep string, on bool) (UsageSwitch, error) {
+	billingMu.Lock()
+	defer billingMu.Unlock()
 	out := UsageSwitch{Usage: on}
 	now := s.now().Unix()
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -237,9 +306,6 @@ SELECT email,rep_id,? FROM legacy_clients WHERE rep_id=? AND credit_off=1`, now,
 	out.Changed = true
 	if dv != 0 || du != 0 {
 		s.creditEvent(ctx, rep, dv, du, note)
-	}
-	if !on {
-		s.usageRestore(ctx, rep)
 	}
 	return out, nil
 }
@@ -426,17 +492,7 @@ func (s *Store) usageRestore(ctx context.Context, rep string) {
 	if s.ro.QueryRowContext(ctx, `SELECT COUNT(*) FROM rep_usage_off WHERE rep_id=?`, rep).Scan(&n) != nil || n == 0 {
 		return
 	}
-	if t, err := s.RepTermOf(ctx, rep); err == nil && t.State == "suspended" {
-		return
-	}
-	var parent string
-	_ = s.ro.QueryRowContext(ctx, `SELECT parent_id FROM reps WHERE id=?`, rep).Scan(&parent)
-	if parent != "" {
-		if t, err := s.RepTermOf(ctx, parent); err == nil && t.State == "suspended" {
-			return
-		}
-	}
-	if s.RepTrialStateOf(ctx, rep).Frozen {
+	if repSuspendedQ(ctx, s.ro, rep, s.now().Unix()) || s.RepTrialStateOf(ctx, rep).Frozen {
 		return
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -449,7 +505,7 @@ func (s *Store) usageRestore(ctx context.Context, rep string) {
 	if tx.QueryRowContext(ctx, `SELECT usage_billing,volume_credit FROM reps WHERE id=?`, rep).Scan(&usage, &credit) != nil || (usage && credit <= 0) {
 		return
 	}
-	r, err := tx.ExecContext(ctx, `UPDATE clients SET enabled=1 WHERE rep_id=? AND email IN (SELECT email FROM rep_usage_off WHERE rep_id=?)`, rep, rep)
+	r, err := tx.ExecContext(ctx, `UPDATE clients SET enabled=1 WHERE rep_id=? AND email IN (SELECT email FROM rep_usage_off WHERE rep_id=?)`+notPausedSQL, rep, rep)
 	if err != nil {
 		return
 	}
