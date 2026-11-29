@@ -3,6 +3,7 @@ package tgbot
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/darktunnelmika/dark-xray-pro/internal/v2/hubcore"
