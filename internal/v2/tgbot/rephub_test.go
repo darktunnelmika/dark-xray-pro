@@ -61,7 +61,7 @@ func TestMainBotShowsOnlyThePanelCard(t *testing.T) {
 	}
 	// Buying volume works from the card.
 	b.Handle(ctx, cb(chat, "P:tp:hubrep"))
-	find(t, api.take(), chat, "۱۰۰")
+	find(t, api.take(), chat, "شارژ پنل نمایندگی")
 
 	// Its own bot still runs everything.
 	rapi := &fakeAPI{}
