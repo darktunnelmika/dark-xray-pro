@@ -22,6 +22,7 @@ func TestMainBotShowsOnlyThePanelCard(t *testing.T) {
 	_ = s.AdjustCredit(ctx, "o", "hubrep", 120<<30, 0, "")
 	const chat = int64(4100)
 	_ = s.SetTgRepOwners(ctx, "hubrep", []int64{chat})
+	_ = s.PutCard(ctx, hubcore.CardInfo{Number: "6037000011112222", Holder: "Owner"})
 	if err := s.PutRepSale(ctx, hubcore.RepSale{Enabled: true, WholesaleTB: 1_024_000, Packages: []hubcore.RepPackage{{ID: "p1", Name: "100", GB: 100, Price: 300000}}}); err != nil {
 		t.Fatal(err)
 	}
