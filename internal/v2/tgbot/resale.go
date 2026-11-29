@@ -24,6 +24,12 @@ func (b *Bot) repInScope(ctx context.Context, rep string) bool {
 // repRole is the panel this chat works on in this bot and its role there:
 // the panel it picked, else its first panel this bot manages.
 func (b *Bot) repRole(ctx context.Context, chat int64) (rep, role string) {
+	// An owner of this bot who also runs a reseller panel manages the panel
+	// in the panel's own bot (or the web panel): here the owner's buttons
+	// ("پنل مدیریت" and the rest) must never open the reseller's screens.
+	if b.Owners[chat] {
+		return "", ""
+	}
 	return b.Store.TgRepRoleIn(ctx, chat, "", func(r string) bool { return b.repInScope(ctx, r) })
 }
 

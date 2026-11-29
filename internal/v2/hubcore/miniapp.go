@@ -165,10 +165,12 @@ func (s *Store) miniServices(ctx context.Context, chat int64, subBase, seller st
 	return out, nil
 }
 
-func (s *Store) miniOrders(ctx context.Context, chat int64) ([]miniOrder, error) {
+// miniOrders are the chat's orders in this store only: a reseller's mini
+// app never lists (or lets anyone act on) orders from another bot.
+func (s *Store) miniOrders(ctx context.Context, chat int64, seller string) ([]miniOrder, error) {
 	rows, err := s.ro.QueryContext(ctx, `SELECT o.id,COALESCE(p.name,o.product_id),o.amount,o.status,CASE WHEN o.renew=1 THEN o.client_email ELSE '' END,o.created_unix,
 o.status='pending' AND o.receipt='' AND o.method='manual' AND o.amount>0
-FROM orders o LEFT JOIN products p ON p.id=o.product_id WHERE o.buyer=? ORDER BY o.id DESC LIMIT 30`, TgBuyer(chat))
+FROM orders o LEFT JOIN products p ON p.id=o.product_id WHERE o.buyer=? AND o.seller=? ORDER BY o.id DESC LIMIT 30`, TgBuyer(chat), seller)
 	if err != nil {
 		return nil, err
 	}
@@ -260,7 +262,7 @@ func registerMiniApp(mux *http.ServeMux, s *Store) {
 			reply(w, nil, err)
 			return
 		}
-		orders, err := s.miniOrders(r.Context(), u.ID)
+		orders, err := s.miniOrders(r.Context(), u.ID, seller)
 		if err != nil {
 			reply(w, nil, err)
 			return
@@ -334,8 +336,8 @@ func registerMiniApp(mux *http.ServeMux, s *Store) {
 		}
 		// One open order per product at a time keeps double taps harmless.
 		var open int64
-		_ = s.ro.QueryRowContext(r.Context(), `SELECT id FROM orders WHERE buyer=? AND product_id=? AND client_email=? AND status='pending' ORDER BY id DESC LIMIT 1`,
-			TgBuyer(u.ID), in.Product, in.Renew).Scan(&open)
+		_ = s.ro.QueryRowContext(r.Context(), `SELECT id FROM orders WHERE buyer=? AND seller=? AND product_id=? AND client_email=? AND status='pending' ORDER BY id DESC LIMIT 1`,
+			TgBuyer(u.ID), sellerOf(r), in.Product, in.Renew).Scan(&open)
 		if open > 0 {
 			reply(w, s.miniPayInfo(r.Context(), sellerOf(r), u.ID, open, map[string]any{"id": open, "existing": true}), nil)
 			return
@@ -399,8 +401,8 @@ func registerMiniApp(mux *http.ServeMux, s *Store) {
 			return
 		}
 		var open int64
-		_ = s.ro.QueryRowContext(r.Context(), `SELECT id FROM orders WHERE buyer=? AND product_id=? AND client_email=? AND status='pending' ORDER BY id DESC LIMIT 1`,
-			TgBuyer(u.ID), p.ID, in.Renew).Scan(&open)
+		_ = s.ro.QueryRowContext(r.Context(), `SELECT id FROM orders WHERE buyer=? AND seller=? AND product_id=? AND client_email=? AND status='pending' ORDER BY id DESC LIMIT 1`,
+			TgBuyer(u.ID), sellerOf(r), p.ID, in.Renew).Scan(&open)
 		if open == 0 {
 			if open, err = s.CreateOrder(r.Context(), owner, p.ID, TgBuyer(u.ID), in.Renew, "mini app (custom)"); err != nil {
 				reply(w, nil, err)
@@ -649,8 +651,8 @@ func registerMiniApp(mux *http.ServeMux, s *Store) {
 			return
 		}
 		id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
-		var buyer, status string
-		if s.ro.QueryRowContext(r.Context(), `SELECT buyer,status FROM orders WHERE id=?`, id).Scan(&buyer, &status) != nil || buyer != TgBuyer(u.ID) {
+		var buyer, status, seller string
+		if s.ro.QueryRowContext(r.Context(), `SELECT buyer,status,seller FROM orders WHERE id=?`, id).Scan(&buyer, &status, &seller) != nil || buyer != TgBuyer(u.ID) || seller != sellerOf(r) {
 			http.NotFound(w, r)
 			return
 		}

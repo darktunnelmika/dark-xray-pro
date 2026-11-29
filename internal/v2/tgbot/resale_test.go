@@ -99,3 +99,37 @@ func TestResellerCanAlwaysSwitchBack(t *testing.T) {
 	b.Handle(ctx, cb(aliChat, "R:mode"))
 	find(t, api.take(), aliChat, "Ali")
 }
+
+// One account that owns the main bot and also a reseller panel: the main
+// bot is the owner's console, the panel lives in its own bot.
+func TestOwnerWhoAlsoRunsAPanel(t *testing.T) {
+	s, err := hubcore.Open(filepath.Join(t.TempDir(), "v2.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx := context.Background()
+	_ = s.PutRep(ctx, hubcore.Rep{ID: "milo", Name: "Milo Shop", Enabled: true})
+	const both = int64(7002)
+	_ = s.SetTgRepOwners(ctx, "milo", []int64{both})
+	api, rapi := &fakeAPI{}, &fakeAPI{}
+	mb := &Bot{Store: s, API: api, Owners: map[int64]bool{both: true}, Logf: t.Logf}
+	rb := &Bot{Store: s, API: rapi, Owners: map[int64]bool{}, Seller: "milo", Logf: t.Logf}
+	for _, text := range []string{"/start", "📊 پنل مدیریت", "📊 داشبورد", "/admin"} {
+		mb.Handle(ctx, msg(both, text))
+		for _, m := range api.take() {
+			if strings.Contains(m.text, "Milo Shop") || hasButton(m.kb, "ساخت کاربر") {
+				t.Fatalf("%q in the main bot opened the reseller screen: %q", text, m.text)
+			}
+		}
+	}
+	mb.Handle(ctx, msg(both, "👁 نمای مشتری"))
+	for _, m := range api.take() {
+		if hasButton(m.kb, "حالت نماینده") {
+			t.Fatal("the owner's customer view offers no reseller mode in the main bot")
+		}
+	}
+	// In the panel's own bot the same account is the reseller.
+	rb.Handle(ctx, msg(both, "/start"))
+	find(t, rapi.take(), both, "Milo Shop")
+}
