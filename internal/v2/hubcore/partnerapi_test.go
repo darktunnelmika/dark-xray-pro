@@ -122,7 +122,8 @@ func TestPartnerAPIFull(t *testing.T) {
 	if l := call("GET", "/api/v2/partner/reps?external_ref=order-77", k.Key, nil); len(l.List) != 1 || l.List[0].(map[string]any)["id"] != gid {
 		t.Fatalf("by external_ref %s", l.Raw)
 	}
-	if l := call("GET", "/api/v2/partner/reps?q=bee", k.Key, nil); len(l.List) != 1 {
+	// Not a term a random panel id ("p" + hex) can hold.
+	if l := call("GET", "/api/v2/partner/reps?q=hop%20bee", k.Key, nil); len(l.List) != 1 {
 		t.Fatalf("search %s", l.Raw)
 	}
 	if l := call("GET", "/api/v2/partner/reps?q=%25", k.Key, nil); len(l.List) != 0 {
