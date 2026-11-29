@@ -30,17 +30,21 @@ func (b *Bot) mayTopupHere(ctx context.Context, rep string) bool {
 
 // repHubHome is the panel's card in a bot above it.
 func (b *Bot) repHubHome(ctx context.Context, chat int64, rep, role string) {
-	name, credit, units := rep, int64(0), int64(0)
+	name, credit, units, usage := rep, int64(0), int64(0), false
 	if reps, err := b.Store.Reps(ctx); err == nil {
 		for _, r := range reps {
 			if r.ID == rep {
-				name, credit, units = firstNonEmpty(r.Name, r.ID), r.VolumeCredit, r.UnlimitedUnits
+				name, credit, units, usage = firstNonEmpty(r.Name, r.ID), r.VolumeCredit, r.UnlimitedUnits, r.UsageBilling
 			}
 		}
 	}
 	bot := b.Store.RepBotOf(ctx, rep)
-	text := fmt.Sprintf("🧑‍💼 <b>%s</b> (<code>%s</code>)\n%s\n💳 حجم باقی‌مانده: <b>%s</b>", esc(name), esc(rep), line, gb(credit))
-	if units > 0 {
+	label := "حجم باقی‌مانده"
+	if usage {
+		label = "اعتبار مصرفی باقی‌مانده (فقط ترافیک واقعی کم می‌شود)"
+	}
+	text := fmt.Sprintf("🧑‍💼 <b>%s</b> (<code>%s</code>)\n%s\n💳 %s: <b>%s</b>", esc(name), esc(rep), line, label, gb(credit))
+	if units > 0 && !usage {
 		text += fmt.Sprintf("، %s واحد نامحدود", faInt(units))
 	}
 	text += forecastText(b.Store.RepForecast(ctx, rep, credit))

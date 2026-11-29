@@ -17,6 +17,7 @@ type CreditForecast struct {
 	DailyBytes int64       `json:"daily_bytes"` // net credit spent per day (last 7 days)
 	DaysLeft   float64     `json:"days_left"`   // -1 = not spending
 	Package    *RepPackage `json:"package,omitempty"`
+	Usage      bool        `json:"usage,omitempty"` // the pace is traffic: a usage reseller (repusage.go)
 }
 
 const (
@@ -28,7 +29,7 @@ const (
 
 // RepForecast reads a reseller's pace. credit is its current volume credit.
 func (s *Store) RepForecast(ctx context.Context, repID string, credit int64) CreditForecast {
-	f := CreditForecast{DaysLeft: -1}
+	f := CreditForecast{DaysLeft: -1, Usage: s.RepUsageBilling(ctx, repID)}
 	now := s.now().Unix()
 	from := now - forecastWindowDays*86400
 	var created int64

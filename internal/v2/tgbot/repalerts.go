@@ -70,7 +70,11 @@ func forecastText(f hubcore.CreditForecast) string {
 	if f.DaysLeft < 0 || f.DailyBytes <= 0 {
 		return ""
 	}
-	t := fmt.Sprintf("\n\n📈 میانگین فروش ۷ روز اخیر: <b>%s</b> در روز؛ اعتبار فعلی حدود <b>%s روز</b> کافی است.", hubcore.GBText(f.DailyBytes), faDays(f.DaysLeft))
+	what := "فروش"
+	if f.Usage {
+		what = "مصرف ترافیک"
+	}
+	t := fmt.Sprintf("\n\n📈 میانگین %s ۷ روز اخیر: <b>%s</b> در روز؛ اعتبار فعلی حدود <b>%s روز</b> کافی است.", what, hubcore.GBText(f.DailyBytes), faDays(f.DaysLeft))
 	if f.Package != nil {
 		name := f.Package.Name
 		if name == "" {
