@@ -1113,7 +1113,12 @@ function render() {
     h("button", { class: "wallet-chip", onclick: () => { tap(); setTab("wallet"); } }, icon(IC.wallet), h("span", {}, `${toman(state.toman || 0)}`)));
   const body = tab === "manage" && role.manage && typeof manageView === "function" ? manageView() : ({ services, shop, wallet, panel: panelView, guide: guideView }[tab] || services)();
   const enter = render.last !== tab; render.last = tab; // a new tab slides in; a refresh of the same tab does not
+  // A refresh of the same tab (data arriving in the background) keeps the
+  // page where it is: same scroll, no entrance animations played again.
+  const y = window.scrollY;
+  app.classList.toggle("quiet", !enter);
   app.replaceChildren(head, state.announce ? h("div", { class: "announce" }, state.announce) : "", h("div", { class: `view ${enter ? "enter" : ""}` }, ...body));
+  if (!enter && y > 0) window.scrollTo({ top: y });
   tabs.hidden = false;
   for (const b of tabs.querySelectorAll("button")) b.setAttribute("aria-current", b.dataset.tab === tab ? "page" : "false");
 }

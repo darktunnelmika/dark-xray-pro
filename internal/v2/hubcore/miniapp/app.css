@@ -41,7 +41,7 @@
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--text); overflow-x: hidden; overflow-x: clip; overscroll-behavior: none; max-inline-size: 100vw; }
-body { min-block-size: 100dvh; padding: 14px 14px calc(92px + env(safe-area-inset-bottom)); -webkit-tap-highlight-color: transparent; }
+body { min-block-size: var(--tg-viewport-stable-height, 100vh); padding: 14px 14px calc(92px + env(safe-area-inset-bottom)); -webkit-tap-highlight-color: transparent; }
 button, input { font: inherit; color: inherit; }
 .ltr { direction: ltr; unicode-bidi: isolate; display: inline-block; }
 .muted { color: var(--muted); } .small { font-size: 12.5px; } .center { text-align: center; }
@@ -437,3 +437,10 @@ button.tile > svg { box-sizing: content-box; padding: 8px; border-radius: 12px; 
 .capbar-bar i { display: block; block-size: 100%; inline-size: var(--w); border-radius: inherit; background: linear-gradient(90deg, var(--ion), var(--ion-2)); }
 .capbar.warn .capbar-bar i { background: var(--warn); } .capbar.bad .capbar-bar i { background: var(--bad); }
 .row.between { justify-content: space-between; align-items: center; }
+
+/* A refresh of the same tab must not move anything: the one-shot entrance
+   animations (bars growing, bars filling, cards rising) play only when a
+   screen first opens. */
+.quiet .spark i, .quiet .sky-bar i, .quiet .view > *:not(.skel) { animation: none; }
+/* Keep the content where the reader is when something above it changes size. */
+html { overflow-anchor: auto; scrollbar-gutter: stable; }
