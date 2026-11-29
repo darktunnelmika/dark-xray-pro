@@ -156,3 +156,25 @@ func TestPanelSetupAndLinks(t *testing.T) {
 		t.Fatalf("fresh account: %v %q", err, s.tgRepMain(ctx, 600))
 	}
 }
+
+func TestHubPanels(t *testing.T) {
+	s, _ := newStore(t)
+	ctx := context.Background()
+	seed(t, s)
+	if err := s.PutRep(ctx, Rep{ID: "hp-a", Name: "A", Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.SetTgRepOwners(ctx, "hp-a", []int64{810})
+	defer SetRepBotStatus("hp-a", false, "", "")
+	if len(s.HubPanels(ctx, 810, "")) != 0 || !s.mgrScope(ctx, "")("hp-a") {
+		t.Fatal("no bot of its own: run from the main bot")
+	}
+	SetRepBotStatus("hp-a", true, "hpa_bot", "")
+	hp := s.HubPanels(ctx, 810, "")
+	if len(hp) != 1 || hp[0].Bot != "hpa_bot" || !hp[0].Topup || s.mgrScope(ctx, "")("hp-a") || !s.mgrScope(ctx, "hp-a")("hp-a") {
+		t.Fatalf("own bot: %+v", hp)
+	}
+	if rep, _ := s.TgRepRoleIn(ctx, 810, "", s.mgrScope(ctx, "")); rep != "" {
+		t.Fatalf("the main bot's Mini App still manages %q", rep)
+	}
+}

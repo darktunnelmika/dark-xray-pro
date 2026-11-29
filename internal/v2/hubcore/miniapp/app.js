@@ -457,8 +457,40 @@ function skyCard() {
       state.products.length ? btn(tone ? "تمدید" : "خرید حجم", "light", () => setTab("shop"), "bolt") : null));
 }
 
+// hubCards: my panels that run in their own bots; here only their volume,
+// buying more and the way to that bot.
+function hubCards() {
+  const hp = (role && role.hub) || [];
+  if (!hp.length) return [];
+  return [h("div", { class: "section-title" }, hp.length > 1 ? "پنل‌های نمایندگی من" : "پنل نمایندگی من"),
+    ...hp.map((p) => h("div", { class: "card hubc" },
+      h("div", { class: "hubc-top" }, h("div", { class: "hubc-name" }, h("b", {}, p.name), h("small", { class: "ltr muted" }, p.id)),
+        h("div", { class: "hubc-vol" }, h("small", { class: "muted" }, "حجم باقی‌مانده"), h("b", {}, size(p.credit * 1)), p.units ? h("small", { class: "muted" }, `${num(p.units)} واحد نامحدود`) : null)),
+      h("p", { class: "muted small" }, "همهٔ کارهای پنل (کاربرها، پلن‌ها، سفارش‌ها و تنظیمات) داخل ربات خودتان است."),
+      h("div", { class: "row" },
+        p.bot ? btn("رفتن به ربات من", "primary", () => { const u = `https://t.me/${p.bot}`; try { tg.openTelegramLink(u); } catch { location.href = u; } }, "chat") : null,
+        p.topup ? btn("خرید حجم", "", () => hubTopup(p), "bolt") : null)))];
+}
+async function hubTopup(p) {
+  if (!panelSale) await loadPanels();
+  const list = (panelSale && panelSale.packages) || [];
+  if (!list.length) { toast("فروش حجم فعلاً فعال نیست."); return; }
+  const close = sheet(h("h2", {}, "خرید حجم برای ", h("span", { class: "ltr" }, p.id)),
+    h("p", { class: "muted small" }, "یک بسته انتخاب کنید؛ بعد از پرداخت و تأیید، حجم به اعتبار پنل اضافه می‌شود."),
+    h("div", { class: "ulist" }, list.map((k) => h("button", { class: "urow", onclick: async () => {
+      try {
+        const r = await api("POST", "panel", { package: k.id, rep: p.id });
+        close(); haptic("success");
+        const done = sheet(h("h2", {}, `سفارش #${num(r.id)} ثبت شد`), h("p", { class: "muted small" }, `${num(r.gb)} گیگ برای پنل `, ltr(p.id)),
+          r.card && r.card.number ? cardBox(r.price, r.card) : h("div", { class: "pay" }, "پشتیبانی برای پرداخت با شما تماس می‌گیرد."),
+          receiptSteps(), receiptButton("panel", r.id, () => done()), btn("یا در ربات بفرستید", "ghost block", openBot, "chat"));
+      } catch (e) { haptic("error"); toast(e.message); }
+    } }, h("div", { class: "u-main" }, h("b", {}, k.name), h("small", { class: "muted" }, `${num(k.gb)} گیگ`)),
+      h("b", {}, k.base > k.price ? h("s", { class: "muted small" }, toman(k.base)) : null, ` ${toman(k.price)} تومان`)))));
+}
+
 function services() {
-  const out = [];
+  const out = [...hubCards()];
   if (!state.services.length) {
     const input = h("input", { placeholder: "https://…/sub/…", "aria-label": "لینک اشتراک", dir: "ltr" });
     out.push(h("div", { class: "card empty hero-empty" },

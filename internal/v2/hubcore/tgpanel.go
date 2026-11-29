@@ -51,7 +51,7 @@ func (s *Store) TgPanelLogin(ctx context.Context, initData string) (string, stri
 	}
 	if user == "" {
 		// A reseller's bot also manages its sub-sellers.
-		rep, role := s.TgRepRoleIn(ctx, u.ID, "", s.inBotScope(ctx, seller))
+		rep, role := s.TgRepRoleIn(ctx, u.ID, "", s.mgrScope(ctx, seller))
 		if rep == "" || (role != "owner" && role != "manager") {
 			return "", "", ErrTgPanel
 		}

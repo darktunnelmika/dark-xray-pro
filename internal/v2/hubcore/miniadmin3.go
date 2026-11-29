@@ -527,6 +527,7 @@ func registerMiniAdmin3(mux *http.ServeMux, s *Store,
 		var in struct {
 			Package string `json:"package"`
 			Name    string `json:"name"`
+			Rep     string `json:"rep"` // volume for a panel of this account instead of a new one
 		}
 		if !read(w, r, &in) {
 			return
@@ -536,8 +537,12 @@ func registerMiniAdmin3(mux *http.ServeMux, s *Store,
 			http.Error(w, "فروش پنل نمایندگی فعلاً فعال نیست.", http.StatusForbidden)
 			return
 		}
+		if in.Rep != "" && !s.ChatOwnsPanel(ctx, u.ID, in.Rep) {
+			http.Error(w, "این پنل مال شما نیست.", http.StatusForbidden)
+			return
+		}
 		name := strings.TrimSpace(u.FirstName)
-		o, err := s.CreateRepOrder(ctx, seller, u.ID, name, "", strings.ToLower(strings.TrimSpace(in.Name)), in.Package)
+		o, err := s.CreateRepOrder(ctx, seller, u.ID, name, in.Rep, strings.ToLower(strings.TrimSpace(in.Name)), in.Package)
 		if err != nil {
 			miniErr(w, err)
 			return

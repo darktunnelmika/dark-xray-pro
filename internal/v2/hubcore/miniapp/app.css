@@ -444,3 +444,12 @@ button.tile > svg { box-sizing: content-box; padding: 8px; border-radius: 12px; 
 .quiet .spark i, .quiet .sky-bar i, .quiet .view > *:not(.skel) { animation: none; }
 /* Keep the content where the reader is when something above it changes size. */
 html { overflow-anchor: auto; scrollbar-gutter: stable; }
+
+/* a panel run in its own bot: its volume and the way there */
+.hubc { display: grid; gap: 10px; }
+.hubc-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.hubc-name { display: grid; min-inline-size: 0; }
+.hubc-name b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hubc-vol { display: grid; text-align: end; }
+.hubc-vol b { font-size: 22px; }
+.hubc p { margin: 0; }
