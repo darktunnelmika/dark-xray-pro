@@ -53,6 +53,13 @@ func (b *Bot) customerKeys(ctx context.Context, chat int64) [][]KeyButton {
 	if _, ok := b.repSaleButton(ctx, chat); ok {
 		rows = append(rows, []KeyButton{{Text: "🤝 پنل نمایندگی", Style: "success"}})
 	}
+	if b.blossom(ctx) {
+		for _, r := range rows {
+			for i := range r {
+				r[i].Text = blossomLabel(r[i].Text)
+			}
+		}
+	}
 	return rows
 }
 

@@ -1134,8 +1134,10 @@ function render() {
   const name = u.first_name || "";
   const initials = (name || "D").slice(0, 1);
   // A reseller's store wears its brand: a theme, else its accent colour, and its logo.
-  const THEMES = { teal: ["#22d3ee", "#3b82f6"], emerald: ["#34d399", "#059669"], rose: ["#fb7185", "#e11d48"], coral: ["#fb923c", "#f43f5e"] };
+  const THEMES = { teal: ["#22d3ee", "#3b82f6"], emerald: ["#34d399", "#059669"], rose: ["#fb7185", "#e11d48"], coral: ["#fb923c", "#f43f5e"], blossom: ["#f472b6", "#c084fc"] };
   const root = document.documentElement.style;
+  // "blossom": the whole page in soft pink and lilac, with hearts for stars (app.css).
+  document.documentElement.classList.toggle("th-blossom", state.theme === "blossom");
   if (THEMES[state.theme]) { root.setProperty("--ion", THEMES[state.theme][0]); root.setProperty("--ion-2", THEMES[state.theme][1]); root.setProperty("--on-ion", "#fff"); }
   else if (state.accent && /^#[0-9a-f]{6}$/i.test(state.accent)) { root.setProperty("--ion", state.accent); root.setProperty("--ion-2", state.accent); root.setProperty("--on-ion", "#fff"); }
   const head = h("header", { class: "hello" },

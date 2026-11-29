@@ -35,6 +35,38 @@ func sizeShort(n int64) string {
 
 // leftBar shows what is left in coloured squares: green, then yellow under
 // a quarter, red under a tenth.
+// blossomIcons is the "blossom" (دخترونه) theme's emoji for the bot's
+// buttons and lines: the built-in emoji in front of a label is swapped, the
+// words stay (keyboardAction drops the emoji anyway).
+var blossomIcons = map[string]string{
+	"🛍": "💖", "🎁": "🎀", "📦": "🌸", "👛": "👛", "🎡": "🎠", "👤": "🦋", "🌐": "🌷", "📚": "💫",
+	"💬": "💌", "🤝": "👑", "📱": "🦄", "🔄": "💞", "🎟": "🍬", "👥": "💝", "🔗": "🎐", "➕": "🌼", "💼": "👑",
+}
+
+// blossom reports whether this bot wears the "blossom" theme.
+func (b *Bot) blossom(ctx context.Context) bool {
+	return b.Store.Setting(ctx, "theme:"+b.Seller) == "blossom"
+}
+
+// blossomLabel swaps a label's leading emoji for its "blossom" one.
+func blossomLabel(label string) string {
+	for from, to := range blossomIcons {
+		if rest, ok := strings.CutPrefix(label, from); ok {
+			return to + rest
+		}
+	}
+	return label
+}
+
+// leftBarFor draws the volume bar; in "blossom", in hearts.
+func (b *Bot) leftBarFor(ctx context.Context, left float64) string {
+	bar := leftBar(left)
+	if !b.blossom(ctx) {
+		return bar
+	}
+	return strings.NewReplacer("🟩", "🩷", "🟨", "💛", "🟥", "❤️", "⬜", "🤍").Replace(bar)
+}
+
 func leftBar(left float64) string {
 	if left < 0 {
 		left = 0
@@ -97,7 +129,7 @@ func (b *Bot) menuCard(ctx context.Context, c hubcore.ClientView, showName bool)
 		sb.WriteString("این سرویس غیرفعال است.")
 		return sb.String(), false
 	case c.Remaining == 0:
-		sb.WriteString(leftBar(0) + "\n🔴 حجم تمام شد؛ با تمدید، همین لینک دوباره فعال می‌شود.")
+		sb.WriteString(b.leftBarFor(ctx, 0) + "\n🔴 حجم تمام شد؛ با تمدید، همین لینک دوباره فعال می‌شود.")
 		return sb.String(), true
 	case c.EffectiveUntil > 0 && c.EffectiveUntil <= now:
 		sb.WriteString("🔴 زمان تمام شد؛ با تمدید، همین لینک دوباره فعال می‌شود.")
@@ -107,7 +139,7 @@ func (b *Bot) menuCard(ctx context.Context, c hubcore.ClientView, showName bool)
 	if c.VolumeBytes > 0 {
 		left := max(c.VolumeBytes-used, 0)
 		share := float64(left) / float64(c.VolumeBytes)
-		fmt.Fprintf(&sb, "%s  %s٪\n", leftBar(share), faInt(int64(share*100+0.5)))
+		fmt.Fprintf(&sb, "%s  %s٪\n", b.leftBarFor(ctx, share), faInt(int64(share*100+0.5)))
 		vol = fmt.Sprintf("💾 <b>%s</b> از %s", sizeShort(left), sizeShort(c.VolumeBytes))
 	}
 	var when string
@@ -178,7 +210,11 @@ const menuLines = 6 // services listed one per line before the rest are counted
 func (b *Bot) menu(ctx context.Context, chat int64) {
 	var sb strings.Builder
 	if brand := b.brandTitle(ctx); brand != "" {
-		sb.WriteString("✨ <b>" + esc(brand) + "</b>\n")
+		if b.blossom(ctx) {
+			sb.WriteString("🌸 <b>" + esc(brand) + "</b> 🌸\n")
+		} else {
+			sb.WriteString("✨ <b>" + esc(brand) + "</b>\n")
+		}
 	}
 	emails, _ := b.clients(ctx, chat)
 	var views []hubcore.ClientView
@@ -446,6 +482,13 @@ func (b *Bot) menuKB(ctx context.Context, chat int64, services int, ended []stri
 		add("more", cbBtn("➕ بیشتر", "more"), false)
 	}
 	rows := layoutMenu(list, look)
+	if b.blossom(ctx) {
+		for _, r := range rows {
+			for i := range r {
+				r[i].Text = blossomLabel(r[i].Text)
+			}
+		}
+	}
 	if b.Owners[chat] {
 		// The owner is only looking at the customer's view: one tap back.
 		rows = append(rows, row(cbBtn("🛡 بازگشت به پنل مدیریت", "a:home")))

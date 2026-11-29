@@ -711,7 +711,7 @@ function settingsView() {
   const out = [backHead("تنظیمات ربات"),
     h("div", { class: "section-title" }, "متن‌ها"),
     h("div", { class: "card" }, field("خوش‌آمد (برای مشتری تازه)", welcome), field("متن بالای پلن‌ها (ربات و فروشگاه)", shopText))];
-  const THEMES = [["", "پیش‌فرض", "#2de2e6"], ["teal", "فیروزه‌ای", "#22d3ee"], ["emerald", "زمردی", "#34d399"], ["rose", "صورتی", "#fb7185"], ["coral", "نارنجی", "#fb923c"]];
+  const THEMES = [["", "پیش‌فرض", "#2de2e6"], ["teal", "فیروزه‌ای", "#22d3ee"], ["emerald", "زمردی", "#34d399"], ["rose", "صورتی", "#fb7185"], ["coral", "نارنجی", "#fb923c"], ["blossom", "دخترونه 🌸", "#f472b6"]];
   M2.theme = M2.theme ?? d.theme ?? "";
   const themeRow = h("div", { class: "chips themes" }, THEMES.map(([k, label, c]) => h("button", { class: `chip ${M2.theme === k ? "on" : ""}`, style: `--sw:${c}`, onclick: (e) => { M2.theme = k; themeRow.querySelectorAll(".chip").forEach((c) => c.classList.remove("on")); e.currentTarget.classList.add("on"); } }, h("i", { class: "swatch" }), label)));
   out.push(h("div", { class: "section-title" }, "تم فروشگاه"), h("div", { class: "card" }, themeRow, h("p", { class: "muted small" }, "رنگ فروشگاه و دکمه‌ها برای مشتری‌های شما.")));

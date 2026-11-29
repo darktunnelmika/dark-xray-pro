@@ -63,7 +63,7 @@ func registerMiniAdmin4(mux *http.ServeMux, s *Store,
 		ctx := r.Context()
 		if in.Theme != nil {
 			switch *in.Theme {
-			case "", "teal", "emerald", "rose", "coral":
+			case "", "teal", "emerald", "rose", "coral", "blossom":
 			default:
 				http.Error(w, "تم نامعتبر است.", http.StatusBadRequest)
 				return

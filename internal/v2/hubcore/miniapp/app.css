@@ -459,3 +459,28 @@ html { overflow-anchor: auto; scrollbar-gutter: stable; }
 .hubpk-gb { font-weight: 800; font-size: 16px; }
 .hubpk-price { display: grid; text-align: end; }
 .hubpk-price s { color: var(--muted); font-size: 12px; }
+
+/* ---------- theme "blossom" (دخترونه): soft pink and lilac, hearts for stars ---------- */
+:root.th-blossom {
+  --ion: #f472b6; --ion-2: #c084fc; --ember: #f9a8d4; --on-ion: #fff;
+  --bg: #170a16; --surface: #221021; --surface-2: #2c1530; --line: #3a1d3a;
+  --text: #fbe9f5; --muted: #c9a3bf; --good: #f472b6;
+}
+:root.th-blossom.light {
+  --ion: #db2777; --ion-2: #a855f7; --ember: #ec4899; --on-ion: #fff;
+  --bg: #fff1f7; --surface: #ffffff; --surface-2: #fff5fa; --line: rgb(219 39 119 / .14);
+  --text: #4a1d3d; --muted: #9d6b8c; --good: #db2777;
+}
+:root.th-blossom body { background:
+  radial-gradient(60% 40% at 100% 0%, color-mix(in oklab, var(--ion) 16%, transparent), transparent 70%),
+  radial-gradient(50% 35% at 0% 30%, color-mix(in oklab, var(--ion-2) 12%, transparent), transparent 70%), var(--bg);
+  background-attachment: fixed; }
+:root.th-blossom .card { border-radius: 20px; }
+:root.th-blossom .sky { background: radial-gradient(130% 120% at 100% 0%, #b83280 0%, #6b2a7a 45%, #2a0f33 100%); box-shadow: 0 18px 40px rgb(120 20 80 / .45), inset 0 1px 0 rgb(255 255 255 / .12); }
+:root.th-blossom.light .sky { background: radial-gradient(130% 120% at 100% 0%, #f9a8d4 0%, #e879f9 45%, #a855f7 100%); }
+:root.th-blossom .sky-stars { background-image: none; }
+:root.th-blossom .sky-stars::before, :root.th-blossom .sky-stars::after {
+  position: absolute; font-size: 13px; letter-spacing: 18px; line-height: 2.6; opacity: .5; color: #fff; white-space: pre; pointer-events: none; }
+:root.th-blossom .sky-stars::before { content: "♡   ✿    ♡\A      ✧    ♡   ✿\A  ✿   ♡     ✧"; inset: 6px auto auto 10px; }
+:root.th-blossom .sky-stars::after { content: "✧    ♡\A   ✿     ♡"; inset: auto 12px 8px auto; opacity: .35; }
+:root.th-blossom .section-title::after { content: " ♡"; color: var(--ion); font-weight: 400; }
