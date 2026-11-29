@@ -84,6 +84,8 @@ type RepSummary struct {
 	Expiring int
 	Ended    int
 	Active   int
+	Usage    bool  // a usage reseller (repusage.go): Used is its traffic, not sales
+	Used     int64 // traffic charged in the last 24 hours
 }
 
 // DueRepSummary returns the reseller's daily summary once a day after
@@ -110,6 +112,11 @@ COALESCE(SUM(CASE WHEN kind='charge' THEN -volume_delta END),0),
 COALESCE(SUM(CASE WHEN kind='charge' THEN 1 END),0),
 COALESCE(SUM(CASE WHEN kind='refund' THEN volume_delta END),0)
 FROM credit_ledger WHERE rep_id=? AND unix>=?`, repID, since).Scan(&sum.Sold, &sum.Sales, &sum.Back)
+	if sum.Usage = o.UsageBilling; sum.Usage {
+		var unlogged int64
+		_ = s.ro.QueryRowContext(ctx, `SELECT usage_unlogged FROM reps WHERE id=?`, repID).Scan(&unlogged)
+		sum.Used = s.usageSince(ctx, repID, since) + unlogged
+	}
 	_ = s.SetSetting(ctx, key, day)
 	return sum, true
 }

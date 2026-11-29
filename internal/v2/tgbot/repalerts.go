@@ -36,21 +36,33 @@ func (b *Bot) repAlertsFor(ctx context.Context, rep string) {
 		return
 	}
 	warned := false
+	usage := b.Store.RepUsageBilling(ctx, rep)
 	for _, l := range b.Store.DueLowCredit(ctx, "rep", rep) {
 		msg := fmt.Sprintf("⚠️ اعتبار حجمی شما رو به اتمام است: <b>%s</b> مانده.\nبرای ادامهٔ فروش و تمدید، اعتبار را شارژ کنید.", hubcore.GBText(l.Credit))
+		if usage {
+			msg = fmt.Sprintf("⚠️ اعتبار مصرفی شما رو به اتمام است: <b>%s</b> مانده.\nبا تمام شدن آن، فروش بسته و کاربرهای شما قطع می‌شوند؛ اعتبار را شارژ کنید.", hubcore.GBText(l.Credit))
+		}
 		msg += forecastText(b.Store.RepForecast(ctx, rep, l.Credit))
 		b.repNotice(ctx, rep, chats, msg)
 		warned = true
 	}
 	// Above the GB threshold but spending fast: warn by days left too.
 	if o, ok := b.Store.DueRunningOut(ctx, rep); ok && !warned {
-		msg := fmt.Sprintf("⏳ با سرعت فروش فعلی، اعتبار شما (<b>%s</b>) فقط برای حدود <b>%s روز</b> دیگر کافی است.", hubcore.GBText(o.Credit), faDays(o.Forecast.DaysLeft))
+		pace := "فروش"
+		if usage {
+			pace = "مصرف"
+		}
+		msg := fmt.Sprintf("⏳ با سرعت %s فعلی، اعتبار شما (<b>%s</b>) فقط برای حدود <b>%s روز</b> دیگر کافی است.", pace, hubcore.GBText(o.Credit), faDays(o.Forecast.DaysLeft))
 		msg += forecastText(o.Forecast)
 		b.repNotice(ctx, rep, chats, msg)
 	}
 	if s, ok := b.Store.DueRepSummary(ctx, rep); ok {
 		msg := fmt.Sprintf("📋 خلاصهٔ ۲۴ ساعت گذشته\n\n🛒 فروش: <b>%s</b> (%s مورد)\n♻️ برگشتی به اعتبار: <b>%s</b>\n💾 اعتبار فعلی: <b>%s</b>\n\n👥 کلاینت فعال: %s\n⏳ رو به اتمام: <b>%s</b>\n⛔ تمام‌شده: %s",
 			hubcore.GBText(s.Sold), faInt(int64(s.Sales)), hubcore.GBText(s.Back), hubcore.GBText(s.Credit), faInt(int64(s.Active)), faInt(int64(s.Expiring)), faInt(int64(s.Ended)))
+		if s.Usage {
+			msg = fmt.Sprintf("📋 خلاصهٔ ۲۴ ساعت گذشته\n\n📶 مصرف ترافیک کاربرها: <b>%s</b>\n💾 اعتبار مصرفی فعلی: <b>%s</b>\n\n👥 کلاینت فعال: %s\n⏳ رو به اتمام: <b>%s</b>\n⛔ تمام‌شده: %s",
+				hubcore.GBText(s.Used), hubcore.GBText(s.Credit), faInt(int64(s.Active)), faInt(int64(s.Expiring)), faInt(int64(s.Ended)))
+		}
 		msg += forecastText(b.Store.RepForecast(ctx, rep, s.Credit))
 		b.repNotice(ctx, rep, chats, msg)
 	}

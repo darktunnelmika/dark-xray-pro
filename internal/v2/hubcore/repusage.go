@@ -3,9 +3,12 @@ package hubcore
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"log"
 	"net/http"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -78,20 +81,117 @@ type rowQueryer interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 
-type sqlExecer interface {
-	ExecContext(context.Context, string, ...any) (sql.Result, error)
-}
-
-// dropHolds forgets that a hold (empty usage credit, an ended term) switched
-// a client off: someone switched it off on purpose now, so the end of the
-// hold must not switch it back on.
-func dropHolds(ctx context.Context, x sqlExecer, email string) error {
+// dropHolds forgets that a hold (an empty usage credit, an ended term, a
+// frozen trial) switched a client off: someone switched it off on purpose
+// now, or it changes seller, so the end of the hold must not switch it on.
+func dropHolds(ctx context.Context, x execer, email string) error {
 	for _, table := range []string{"rep_usage_off", "rep_term_off"} {
 		if _, err := x.ExecContext(ctx, `DELETE FROM `+table+` WHERE email=?`, email); err != nil {
 			return err
 		}
 	}
-	return nil
+	rep, f, ok := trialFrozenOf(ctx, x, email)
+	if !ok {
+		return nil
+	}
+	i := slices.Index(f.Emails, email)
+	if i < 0 {
+		return nil
+	}
+	f.Emails = slices.Delete(f.Emails, i, i+1)
+	b, _ := json.Marshal(f)
+	_, err := x.ExecContext(ctx, `UPDATE settings SET value=? WHERE key=?`, string(b), "rep_trial_frozen:"+rep)
+	return err
+}
+
+// trialFrozenOf is the frozen-trial list of the client's seller (reptrial.go).
+func trialFrozenOf(ctx context.Context, q rowQueryer, email string) (string, trialFreeze, bool) {
+	var rep, v string
+	var f trialFreeze
+	if q.QueryRowContext(ctx, `SELECT rep_id FROM clients WHERE email=?`, email).Scan(&rep) != nil || rep == "" {
+		return "", f, false
+	}
+	if q.QueryRowContext(ctx, `SELECT value FROM settings WHERE key=?`, "rep_trial_frozen:"+rep).Scan(&v) != nil || v == "" {
+		return "", f, false
+	}
+	return rep, f, json.Unmarshal([]byte(v), &f) == nil
+}
+
+// heldQ: a hold (an empty usage credit, an ended term, a frozen trial)
+// switched the client off and keeps it off.
+func heldQ(ctx context.Context, q rowQueryer, email string) bool {
+	var n int
+	_ = q.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM rep_usage_off WHERE email=?)+(SELECT COUNT(*) FROM rep_term_off WHERE email=?)`, email, email).Scan(&n)
+	if n > 0 {
+		return true
+	}
+	_, f, ok := trialFrozenOf(ctx, q, email)
+	return ok && slices.Contains(f.Emails, email)
+}
+
+// releaseIfAskedOff: a write that changes nothing but asks a held client
+// off (the panel's Disable, a bot's toggle) is an "off" on purpose; an edit
+// of other fields keeps the hold.
+func releaseIfAskedOff(ctx context.Context, x execer, c Client) error {
+	if c.Enabled || !heldQ(ctx, x, c.Email) {
+		return nil
+	}
+	var cur Client
+	if x.QueryRowContext(ctx, `SELECT enabled,volume_bytes,expires_unix,duration_seconds,max_ips FROM clients WHERE email=?`, c.Email).
+		Scan(&cur.Enabled, &cur.VolumeBytes, &cur.ExpiresUnix, &cur.DurationSeconds, &cur.MaxIPs) != nil || cur.Enabled {
+		return nil
+	}
+	if c.VolumeBytes != cur.VolumeBytes || c.ExpiresUnix != cur.ExpiresUnix || c.DurationSeconds != cur.DurationSeconds || c.MaxIPs != cur.MaxIPs {
+		return nil
+	}
+	if c.Inbounds != nil {
+		var tags []string
+		var all string
+		if x.QueryRowContext(ctx, `SELECT COALESCE(GROUP_CONCAT(tag, char(10)),'') FROM (SELECT tag FROM client_inbounds WHERE email=? ORDER BY tag)`, c.Email).Scan(&all) == nil && all != "" {
+			tags = strings.Split(all, "\n")
+		}
+		if !sameSet(tags, c.Inbounds) {
+			return nil
+		}
+	}
+	return dropHolds(ctx, x, c.Email)
+}
+
+// clientMoving runs before a client changes seller: a usage reseller's
+// client was never paid for up front, so at a reseller billed by volume
+// what is left of it is the owner's gift there, never refunded as credit;
+// and a hold of the old seller ends with the move (the new seller's own
+// state decides whether it is on).
+func clientMoving(ctx context.Context, x execer, email, from, to string, now int64) error {
+	if from == to {
+		return nil
+	}
+	isRep := func(r string) bool { return r != "" && !strings.HasPrefix(r, "~") }
+	if isRep(from) && isRep(to) && repUsageQ(ctx, x, from) && !repUsageQ(ctx, x, to) {
+		if _, err := x.ExecContext(ctx, `UPDATE clients SET gift_bytes=MAX(gift_bytes, MAX(volume_bytes,0)),
+gift_units=CASE WHEN volume_bytes<0 THEN MAX(gift_units, CASE WHEN expires_unix>0 THEN 1 ELSE (duration_seconds+2591999)/2592000 END) ELSE gift_units END,
+gift_until=CASE WHEN volume_bytes<0 AND expires_unix>0 THEN MAX(gift_until, expires_unix) ELSE gift_until END WHERE email=?`, email); err != nil {
+			return err
+		}
+	}
+	if !heldQ(ctx, x, email) {
+		return nil
+	}
+	if err := dropHolds(ctx, x, email); err != nil {
+		return err
+	}
+	var credit int64
+	_ = x.QueryRowContext(ctx, `SELECT volume_credit FROM reps WHERE id=?`, to).Scan(&credit)
+	switch term := suspendedTermQ(ctx, x, to, now); {
+	case isRep(to) && term != "":
+		_, err := x.ExecContext(ctx, `INSERT OR REPLACE INTO rep_term_off(email,rep_id,unix) VALUES(?,?,?)`, email, term, now)
+		return err
+	case isRep(to) && repUsageQ(ctx, x, to) && credit <= 0:
+		_, err := x.ExecContext(ctx, `INSERT OR REPLACE INTO rep_usage_off(email,rep_id,unix) VALUES(?,?,?)`, email, to, now)
+		return err
+	}
+	_, err := x.ExecContext(ctx, `UPDATE clients SET enabled=1 WHERE email=?`+notPausedSQL, email)
+	return err
 }
 
 // enableGateQ is the check before a reseller's client is switched on: not
@@ -115,13 +215,22 @@ func enableGateQ(ctx context.Context, q rowQueryer, rep string, now int64) error
 	return nil
 }
 
-// repSuspendedQ: the reseller's term, or its parent's, ended and switched
-// its customers off (repterm.go).
+// repSuspendedQ: the reseller's term, or its parent's, ended and switches
+// (or switched) its customers off (repterm.go).
 func repSuspendedQ(ctx context.Context, q rowQueryer, rep string, now int64) bool {
-	var n int
-	_ = q.QueryRowContext(ctx, `SELECT COUNT(*) FROM reps WHERE term_until>0 AND term_until<=? AND term_told>=4
-AND (id=? OR id=(SELECT parent_id FROM reps WHERE id=? AND parent_id<>''))`, now, rep, rep).Scan(&n)
-	return n > 0
+	return suspendedTermQ(ctx, q, rep, now) != ""
+}
+
+// suspendedTermQ names the reseller (it or its parent) whose ended term
+// holds its customers off: past the grace in "suspend" mode, or already
+// switched off, so neither the minute before the term job nor an owner's
+// edit of the ended term opens a gap.
+func suspendedTermQ(ctx context.Context, q rowQueryer, rep string, now int64) string {
+	var id string
+	_ = q.QueryRowContext(ctx, `SELECT id FROM reps WHERE term_until>0 AND term_until<=?
+AND (term_told>=4 OR (term_mode='suspend' AND ?>=term_until+term_grace*86400))
+AND (id=? OR id=(SELECT parent_id FROM reps WHERE id=? AND parent_id<>'')) ORDER BY id=? DESC LIMIT 1`, now, now, rep, rep, rep).Scan(&id)
+	return id
 }
 
 // notPausedSQL keeps the end of a hold from switching on a client its
@@ -190,7 +299,7 @@ WHERE c.rep_id=? AND c.email NOT IN (SELECT email FROM legacy_clients)`, rep)
 		}
 		switch {
 		case plan == "unlimited" || c.VolumeBytes < 0:
-			days := max(0, (max(0, termEnd(c, first, now)-now)+86399)/86400-giftDaysLeft(giftU, giftUntil, first, now))
+			days := (max(0, max(0, termEnd(c, first, now)-now)-giftSecondsLeft(giftU, giftUntil, first, now)) + 86399) / 86400
 			if charge {
 				units += (max(0, days-paidDays) + unitDays - 1) / unitDays
 			} else {
@@ -215,6 +324,22 @@ WHERE c.rep_id=? AND c.email NOT IN (SELECT email FROM legacy_clients)`, rep)
 		}
 	}
 	return bytes, units, nil
+}
+
+// giftSecondsLeft is giftDaysLeft in seconds, to set against a term left in
+// seconds without a day lost to rounding.
+func giftSecondsLeft(giftUnits, giftUntil, firstSeen, now int64) int64 {
+	if giftUnits <= 0 {
+		return 0
+	}
+	end := giftUntil
+	if end == 0 {
+		if firstSeen == 0 {
+			return giftUnits * unitDays * 86400
+		}
+		end = firstSeen + giftUnits*unitDays*86400
+	}
+	return max(0, end-now)
 }
 
 // SetRepUsageBilling turns a reseller's usage billing on or off.

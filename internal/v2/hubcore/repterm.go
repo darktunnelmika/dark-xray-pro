@@ -150,7 +150,15 @@ func (s *Store) changeTerm(ctx context.Context, actor, rep string, next func(int
 	// term come back on.
 	var restored int64
 	if until == 0 || until > now {
-		r, err := tx.ExecContext(ctx, `UPDATE clients SET enabled=1 WHERE email IN (SELECT email FROM rep_term_off WHERE rep_id=?)`+notPausedSQL, rep)
+		// A usage reseller's clients with no credit left wait for its credit
+		// instead (repusage.go).
+		if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO rep_usage_off(email,rep_id,unix)
+SELECT clients.email,clients.rep_id,? FROM clients JOIN reps r ON r.id=clients.rep_id
+WHERE clients.email IN (SELECT email FROM rep_term_off WHERE rep_id=?) AND r.usage_billing=1 AND r.volume_credit<=0`+notPausedSQL, now, rep); err != nil {
+			return RepTerm{}, err
+		}
+		r, err := tx.ExecContext(ctx, `UPDATE clients SET enabled=1 WHERE email IN (SELECT email FROM rep_term_off WHERE rep_id=?)
+AND email NOT IN (SELECT email FROM rep_usage_off)`+notPausedSQL, rep)
 		if err != nil {
 			return RepTerm{}, err
 		}

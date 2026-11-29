@@ -182,6 +182,17 @@ func (s *Store) MoveClients(ctx context.Context, req MoveRequest) (MoveReport, e
 	if req.DryRun || rep.Moved == 0 {
 		return rep, nil
 	}
+	// Usage billing's gift and holds, before the names change (repusage.go).
+	for _, p := range pairs {
+		if err := clientMoving(ctx, tx, p.old, fromRep, toRep, s.now().Unix()); err != nil {
+			return rep, err
+		}
+	}
+	for _, e := range keep {
+		if err := clientMoving(ctx, tx, e, fromRep, toRep, s.now().Unix()); err != nil {
+			return rep, err
+		}
+	}
 
 	// Rename in bulk: one pass over each table that names clients.
 	if len(pairs) > 0 {

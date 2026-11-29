@@ -139,9 +139,7 @@ func (s *Store) repEditClient(ctx context.Context, repID, email string, e client
 	if e.Enabled != nil && !*e.Enabled && !enabled {
 		// Off already, perhaps for a hold (an empty usage credit, an ended
 		// term): asked off on purpose, the end of the hold leaves it off.
-		var held int
-		_ = tx.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM rep_usage_off WHERE email=?)+(SELECT COUNT(*) FROM rep_term_off WHERE email=?)`, email, email).Scan(&held)
-		if held > 0 {
+		if heldQ(ctx, tx, email) {
 			if pol.DenyEdit {
 				return false, fmt.Errorf("%w: changing client settings is not allowed for this representative", ErrPolicy)
 			}

@@ -323,6 +323,8 @@ AND note='expired: unused volume' AND unix>=?`, cur.Email, seller, cur.ExpiresUn
 		}
 	} else if err := p.s.pgSave(ctx, seller, c); err != nil {
 		return err
+	} else if in.Status == "disabled" {
+		p.s.pgReleaseHold(ctx, seller, c.Email) // asked off: no hold switches it back on
 	}
 	return p.s.pgSetExtras(ctx, seller, c.Email, in)
 }

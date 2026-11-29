@@ -1242,6 +1242,11 @@ func (s *Store) repPutLegacy(ctx context.Context, repID string, c Client, plan s
 			return err
 		}
 	}
+	if !c.Enabled && !old.Enabled && c.MaxIPs == old.MaxIPs && heldQ(ctx, s.ro, c.Email) {
+		if err := dropHolds(ctx, s.db, c.Email); err != nil { // asked off on purpose (repusage.go)
+			return err
+		}
+	}
 	if _, err := s.db.ExecContext(ctx, `UPDATE clients SET enabled=?, max_ips=? WHERE email=?`, c.Enabled, c.MaxIPs, c.Email); err != nil {
 		return err
 	}

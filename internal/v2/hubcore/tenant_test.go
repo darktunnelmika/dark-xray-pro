@@ -366,7 +366,7 @@ func TestClientQueriesAreReviewed(t *testing.T) {
 		"hubcore/admin.go": 1, "hubcore/analytics.go": 14, "hubcore/bulkcreate.go": 1, "hubcore/bulkops.go": 7,
 		"hubcore/commerce.go": 4, "hubcore/darkold.go": 6, "hubcore/darkold_history.go": 1, "hubcore/expiryrefund.go": 1,
 		"hubcore/export.go": 1, "hubcore/foreign.go": 4, "hubcore/inboundtools.go": 1, "hubcore/insights.go": 1,
-		"hubcore/manage.go": 3, "hubcore/migrate.go": 3, "hubcore/node.go": 1, "hubcore/pgapi.go": 5, "hubcore/plans.go": 3,
+		"hubcore/manage.go": 4, "hubcore/migrate.go": 3, "hubcore/node.go": 1, "hubcore/pgapi.go": 5, "hubcore/plans.go": 3,
 		"hubcore/referral.go": 2, "hubcore/rename.go": 4, "hubcore/render.go": 4, "hubcore/renew.go": 2,
 		"hubcore/repbrand.go": 1, "hubcore/repctl.go": 4, "hubcore/repdelete.go": 2, "hubcore/repoverview.go": 1,
 		"hubcore/reps.go": 4, "hubcore/resets.go": 2, "hubcore/restore.go": 1, "hubcore/sales.go": 1,
@@ -383,8 +383,8 @@ func TestClientQueriesAreReviewed(t *testing.T) {
 		// reseller's clients; names checked across every client (one name space,
 		// any letter case); the event scan leaves connected shops out
 		"hubcore/partnerapi.go": 4, "hubcore/resapi.go": 7, "hubcore/resevents.go": 2,
-		"hubcore/repterm.go":  1, // a reseller's and its sub-sellers' clients (rep_id = a reseller id)
-		"hubcore/repusage.go": 2, // one reseller's own clients (rep_id = a reseller id)
+		"hubcore/repterm.go":  2, // a reseller's and its sub-sellers' clients (rep_id = a reseller id)
+		"hubcore/repusage.go": 4, // one reseller's own clients, or one client by name
 	}
 	re := regexp.MustCompile(`(FROM|JOIN) clients\b`)
 	got := map[string]int{}

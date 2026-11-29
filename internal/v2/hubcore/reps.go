@@ -328,14 +328,15 @@ func (s *Store) RepPutClient(ctx context.Context, actor, repID string, c Client,
 			unitCharge = unitsFor((added + 86399) / 86400)
 		}
 	}
+	// What a sale is (an overdue bill or an ended term stops it) does not
+	// depend on how the reseller pays.
 	sale := volCharge > 0 || unitCharge > 0
 	usage := repUsageQ(ctx, tx, repID)
 	if usage {
-		// A usage reseller pays for traffic, not for what it sells; it sells
-		// while it has credit, and switching a client on is selling too.
-		sale = sale || isNew || (c.Enabled && !old.Enabled)
+		// A usage reseller pays for traffic, not for what it sells: it sells,
+		// and switches clients on, only while it has credit.
 		volCharge, unitCharge = 0, 0
-		if sale {
+		if sale || isNew || (c.Enabled && !old.Enabled) {
 			if err := usageGateQ(ctx, tx, repID); err != nil {
 				return err
 			}
@@ -343,6 +344,11 @@ func (s *Store) RepPutClient(ctx context.Context, actor, repID string, c Client,
 	}
 	if !isNew && c.Enabled && !old.Enabled && repSuspendedQ(ctx, tx, repID, now) {
 		return fmt.Errorf("%w: the panel's term ended and its customers are off until it is renewed", ErrPolicy)
+	}
+	if !isNew {
+		if err := releaseIfAskedOff(ctx, tx, c); err != nil { // repusage.go
+			return err
+		}
 	}
 	if err := repStopQ(ctx, tx, repID, now); err != nil && sale {
 		// A panel bill past its due time (resale.go) or an ended term

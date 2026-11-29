@@ -124,7 +124,7 @@ func (s *Store) FreezeRepTrial(ctx context.Context, rep string) error {
 	}
 	if len(emails) > 0 {
 		off := false
-		if _, err := s.BulkExtend(ctx, BulkRequest{Emails: emails, Enable: &off}); err != nil {
+		if _, err := s.BulkExtend(ctx, BulkRequest{Emails: emails, Enable: &off, holding: true}); err != nil {
 			return err
 		}
 	}
@@ -149,6 +149,15 @@ func (s *Store) ConvertRepTrial(ctx context.Context, rep string) error {
 				if !s.CustomerPaused(ctx, e) {
 					back = append(back, e)
 				}
+			}
+			if s.RepUsageBilling(ctx, rep) && s.RepCredit(ctx, rep) <= 0 {
+				// A usage reseller with no credit: they wait for it (repusage.go).
+				for _, e := range back {
+					if _, err := s.db.ExecContext(ctx, `INSERT OR REPLACE INTO rep_usage_off(email,rep_id,unix) VALUES(?,?,?)`, e, rep, s.now().Unix()); err != nil {
+						return err
+					}
+				}
+				back = nil
 			}
 			if len(back) > 0 {
 				on := true

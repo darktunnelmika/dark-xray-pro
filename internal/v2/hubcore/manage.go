@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 )
 
 const manageSchema = `
@@ -126,6 +127,9 @@ type BulkRequest struct {
 	RemoveInbounds []string `json:"remove_inbounds"`
 	MaxIPs         *int     `json:"max_ips"`
 	RepID          *string  `json:"rep_id"` // "" = owner
+	// holding: the switch off is a hold itself (a frozen trial), not an
+	// "off" on purpose that ends the holds (repusage.go).
+	holding bool
 }
 
 // BulkExtend applies a renewal to every selected client in one transaction
@@ -205,7 +209,7 @@ func (s *Store) BulkExtend(ctx context.Context, req BulkRequest) (int, error) {
 		if _, err := tx.ExecContext(ctx, q, args...); err != nil {
 			return 0, err
 		}
-		if req.Enable != nil && !*req.Enable { // off on purpose: no hold may switch it back on
+		if req.Enable != nil && !*req.Enable && !req.holding { // off on purpose: no hold may switch it back on
 			if err := dropHolds(ctx, tx, e); err != nil {
 				return 0, err
 			}
@@ -226,6 +230,11 @@ func (s *Store) BulkExtend(ctx context.Context, req BulkRequest) (int, error) {
 			}
 		}
 		if req.RepID != nil {
+			var from string
+			_ = tx.QueryRowContext(ctx, `SELECT rep_id FROM clients WHERE email=?`, e).Scan(&from)
+			if err := clientMoving(ctx, tx, e, from, *req.RepID, s.now().Unix()); err != nil { // repusage.go
+				return 0, err
+			}
 			if _, err := tx.ExecContext(ctx, `UPDATE clients SET rep_id=? WHERE email=?`, *req.RepID, e); err != nil {
 				return 0, err
 			}
@@ -244,15 +253,11 @@ func (s *Store) TransferClient(ctx context.Context, email, toRep string) error {
 			return ErrNotFound
 		}
 	}
-	// A usage reseller's client was never paid for up front (repusage.go):
-	// moved to a reseller billed by volume, what is left of it is the owner's
-	// gift there, never refunded as credit.
+	// Usage billing's gift and holds (repusage.go).
 	var from string
 	_ = s.ro.QueryRowContext(ctx, `SELECT rep_id FROM clients WHERE email=?`, email).Scan(&from)
-	if from != "" && toRep != "" && s.RepUsageBilling(ctx, from) && !s.RepUsageBilling(ctx, toRep) {
-		if _, err := s.db.ExecContext(ctx, `UPDATE clients SET gift_bytes=MAX(gift_bytes, MAX(volume_bytes,0)),
-gift_units=CASE WHEN volume_bytes<0 THEN MAX(gift_units, CASE WHEN expires_unix>0 THEN 1 ELSE (duration_seconds+2591999)/2592000 END) ELSE gift_units END,
-gift_until=CASE WHEN volume_bytes<0 AND expires_unix>0 THEN MAX(gift_until, expires_unix) ELSE gift_until END WHERE email=?`, email); err != nil {
+	if !strings.HasPrefix(from, "~") {
+		if err := clientMoving(ctx, s.db, email, from, toRep, s.now().Unix()); err != nil {
 			return err
 		}
 	}
