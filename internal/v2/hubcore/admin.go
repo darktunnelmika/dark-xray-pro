@@ -1276,8 +1276,13 @@ func AdminHandlerWith(s *Store, adminToken, subBase string, ui http.Handler, ext
 		var in struct {
 			Cards  []PayCard   `json:"cards"`
 			Safety *CardSafety `json:"safety"`
+			Off    bool        `json:"off"` // the owner confirmed turning card payment off
 		}
 		if !ok || !decode(w, r, &in) {
+			return
+		}
+		if !in.Off && s.CardsWouldGoOff(r.Context(), seller, in.Cards) {
+			reply(w, nil, ErrCardsOff)
 			return
 		}
 		if err := s.PutPayCards(r.Context(), seller, in.Cards); err != nil {

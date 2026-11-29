@@ -253,6 +253,26 @@ func (s *Store) PutPayCards(ctx context.Context, seller string, in []PayCard) er
 	return s.mirrorCard(ctx, seller)
 }
 
+// ErrCardsOff refuses a card list that would leave no card on while one is
+// on now: a form saved with its only card removed (or every card switched
+// off) silently stopped card payment for every buyer. The forms ask first
+// and send off=true to really turn card payment off.
+var ErrCardsOff = fmt.Errorf("%w: this leaves no card on, so card payment turns off; confirm to do that", ErrInvalid)
+
+// CardsWouldGoOff tells whether saving in would turn a working card payment off.
+func (s *Store) CardsWouldGoOff(ctx context.Context, seller string, in []PayCard) bool {
+	if s.CardFor(ctx, seller).Number == "" {
+		return false // already off
+	}
+	now := s.now().Unix()
+	for _, c := range in {
+		if c.Enabled && cleanCardNumber(c.Number) != "" && (c.Until == 0 || c.Until > now) {
+			return false
+		}
+	}
+	return true
+}
+
 // mirrorCard writes the first usable card into the old single-card
 // settings (or clears them when no card is usable).
 func (s *Store) mirrorCard(ctx context.Context, seller string) error {

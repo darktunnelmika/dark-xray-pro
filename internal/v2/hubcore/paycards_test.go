@@ -3,6 +3,7 @@ package hubcore
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -173,5 +174,27 @@ func TestReceiptDuplicateAndPhone(t *testing.T) {
 	}
 	if err := s.SetPayerLast4(ctx, OrderRef(1), "12"); err == nil {
 		t.Fatal("four digits")
+	}
+}
+
+// A cards form saved with its only card removed used to turn card payment
+// off for every buyer without a word; now it must be confirmed.
+func TestCardsNeverGoOffBySurprise(t *testing.T) {
+	s, _ := newStore(t)
+	ctx := context.Background()
+	if err := s.PutCardFor(ctx, "", CardInfo{Number: "6219861000000001", Holder: "Owner"}); err != nil {
+		t.Fatal(err)
+	}
+	if !s.CardsWouldGoOff(ctx, "", nil) || !s.CardsWouldGoOff(ctx, "", []PayCard{{Number: "6219861000000001", Enabled: false}}) {
+		t.Fatal("an empty list, or every card off, turns a working card payment off")
+	}
+	if s.CardsWouldGoOff(ctx, "", []PayCard{{Number: "6219861000000002", Enabled: true}}) {
+		t.Fatal("a list with a card on keeps it working")
+	}
+	if s.CardsWouldGoOff(ctx, "nobody", nil) {
+		t.Fatal("nothing to lose when card payment is already off")
+	}
+	if !strings.Contains(ErrCardsOff.Error(), "card payment turns off") {
+		t.Fatal("the forms match this text")
 	}
 }

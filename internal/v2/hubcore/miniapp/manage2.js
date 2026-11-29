@@ -298,12 +298,24 @@ function cardsView() {
   const [phRow, phBox] = check("اول شمارهٔ تلگرام مشتری گرفته شود", sf.require_phone);
   const [irRow, irBox] = check("فقط شماره‌های ایران (+98)", sf.iran_only);
   const [l4Row, l4Box] = check("۴ رقم آخر کارت واریزکننده پرسیده شود", sf.ask_last4);
+  const send = (off) => api("POST", "m/cards", { cards: rows.filter((c) => (c.number || "").replace(/\D/g, "")), safety: { require_phone: phBox.checked, iran_only: irBox.checked, ask_last4: l4Box.checked }, off });
   const save = btn("ذخیرهٔ کارت‌ها", "primary block big", async () => {
     save.disabled = true;
     try {
-      await api("POST", "m/cards", { cards: rows.filter((c) => (c.number || "").replace(/\D/g, "")), safety: { require_phone: phBox.checked, iran_only: irBox.checked, ask_last4: l4Box.checked } });
+      await send(false);
       haptic("success"); toast("ذخیره شد"); m2Reload();
-    } catch (e) { save.disabled = false; haptic("error"); toast(e.message); }
+    } catch (e) {
+      save.disabled = false;
+      if (/کارت روشنی نمی‌ماند/.test(e.message)) { // no card left on: ask before turning card payment off
+        const close = sheet(h("h2", {}, "پرداخت کارت به کارت خاموش شود؟"),
+          h("p", { class: "muted" }, "با این ذخیره هیچ کارت روشنی نمی‌ماند و مشتری‌ها دیگر شمارهٔ کارت نمی‌بینند و نمی‌توانند کارت به کارت پرداخت کنند."),
+          h("div", { class: "row" },
+            btn("بله، خاموش شود", "danger", async () => { close(); try { await send(true); toast("پرداخت کارتی خاموش شد"); m2Reload(); } catch (e2) { toast(e2.message); } }),
+            btn("انصراف", "", () => close())));
+        return;
+      }
+      haptic("error"); toast(e.message);
+    }
   }, "check");
   return [backHead("کارت‌های پرداخت"),
     h("p", { class: "muted small" }, "با چند کارت، هر سفارش یک کارت می‌گیرد و وقتی سقف روزانهٔ کارتی پر شد، کارت بعدی نشان داده می‌شود."),
