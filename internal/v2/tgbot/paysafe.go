@@ -185,6 +185,8 @@ func (b *Bot) receiptNotes(ctx context.Context, seller, ref string, chat int64, 
 			t += "برای سفارش #" + faNum(strings.TrimPrefix(d.Ref, "o:"))
 		case strings.HasPrefix(d.Ref, "t:"):
 			t += "برای شارژ کیف پول #" + faNum(strings.TrimPrefix(d.Ref, "t:"))
+		case strings.HasPrefix(d.Ref, "p:"):
+			t += "برای سفارش پنل یا حجم #" + faNum(strings.TrimPrefix(d.Ref, "p:"))
 		default:
 			t += "برای پرداخت دیگری"
 		}

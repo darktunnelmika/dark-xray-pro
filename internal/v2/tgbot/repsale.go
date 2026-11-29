@@ -382,7 +382,8 @@ func (b *Bot) repSaleInput(ctx context.Context, m *Message, what, text string) b
 }
 
 // repSaleReceipt takes the receipt photo of a panel order.
-func (b *Bot) repSaleReceipt(ctx context.Context, chat int64, name, fileID, await string) bool {
+func (b *Bot) repSaleReceipt(ctx context.Context, chat int64, name string, ph photoRef, await string) bool {
+	fileID := ph.ID
 	var id int64
 	if v, ok := strings.CutPrefix(await, "P:receipt:"); ok {
 		id, _ = strconv.ParseInt(v, 10, 64)
@@ -408,6 +409,9 @@ func (b *Bot) repSaleReceipt(ctx context.Context, chat int64, name, fileID, awai
 	if o.Kind == "wallet" {
 		caption := fmt.Sprintf("💼 <b>شارژ کیف پول نماینده #%s</b>\n👤 %s (<code>%d</code>)\nپنل: <code>%s</code>\n💳 مبلغ: <b>%s تومان</b>\n\nمبلغ را با حساب خود تطبیق دهید، بعد تأیید یا رد کنید.",
 			faInt(o.ID), esc(name), chat, esc(o.RepID), faMoney(o.Price))
+		if notes := b.receiptNotes(ctx, o.Seller, "p:"+sid, chat, ph); notes != "" {
+			caption += "\n\n" + notes
+		}
 		b.notifyPhoto(ctx, "reps", fileID, caption, kb)
 		return true
 	}
@@ -421,6 +425,9 @@ func (b *Bot) repSaleReceipt(ctx context.Context, chat int64, name, fileID, awai
 		caption += fmt.Sprintf("🏷 قیمت عمدهٔ شما: <b>%s</b> · سود: <b>%s تومان</b>\nبا تأیید، قیمت عمده از کیف پولتان در پنل اصلی کم می‌شود.\n", faMoney(o.Cost), faMoney(o.Price-o.Cost))
 	}
 	caption += "\nمبلغ را با حساب خود تطبیق دهید، بعد تأیید یا رد کنید."
+	if notes := b.receiptNotes(ctx, o.Seller, "p:"+sid, chat, ph); notes != "" {
+		caption += "\n\n" + notes // a receipt sent before for another payment
+	}
 	topic := "reps"
 	if b.Seller != "" {
 		topic = "orders"

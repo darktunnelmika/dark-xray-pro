@@ -177,6 +177,29 @@ type HTTPAPI struct {
 	// Emoji is the custom emoji theme (plain emoji → custom emoji id).
 	Emoji func() map[string]string
 	es    emojiState
+	// longData shortens a button's data over Telegram's 64 bytes (a whole
+	// message is refused otherwise); nil leaves it.
+	longData func(string) string
+}
+
+// SetLongData sets how buttons with data over 64 bytes are shortened.
+func (a *HTTPAPI) SetLongData(f func(string) string) { a.longData = f }
+
+// fit shortens button data Telegram would refuse (over 64 bytes).
+func (a *HTTPAPI) fit(kb *Keyboard) *Keyboard {
+	if kb == nil || a.longData == nil {
+		return kb
+	}
+	out := &Keyboard{Rows: make([][]Button, len(kb.Rows))}
+	for i, r := range kb.Rows {
+		out.Rows[i] = append([]Button(nil), r...)
+		for j := range out.Rows[i] {
+			if len(out.Rows[i][j].Data) > 64 {
+				out.Rows[i][j].Data = a.longData(out.Rows[i][j].Data)
+			}
+		}
+	}
+	return out
 }
 
 // sendStyled sends a text-or-caption method with the look applied: animated
@@ -184,6 +207,7 @@ type HTTPAPI struct {
 // custom emoji it is sent again plain.
 func (a *HTTPAPI) sendStyled(ctx context.Context, method, textKey string, p map[string]any, kb *Keyboard, out any) error {
 	theme := a.emojiTheme()
+	kb = a.fit(kb)
 	raw, _ := p[textKey].(string)
 	if len(theme) > 0 {
 		p[textKey] = decorate(raw, theme)
@@ -327,7 +351,7 @@ func (a *HTTPAPI) UploadPhoto(ctx context.Context, chat int64, name string, img 
 	_ = w.WriteField("caption", caption)
 	_ = w.WriteField("parse_mode", "HTML")
 	if kb != nil {
-		if m, err := json.Marshal(styleKeyboard(kb, nil)); err == nil {
+		if m, err := json.Marshal(styleKeyboard(a.fit(kb), nil)); err == nil {
 			_ = w.WriteField("reply_markup", string(m))
 		}
 	}

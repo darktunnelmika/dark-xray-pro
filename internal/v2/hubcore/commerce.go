@@ -700,10 +700,14 @@ type TrialEnding struct {
 
 // TrialsEnding lists a seller's trials that end within the next day and
 // were not reminded yet.
+// The reminder comes near the real end: a day before a long trial, the last
+// quarter of a short one (3 hours before a 12-hour one), never right after
+// it was taken.
 func (s *Store) TrialsEnding(ctx context.Context, seller string) []TrialEnding {
 	now := s.now().Unix()
 	rows, err := s.ro.QueryContext(ctx, `SELECT t.chat_id,t.email,c.expires_unix FROM trial_claims t JOIN clients c ON c.email=t.email
-WHERE t.seller=? AND t.reminded=0 AND c.trial=1 AND c.enabled=1 AND c.expires_unix>? AND c.expires_unix<=?`, seller, now, now+86400)
+WHERE t.seller=? AND t.reminded=0 AND c.trial=1 AND c.enabled=1 AND c.expires_unix>?
+  AND c.expires_unix-? <= MIN(86400, (c.expires_unix-t.unix)/4)`, seller, now, now)
 	if err != nil {
 		return nil
 	}

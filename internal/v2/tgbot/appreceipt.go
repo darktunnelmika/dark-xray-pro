@@ -35,7 +35,7 @@ func (b *Bot) AppReceipt(ctx context.Context, chat int64, name, kind string, id 
 	case "topup":
 		done = b.onTopupReceipt(ctx, chat, name, photoRef{ID: fid}, "topup:"+sid)
 	case "panel":
-		done = b.repSaleReceipt(ctx, chat, name, fid, "P:receipt:"+sid)
+		done = b.repSaleReceipt(ctx, chat, name, photoRef{ID: fid}, "P:receipt:"+sid)
 	}
 	if !done {
 		return hubcore.ErrNotFound

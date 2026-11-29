@@ -2,6 +2,8 @@ package tgbot
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"html"
@@ -183,8 +185,22 @@ func (b *Bot) RunHook(ctx context.Context, ups <-chan Update) {
 	}
 }
 
+// longData keeps a button's data that is over Telegram's 64 bytes (a long
+// product id and service name) and gives a short stand-in ("Z:…").
+func (b *Bot) longData(data string) string {
+	h := sha256.Sum256([]byte(data))
+	k := hex.EncodeToString(h[:8])
+	if b.Store.Setting(context.Background(), "cbz:"+k) != data {
+		_ = b.Store.SetSetting(context.Background(), "cbz:"+k, data)
+	}
+	return "Z:" + k
+}
+
 // start prepares the bot and starts its background announcers.
 func (b *Bot) start(ctx context.Context) {
+	if l, ok := b.API.(interface{ SetLongData(func(string) string) }); ok {
+		l.SetLongData(b.longData)
+	}
 	b.init()
 	if b.Seller == "" { // the panel's main bot keeps the shared state
 		b.Store.TgFinishInterrupted(ctx)
@@ -230,6 +246,8 @@ func (b *Bot) Tick(ctx context.Context) {
 		b.deliverReminders(ctx)
 		b.remindTrials(ctx)
 		b.remindBills(ctx)
+		b.nudgeUnpaid(ctx)
+		b.nudgeTickets(ctx)
 		return
 	}
 	b.syncMenuButton(ctx)
@@ -247,6 +265,9 @@ func (b *Bot) Tick(ctx context.Context) {
 	b.remindTrials(ctx)
 	b.remindBills(ctx)
 	b.repTrialPanels(ctx)
+	b.nudgeUnpaid(ctx)
+	b.nudgeTickets(ctx)
+	b.healthReport(ctx)
 }
 
 func (b *Bot) send(ctx context.Context, chat int64, text string, kb *Keyboard) int64 {
@@ -353,12 +374,12 @@ func (b *Bot) onMessage(ctx context.Context, m *Message) {
 	}
 	if len(m.Photo) > 0 && !(b.Owners[chat] && b.peekAwait(chat) == "broadcast") {
 		if w := b.peekAwait(chat); strings.HasPrefix(w, "P:receipt:") {
-			if b.repSaleReceipt(ctx, chat, name, m.Photo[len(m.Photo)-1].FileID, w) {
+			if b.repSaleReceipt(ctx, chat, name, photoRef{ID: m.Photo[len(m.Photo)-1].FileID, Uniq: m.Photo[len(m.Photo)-1].UniqueID}, w) {
 				return
 			}
 		} else if p := m.Photo[len(m.Photo)-1]; b.onReceipt(ctx, chat, name, photoRef{ID: p.FileID, Uniq: p.UniqueID}, w) {
 			return
-		} else if w == "" && b.repSaleReceipt(ctx, chat, name, m.Photo[len(m.Photo)-1].FileID, "") {
+		} else if w == "" && b.repSaleReceipt(ctx, chat, name, photoRef{ID: m.Photo[len(m.Photo)-1].FileID, Uniq: m.Photo[len(m.Photo)-1].UniqueID}, "") {
 			return
 		}
 	}
@@ -896,6 +917,12 @@ func (b *Bot) onCallback(ctx context.Context, q *CallbackQuery) {
 	chat := q.From.ID
 	_ = b.API.Answer(ctx, q.ID, "")
 	ctx = onScreen(ctx, q)
+	if k, ok := strings.CutPrefix(q.Data, "Z:"); ok { // a long button (longData)
+		if q.Data = b.Store.Setting(ctx, "cbz:"+k); q.Data == "" {
+			b.send(ctx, chat, "این دکمه قدیمی شده است؛ لطفاً از منو دوباره انتخاب کنید.", homeKB)
+			return
+		}
+	}
 	if b.ownerCallback(ctx, chat, q.Data) {
 		return
 	}
@@ -1419,7 +1446,7 @@ func (b *Bot) reportText(ctx context.Context) string {
 			revenue += o.Amount
 		}
 	}
-	return fmt.Sprintf("📋 گزارش ۲۴ ساعت اخیر\n\n%s\n\n🛒 تحویل‌شده: %s سفارش — %s تومان\n⏳ در انتظار: %s", b.statusText(ctx), faInt(int64(sold)), money(revenue), faInt(int64(len(pending))))
+	return fmt.Sprintf("📋 گزارش ۲۴ ساعت اخیر\n\n%s\n\n🛒 تحویل‌شده: %s سفارش — %s تومان\n⏳ در انتظار: %s", b.statusText(ctx), faInt(int64(sold)), money(revenue), faInt(int64(len(pending)))) + b.healthLines(ctx)
 }
 
 // dailyReport sends the report once a day at 09:00 Tehran time (05:30 UTC).

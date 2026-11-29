@@ -316,6 +316,10 @@ func Open(path string) (*Store, error) {
 		st.Close()
 		return nil, err
 	}
+	if err := st.ensureNudgesSchema(); err != nil {
+		st.Close()
+		return nil, err
+	}
 	if err := st.ensureResaleSchema(); err != nil {
 		st.Close()
 		return nil, err
