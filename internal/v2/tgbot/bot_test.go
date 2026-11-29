@@ -687,13 +687,19 @@ func TestShopButtons(t *testing.T) {
 	b.Handle(ctx, msg(repChat, "🧾 محصولات"))
 	find(t, api.take(), repChat, "محصولات فروشگاه")
 	// A new product in a few steps; the price typed the Persian way.
+	// The volume comes first and the name is made from it; renamed at the end.
 	b.Handle(ctx, cb(repChat, "S:n"))
-	b.Handle(ctx, msg(repChat, "۲۰ گیگ ویژه"))
 	b.Handle(ctx, cb(repChat, "S:ng:20"))
 	b.Handle(ctx, cb(repChat, "S:nd:30"))
 	b.Handle(ctx, cb(repChat, "S:ni:2"))
 	b.Handle(ctx, msg(repChat, "۱۵۰ هزار"))
-	find(t, api.take(), repChat, "۱۵۰٬۰۰۰")
+	cm := find(t, api.take(), repChat, "۱۵۰٬۰۰۰")
+	if !strings.Contains(cm.text, "۲۰ گیگ یک‌ماهه") {
+		t.Fatalf("auto name: %s", cm.text)
+	}
+	b.Handle(ctx, cb(repChat, "S:nn"))
+	b.Handle(ctx, msg(repChat, "۲۰ گیگ ویژه"))
+	find(t, api.take(), repChat, "۲۰ گیگ ویژه")
 	b.Handle(ctx, cb(repChat, "S:nm:pub"))
 	find(t, api.take(), repChat, "ساخته شد")
 	var made hubcore.Product

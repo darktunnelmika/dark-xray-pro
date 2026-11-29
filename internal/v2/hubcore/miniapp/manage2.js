@@ -330,11 +330,15 @@ function cardsView() {
 function plansView() {
   const d = M2.plans;
   if (!d) return [backHead("پلن‌ها و قیمت‌ها"), spin()];
-  const out = [backHead("پلن‌ها و قیمت‌ها", d.edit ? btnIcon("plus", "پلن جدید", () => planSheet({})) : null)];
+  const out = [backHead("پلن‌ها و قیمت‌ها")];
   if (!d.edit) out.push(h("div", { class: "card small muted" }, "ساخت و ویرایش پلن برای شما فعال نیست؛ پلن‌ها را نمایندهٔ بالادست یا مدیر پنل تعیین می‌کند."));
   if (d.edit && d.floor && (d.floor.gb || d.floor.month)) out.push(h("div", { class: "card small muted" }, "قیمت پلن‌ها را خودتان می‌گذارید؛ کمترین قیمت را نمایندهٔ بالادست تعیین کرده: ",
     d.floor.gb ? h("b", {}, `گیگی ${toman(d.floor.gb)} تومان`) : null, d.floor.gb && d.floor.month ? "، " : null, d.floor.month ? h("b", {}, `نامحدود ماهی ${toman(d.floor.month)} تومان برای هر کاربر`) : null, "."));
-  if (!d.plans.length) out.push(h("div", { class: "card empty" }, h("p", {}, "هنوز پلنی ندارید. پلن‌ها در فروشگاه ربات و ساخت سریع نشان داده می‌شوند.")));
+  if (d.edit) out.push(btn("پلن جدید", "primary block big", () => planSheet({}), "plus"));
+  if (!d.plans.length) out.push(h("div", { class: "card empty" }, h("p", {}, "هنوز پلنی ندارید. پلن‌ها در فروشگاه ربات و مینی‌اپ شما نشان داده می‌شوند."),
+    d.edit ? btn("ساخت پلن‌های آماده", "", async () => {
+      try { const r = await api("POST", "m/setup/plans", {}); haptic("success"); toast(`${num(r.made || 0)} پلن ساخته شد؛ قیمت‌ها را عوض کنید.`); m2Reload(); } catch (e) { toast(e.message); }
+    }, "plus") : null));
   if (M2.custom) out.push(customPlanCard(M2.custom));
   out.push(h("div", { class: "ulist" }, d.plans.map((p) => h("button", { class: `urow ${p.status === "published" ? "" : "off"}`, onclick: () => d.edit && planSheet(p) },
     h("div", { class: "u-main" },
@@ -378,29 +382,45 @@ function floorLine(gb, days, ips, unl) {
   [gb, days, ips, unl].forEach((i) => i.addEventListener("input", draw)); unl.addEventListener("change", draw); draw();
   return line;
 }
+// planSheet: volume, days and price first; the name is made from them when
+// left empty; the rest folded under "more options".
 function planSheet(p) {
   const pol = M2.plans.policy || {};
-  const name = h("input", { value: p.name || "", placeholder: "مثلاً ۳۰ گیگ یک‌ماهه" });
-  const gb = gbIn(p.gb || "", "گیگ"), days = gbIn(p.days || 30), ips = gbIn(p.max_ips || 0), price = gbIn(p.price || "", "تومان");
+  const gb = gbIn(p.gb || "", "مثلاً ۵۰"), days = gbIn(p.days || 30), price = gbIn(p.price || "", "مثلاً ۱۰۰۰۰۰"), ips = gbIn(p.max_ips || 0);
+  const name = h("input", { value: p.name || "", placeholder: "خالی بگذارید تا خودکار ساخته شود" });
   const [unlRow, unl] = check("حجم نامحدود", p.plan === "unlimited");
   const [fuRow, fu] = check("زمان از اولین اتصال شروع شود", p.first_use);
   const [nrRow, nr] = check("فقط خرید تازه (نه تمدید)", p.no_renew);
   const [pubRow, pub] = check("در فروشگاه نشان داده شود", p.status ? p.status === "published" : true);
+  const gbBox = field("حجم (گیگ)", gb);
+  unl.addEventListener("change", () => { gbBox.style.display = unl.checked ? "none" : ""; });
+  if (unl.checked) gbBox.style.display = "none";
+  const autoName = () => {
+    const d = Math.round(+days.value || 0), g = Math.round(+gb.value || 0);
+    const term = d === 30 ? "یک‌ماهه" : d === 60 ? "دوماهه" : d === 90 ? "سه‌ماهه" : `${num(d)} روزه`;
+    return unl.checked ? `نامحدود ${term}` : `${num(g)} گیگ ${term}`;
+  };
   const go = btn("ذخیره", "primary block big", async () => {
+    const g = Math.round(+gb.value || 0), d = Math.round(+days.value || 0), pr = Math.round(+price.value || 0);
+    if (!unl.checked && g <= 0) { toast("حجم پلن را بنویسید (گیگ)"); gb.focus(); return; }
+    if (d <= 0) { toast("مدت پلن را بنویسید (روز)"); days.focus(); return; }
+    if (pr <= 0 && !confirm("قیمت خالی است؛ این پلن رایگان فروخته شود؟")) { price.focus(); return; }
     go.disabled = true;
     try {
-      await api("POST", "m/plan", { id: p.id || "", name: name.value.trim(), plan: unl.checked ? "unlimited" : "volume", gb: unl.checked ? 0 : Math.round(+gb.value || 0),
-        days: Math.round(+days.value || 0), max_ips: Math.round(+ips.value || 0), price: Math.round(+price.value || 0), first_use: fu.checked, no_renew: nr.checked, status: pub.checked ? "published" : "draft" });
+      await api("POST", "m/plan", { id: p.id || "", name: name.value.trim() || autoName(), plan: unl.checked ? "unlimited" : "volume", gb: unl.checked ? 0 : g,
+        days: d, max_ips: Math.round(+ips.value || 0), price: pr, first_use: fu.checked, no_renew: nr.checked, status: pub.checked ? "published" : "draft" });
       close(); haptic("success"); toast("ذخیره شد"); m2Reload(); mLoad();
     } catch (e) { go.disabled = false; haptic("error"); toast(e.message); }
   }, "check");
-  const close = sheet(h("h2", {}, p.id ? "ویرایش پلن" : "پلن جدید"), field("نام", name),
-    h("div", { class: "two" }, field("حجم (گیگ)", gb), field("روز", days)),
-    h("div", { class: "two" }, field("کاربر هم‌زمان (۰ = بی‌سقف)", ips), field("قیمت (تومان)", price)),
-    pol.allow_unlimited !== false ? unlRow : null, fuRow, nrRow, pubRow,
+  const more = h("details", { class: "more-opts" }, h("summary", {}, "گزینه‌های بیشتر"),
+    field("نام پلن", name), field("کاربر هم‌زمان (۰ = بی‌سقف)", ips), fuRow, nrRow, pubRow);
+  const close = sheet(h("h2", {}, p.id ? "ویرایش پلن" : "پلن جدید"),
+    pol.allow_unlimited !== false ? unlRow : null,
+    h("div", { class: "two" }, gbBox, field("مدت (روز)", days)),
+    field("قیمت فروش (تومان)", price),
     floorLine(gb, days, ips, unl),
-    pol.max_days || pol.max_client_gb ? h("p", { class: "muted small" }, `سقف شما: ${pol.max_days ? num(pol.max_days) + " روز" : ""}${pol.max_days && pol.max_client_gb ? " · " : ""}${pol.max_client_gb ? num(pol.max_client_gb) + " گیگ" : ""}`) : null,
-    go,
+    pol.max_days || pol.max_client_gb ? h("p", { class: "muted small" }, `سقف شما: ${pol.max_days ? num(pol.max_days) + " روز" : ""}${pol.max_days && pol.max_client_gb ? "، " : ""}${pol.max_client_gb ? num(pol.max_client_gb) + " گیگ" : ""}`) : null,
+    more, go,
     p.id ? btn("حذف پلن", "danger block ghost", async () => {
       try { await api("POST", "m/plan/delete", { id: p.id }); close(); toast("حذف شد"); m2Reload(); mLoad(); } catch (e) { toast(e.message); }
     }, "trash") : null);
@@ -487,59 +507,63 @@ async function downloadXLSX() {
 function spin() { return h("div", { class: "boot" }, h("span", { class: "spinner" })); }
 
 // ---------- panel sale ----------
+// resaleView: a special reseller's panel sale. Daily work first (sell, the
+// panels sold, the wallet); prices and the rest folded under settings.
 function resaleView() {
   const d = M2.resale;
   if (!d) return [backHead("فروش پنل نمایندگی"), spin()];
   if (d.owner) return ownerSaleView(d);
   if (!d.allowed) return [backHead("فروش پنل نمایندگی"), h("div", { class: "card" }, h("p", {}, "فروش پنل برای شما فعال نیست. اگر می‌خواهید نمایندهٔ ویژه شوید و پنل بفروشید، از مدیر پنل بخواهید."))];
-  const v = d.view, st = d.stats || {}, out = [backHead("فروش پنل نمایندگی", btnIcon("plus", "فروش پنل", () => sellPanelSheet()))];
+  const v = d.view, st = d.stats || {}, out = [backHead("فروش پنل نمایندگی")];
   if (v.locked) out.push(h("div", { class: "card alert bad" }, "⛔️ یک صورتحساب از مهلتش گذشته؛ تا پرداخت آن، فروش پنل و ساخت کاربر قفل است."));
-  const capBox = h("div", {});
-  api("GET", "m/panellimits").then((c) => {
-    const max = c.limits.per_seller, sold = c.sold || 0, pct = Math.min(100, Math.round((sold / max) * 100));
-    capBox.replaceChildren(h("div", { class: `capbar ${sold >= max ? "bad" : pct >= 80 ? "warn" : ""}` },
-      h("div", { class: "row between" }, h("b", {}, "ظرفیت فروش پنل"), h("span", {}, `${num(sold)} از ${num(max)}`)),
-      h("div", { class: "capbar-bar" }, h("i", { style: `--w:${pct}%` })),
-      h("p", { class: "muted small" }, sold >= max ? "ظرفیت پر است؛ پنل تازه فروخته نمی‌شود (شارژ پنل‌های فروخته‌شده آزاد است)." : `هنوز ${num(max - sold)} پنل دیگر می‌توانید بفروشید. سفارش‌های در انتظار هم حساب می‌شوند.`)));
-  }).catch(() => {});
-  out.push(capBox);
-  out.push(h("div", { class: "kpis four" },
-    h("div", { class: "kpi" }, h("b", {}, num(st.panels || 0)), h("span", {}, "پنل فروخته")),
-    h("div", { class: "kpi" }, h("b", {}, num(st.month_sales || 0)), h("span", {}, "فروش این ماه")),
-    h("div", { class: "kpi" }, h("b", {}, toman(st.month_paid || 0)), h("span", {}, "درآمد ماه (تومان)")),
-    h("div", { class: "kpi" }, h("b", {}, toman((st.month_paid || 0) - (st.month_cost || 0))), h("span", {}, "سود ماه (تومان)"))));
+  // One card: the wallet the sales are paid from, and how it went this month.
   const bills = (v.bills || []).filter((b) => b.status === "open");
-  out.push(h("div", { class: "card" },
-    h("div", { class: "row between" }, h("div", {}, h("div", { class: "muted small" }, "کیف پول نزد مدیر پنل"), h("b", { class: "big" }, `${toman(v.wallet || 0)} تومان`)),
+  out.push(h("div", { class: "card salecard" },
+    h("div", { class: "row between" },
+      h("div", {}, h("div", { class: "muted small" }, "کیف پول نزد مدیر پنل"), h("b", { class: "big" }, `${toman(v.wallet || 0)} تومان`)),
       btn("شارژ", "primary", resaleWalletSheet, "wallet")),
-    h("p", { class: "muted small" }, `هر فروش، قیمت عمده (هر ترابایت ${toman(v.wholesale_tb || 0)} تومان) را از این کیف پول کم می‌کند${v.resale && v.resale.credit ? "؛ اگر کافی نبود، صورتحساب ۲۴ ساعته صادر می‌شود" : ""}.`),
+    h("div", { class: "salestats" },
+      h("div", {}, h("b", {}, num(st.panels || 0)), h("small", {}, "پنل فروخته")),
+      h("div", {}, h("b", {}, num(st.month_sales || 0)), h("small", {}, "فروش این ماه")),
+      h("div", {}, h("b", {}, toman((st.month_paid || 0) - (st.month_cost || 0))), h("small", {}, "سود ماه (تومان)"))),
+    h("p", { class: "muted small" }, `هر فروش، قیمت عمده (هر ترابایت ${toman(v.wholesale_tb || 0)} تومان) را از این کیف پول کم می‌کند.`),
     bills.map((b) => h("div", { class: "lrow" }, h("div", {}, h("b", {}, `صورتحساب #${num(b.id)}`), h("div", { class: `small ${b.overdue ? "bad" : "muted"}` }, b.overdue ? "سررسید گذشته" : `مهلت: ${date(b.due_unix)}`)),
       h("div", { class: "end" }, h("b", {}, `${toman(b.amount)} تومان`), btn("پرداخت", "", async () => {
         try { await api("POST", "m/resale/bill", { id: b.id }); toast("پرداخت شد"); m2Reload(); } catch (e) { toast(e.message); }
       }))))));
-  // Selling in my bot and my prices.
+  out.push(btn("فروش پنل به یک نفر", "primary block big", () => sellPanelSheet(), "plus"),
+    h("p", { class: "muted small center" }, "مشتری‌ها از ربات شما هم خودشان پنل می‌خرند؛ سفارش‌هایشان در صندوق می‌آید."));
+  out.push(h("div", { class: "section-title" }, "پنل‌های فروخته"));
+  if (!d.panels.length) out.push(h("div", { class: "card empty" }, h("p", {}, "هنوز پنلی نفروخته‌اید.")));
+  out.push(h("div", { class: "ulist" }, d.panels.map((x) => h("button", { class: `urow ${x.enabled ? "" : "off"}`, onclick: () => soldPanelSheet(x) },
+    h("div", { class: "u-main" },
+      h("div", { class: "u-top" }, h("b", { class: "ltr" }, x.login || x.id), x.enabled ? null : h("span", { class: "pill" }, "خاموش")),
+      h("div", { class: "u-meta" }, h("span", {}, `اعتبار ${size(x.credit)}، ${num(x.clients)} کاربر`), h("span", {}, `${toman(x.paid)} تومان`)))))));
+  // Settings, folded: prices, banner, plans of the panels sold, capacity.
   const [onRow, onBox] = check("فروش پنل در ربات من (دکمهٔ «پنل نمایندگی» برای مشتری‌ها)", v.resale ? v.resale.enabled : true);
   const prices = {};
   const pk = (v.packages || []).map((p) => {
     const inp = h("input", { type: "number", inputmode: "numeric", value: p.own || "", placeholder: toman(p.owner) });
     prices[p.id] = inp;
-    return h("div", { class: "lrow" }, h("div", {}, h("b", {}, p.name), h("div", { class: "muted small" }, `${num(p.gb)} گیگ · عمده ${toman(p.cost)} تومان`)), h("div", { class: "pricein" }, inp));
+    return h("div", { class: "lrow" }, h("div", {}, h("b", {}, p.name), h("div", { class: "muted small" }, `عمده ${toman(p.cost)} تومان`)), h("div", { class: "pricein" }, inp));
   });
-  out.push(btn("🎉 بنر و تخفیف فروش پنل", "block", promoSheet));
-  out.push(subPlansCard());
-  out.push(h("div", { class: "section-title" }, "قیمت فروش من"),
-    h("div", { class: "card" }, onRow, h("p", { class: "muted small" }, "خالی = همان قیمت مدیر پنل. سود هر فروش = قیمت شما منهای قیمت عمده."), pk,
-      btn("ذخیره", "primary block", async () => {
-        const out_ = {};
-        for (const [id, inp] of Object.entries(prices)) if (+inp.value > 0) out_[id] = Math.round(+inp.value);
-        try { await api("POST", "m/resale/prices", { enabled: onBox.checked, prices: out_ }); haptic("success"); toast("ذخیره شد"); m2Reload(); } catch (e) { toast(e.message); }
-      }, "check")));
-  out.push(h("div", { class: "section-title" }, "پنل‌های فروخته"));
-  if (!d.panels.length) out.push(h("div", { class: "card empty" }, h("p", {}, "هنوز پنلی نفروخته‌اید. با دکمهٔ + بفروشید یا بگذارید مشتری‌ها از ربات‌تان بخرند.")));
-  out.push(h("div", { class: "ulist" }, d.panels.map((x) => h("button", { class: `urow ${x.enabled ? "" : "off"}`, onclick: () => soldPanelSheet(x) },
-    h("div", { class: "u-main" },
-      h("div", { class: "u-top" }, h("b", { class: "ltr" }, x.login || x.id), x.enabled ? null : h("span", { class: "pill" }, "خاموش")),
-      h("div", { class: "u-meta" }, h("span", {}, `اعتبار ${size(x.credit)} · ${num(x.clients)} کاربر`), h("span", {}, `${toman(x.paid)} تومان`)))))));
+  const capBox = h("div", {});
+  api("GET", "m/panellimits").then((c) => {
+    const max = c.limits.per_seller, sold = c.sold || 0, pct = Math.min(100, Math.round((sold / max) * 100));
+    capBox.replaceChildren(h("div", { class: `capbar ${sold >= max ? "bad" : pct >= 80 ? "warn" : ""}` },
+      h("div", { class: "row between" }, h("b", {}, "ظرفیت فروش پنل"), h("span", {}, `${num(sold)} از ${num(max)}`)),
+      h("div", { class: "capbar-bar" }, h("i", { style: `--w:${pct}%` }))));
+  }).catch(() => {});
+  out.push(h("details", { class: "card fold" }, h("summary", {}, "⚙️ تنظیمات فروش پنل", h("small", { class: "muted" }, "قیمت‌ها، بنر، پلن خریدارها، ظرفیت")),
+    h("div", { class: "section-title sub" }, "قیمت فروش من"), onRow,
+    h("p", { class: "muted small" }, "خالی = همان قیمت مدیر پنل. سود هر فروش = قیمت شما منهای قیمت عمده."), pk,
+    btn("ذخیرهٔ قیمت‌ها", "primary block", async () => {
+      const out_ = {};
+      for (const [id, inp] of Object.entries(prices)) if (+inp.value > 0) out_[id] = Math.round(+inp.value);
+      try { await api("POST", "m/resale/prices", { enabled: onBox.checked, prices: out_ }); haptic("success"); toast("ذخیره شد"); m2Reload(); } catch (e) { toast(e.message); }
+    }, "check"),
+    btn("🎉 بنر و تخفیف فروش پنل", "block", promoSheet),
+    subPlansCard(), capBox));
   return out;
 }
 

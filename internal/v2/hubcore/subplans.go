@@ -75,6 +75,9 @@ func (s *Store) PutSubPlans(ctx context.Context, parent string, p SubPlans) erro
 	return s.SetSetting(ctx, subPlansKey(parent), string(b))
 }
 
+// SubMayPlan reports whether a sub-seller may set its own plans.
+func (s *Store) SubMayPlan(ctx context.Context, rep string) bool { return s.subMayPlan(ctx, rep) }
+
 // subMayPlan reports whether a sub-seller may set its own plans.
 func (s *Store) subMayPlan(ctx context.Context, rep string) bool {
 	parent, err := s.parentOf(ctx, s.ro, rep)

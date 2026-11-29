@@ -22,7 +22,7 @@ func (b *Bot) shopWho(ctx context.Context, chat int64) (p hubcore.Principal, sel
 	if b.Owners[chat] && b.Seller == "" {
 		return hubcore.Principal{User: "tg:" + strconv.FormatInt(chat, 10), Role: "owner"}, "", "a:home", true
 	}
-	if rep, role := b.repOf(ctx, chat); rep != "" && repCan(role, "shop") && !b.Store.IsSubSeller(ctx, rep) && b.managedHere(ctx, rep) {
+	if rep, role := b.repOf(ctx, chat); rep != "" && repCan(role, "shop") && (!b.Store.IsSubSeller(ctx, rep) || b.Store.SubMayPlan(ctx, rep)) && b.managedHere(ctx, rep) {
 		return hubcore.Principal{User: "tg:" + strconv.FormatInt(chat, 10), Role: "rep", RepID: rep}, rep, "R:home", true
 	}
 	return hubcore.Principal{}, "", "", false
@@ -371,10 +371,15 @@ func (b *Bot) shopCallback(ctx context.Context, chat int64, data string) bool {
 			msg = "🗑 محصول از فروشگاه برداشته شد (سفارش‌های قبلی آن حفظ شد)."
 		}
 		b.send(ctx, chat, msg, &Keyboard{Rows: [][]Button{{shopBtn("« محصولات", "h")}}})
-	case "n": // new product: name first
+	case "n": // new product: volume first; the name is made from it (and can be changed at the end)
 		b.setPDraft(chat, &hubcore.Product{Plan: "volume", MaxIPs: 2, FirstUse: true, Seller: seller})
+		b.shopAskVolume(ctx, chat)
+	case "nn": // rename before saving
+		if b.pdraftOf(chat) == nil {
+			return true
+		}
 		b.setAwait(chat, "S:n:name")
-		b.send(ctx, chat, "➕ <b>محصول جدید</b>\nنام محصول را بفرستید (همان چیزی که مشتری در ربات می‌بیند، مثلاً «۳۰ گیگ یک‌ماهه»):", &Keyboard{Rows: [][]Button{{shopBtn("« انصراف", "h")}}})
+		b.send(ctx, chat, "✏️ نام محصول را بفرستید (همان چیزی که مشتری در ربات می‌بیند):", &Keyboard{Rows: [][]Button{{shopBtn("« انصراف", "h")}}})
 	case "ng":
 		d := b.pdraftOf(chat)
 		if d == nil {
@@ -527,11 +532,15 @@ func (b *Bot) shopConfirm(ctx context.Context, chat int64) {
 	if d.Price > 0 {
 		price = money(d.Price) + " تومان"
 	}
+	if d.Name == "" {
+		d.Name = autoProductName(*d)
+	}
 	text := fmt.Sprintf("🧾 <b>%s</b>\n%s\n📂 %s\n📦 %s · ⏳ %s روز · 👤 %s\n💰 %s\n⏱ زمان از اولین اتصال مشتری شروع می‌شود.\n\nدر ربات این‌طور دیده می‌شود:\n<code>📦 %s — %s</code>",
 		esc(d.Name), line, esc(cat), productSize(*d), faInt(d.Days), users, price, esc(d.Name), price)
 	kb := &Keyboard{Rows: [][]Button{
 		{shopBtn("✅ ساخت و شروع فروش", "nm:pub")},
-		{shopBtn("💾 فقط ذخیره (خاموش)", "nm:draft"), shopBtn("« انصراف", "h")}}}
+		{shopBtn("✏️ تغییر نام", "nn"), shopBtn("💾 فقط ذخیره (خاموش)", "nm:draft")},
+		{shopBtn("« انصراف", "h")}}}
 	b.send(ctx, chat, text, kb)
 }
 
@@ -559,7 +568,11 @@ func (b *Bot) shopInput(ctx context.Context, chat int64, what, text string) bool
 				return again("نام باید بین ۱ تا ۶۰ حرف باشد؛ دوباره بفرستید:", "h")
 			}
 			d.Name = text
-			b.shopAskVolume(ctx, chat)
+			if d.Days > 0 { // renamed at the end
+				b.shopConfirm(ctx, chat)
+			} else {
+				b.shopAskVolume(ctx, chat)
+			}
 		case "gb":
 			n, ok := parseNum(text)
 			if !ok || n <= 0 || n > 100000 {
@@ -704,4 +717,25 @@ func (b *Bot) setPDraft(chat int64, d *hubcore.Product) {
 		return
 	}
 	b.pdraft[chat] = d
+}
+
+// autoProductName names a product from its volume and term ("۵۰ گیگ یک‌ماهه").
+func autoProductName(p hubcore.Product) string {
+	term := faInt(p.Days) + " روزه"
+	switch p.Days {
+	case 30:
+		term = "یک‌ماهه"
+	case 60:
+		term = "دوماهه"
+	case 90:
+		term = "سه‌ماهه"
+	case 180:
+		term = "شش‌ماهه"
+	case 365:
+		term = "یک‌ساله"
+	}
+	if p.Plan == "unlimited" {
+		return "نامحدود " + term
+	}
+	return faInt(p.GB) + " گیگ " + term
 }

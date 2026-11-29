@@ -169,7 +169,7 @@ func (b *Bot) repHome(ctx context.Context, chat int64, rep, role string) {
 	if repCan(role, "credit") {
 		r3 = append(r3, repBtn("💳 اعتبار و گزارش", "cr"))
 	}
-	if repCan(role, "shop") && !b.Store.IsSubSeller(ctx, rep) {
+	if repCan(role, "shop") && (!b.Store.IsSubSeller(ctx, rep) || b.Store.SubMayPlan(ctx, rep)) {
 		r3 = append(r3, Button{Text: "🧾 محصولات", Data: "S:h"})
 	}
 	if repCan(role, "admins") {

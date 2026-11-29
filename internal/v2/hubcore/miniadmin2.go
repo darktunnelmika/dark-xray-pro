@@ -660,6 +660,25 @@ func registerMiniAdmin2(mux *http.ServeMux, s *Store, base func(*http.Request) s
 		if p.Status == "" {
 			p.Status = "published"
 		}
+		// Plain answers instead of "bad request" for what is easy to miss.
+		switch {
+		case p.Plan == "volume" && p.GB <= 0:
+			http.Error(w, "حجم پلن را بنویسید (گیگ).", http.StatusBadRequest)
+			return
+		case p.Days <= 0 || p.Days > 3650:
+			http.Error(w, "مدت پلن را بین ۱ تا ۳۶۵۰ روز بنویسید.", http.StatusBadRequest)
+			return
+		case p.Price < 0 || p.MaxIPs < 0:
+			http.Error(w, "قیمت و تعداد کاربر نمی‌تواند منفی باشد.", http.StatusBadRequest)
+			return
+		}
+		if p.Name == "" {
+			if p.Plan == "unlimited" {
+				p.Name = fmt.Sprintf("نامحدود %s روزه", faDigits(strconv.FormatInt(p.Days, 10)))
+			} else {
+				p.Name = fmt.Sprintf("%s گیگ %s روزه", faDigits(strconv.FormatInt(p.GB, 10)), faDigits(strconv.FormatInt(p.Days, 10)))
+			}
+		}
 		if err := s.PutProduct(ctx, m.P, p); err != nil {
 			miniErr(w, err)
 			return
