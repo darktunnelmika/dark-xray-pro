@@ -55,3 +55,22 @@ VALUES('ALICE','11111111-2222-4333-8444-555555555555','s',1,0,0,0,0,'tokALICE000
 		t.Fatal("render must stay deterministic")
 	}
 }
+
+func TestCleanBotToken(t *testing.T) {
+	const tok = "1234567890:AAEaO6UzBAnAfEy0bJyEY_WnXOS3RTldYcU"
+	for _, in := range []string{
+		tok,
+		"  " + tok + "\n",
+		"‏" + tok + "‎",
+		"۱۲۳۴۵۶۷۸۹۰:AAEaO6UzBAnAfEy0bJyEY_WnXOS3RTldYcU",
+		"Done! Congratulations on your new bot.\nUse this token to access the HTTP API:\n" + tok + "\nKeep your token secure",
+		"1234567890:AAEaO6UzBAnAfEy0bJy\nEY_WnXOS3RTldYcU",
+	} {
+		if got := CleanBotToken(in); got != tok {
+			t.Errorf("%q → %q", in, got)
+		}
+	}
+	if CleanBotToken("-") != "-" || botTokenRE.MatchString(CleanBotToken("hello")) {
+		t.Fatal("non-tokens stay as they are")
+	}
+}

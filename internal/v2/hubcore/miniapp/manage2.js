@@ -245,7 +245,7 @@ function botView() {
   if (!d) return [backHead("ربات من"), spin()];
   const b = d.bot || {};
   const state = b.running ? ["good", `فعال${b.username ? " · @" + b.username.replace(/^@/, "") : ""}`] : b.enabled ? ["warn", "در حال اتصال…"] : b.has_token ? ["", "خاموش"] : ["", "ثبت نشده"];
-  const tok = h("input", { class: "ltr", placeholder: b.has_token ? "برای عوض کردن، توکن تازه را بگذارید" : "123456:ABC… از @BotFather", autocomplete: "off", spellcheck: "false" });
+  const tok = h("input", { class: "ltr", placeholder: b.has_token ? "برای عوض کردن، توکن تازه را بگذارید" : "123456:ABC… از @BotFather", autocapitalize: "off", autocorrect: "off", autocomplete: "off", spellcheck: "false" });
   const [onRow, onBox] = check("ربات روشن باشد", b.enabled || !b.has_token);
   const [appRow, appBox] = check("دکمهٔ فروشگاه (مینی‌اپ) در ربات", b.miniapp !== false);
   const save = btn("ذخیره", "primary block big", async () => {

@@ -68,7 +68,7 @@ func (b *Bot) botTokenCheck(ctx context.Context, tok string) (string, error) {
 
 // repBotToken takes a BotFather token from the reseller.
 func (b *Bot) repBotToken(ctx context.Context, chat int64, rep, text string) {
-	tok := strings.TrimSpace(text)
+	tok := hubcore.CleanBotToken(text)
 	again := &Keyboard{Rows: [][]Button{{repBtn("🔁 دوباره", "bottok"), repBtn("« ربات من", "bot")}}}
 	user, err := b.botTokenCheck(ctx, tok)
 	if err != nil {
