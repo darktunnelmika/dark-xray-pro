@@ -224,8 +224,10 @@ traffic percent) from the credit. With no credit left it may not sell (`insuffic
 switched off (`credit.exhausted`); a top-up first pays what was used past zero (`debt_gb`), then switches the same
 clients back on (`credit.restored`). It is warned at 20, 10 and 5 percent left (`credit.low` with `percent_left` and
 `days_left`). Its traffic is on the ledger as kind `usage`, an hour at a time; turning usage on gives back the unused
-prepaid part of its live clients and turning it off takes it again (kind `billing`). Sub-sellers made under it take the
-same mode, and partner panels take their key's template reseller's.
+prepaid part of its clients and turning it off takes it again (kind `billing`); an ended client's volume is lowered to
+what it used, with nothing given back, so it is never refunded later. Sub-sellers made under it take the same mode, and
+partner panels take their key's template reseller's. The owner's gifts to its clients (a next plan, a free renewal) are
+traffic like any other and are charged.
 
 ## Events and webhooks
 

@@ -684,6 +684,9 @@ func registerMiniAdmin(mux *http.ServeMux, s *Store, base func(*http.Request) st
 					}
 					err = s.RepPutClient(r.Context(), m.P.User, m.Seller, cl, plan)
 				}
+				if err == nil && !on { // off on purpose: no hold may switch it back on
+					_ = dropHolds(r.Context(), s.db, e)
+				}
 			case "delete":
 				if m.Owner {
 					err = s.DeleteClient(r.Context(), e)

@@ -348,6 +348,14 @@ func (s *Store) pgSetEnabled(ctx context.Context, seller, email string, on bool)
 		if pol.DenyEdit {
 			return fmt.Errorf("%w: changing client settings is not allowed for this representative", ErrPolicy)
 		}
+		if on {
+			if err := usageEnableGateQ(ctx, s.ro, seller); err != nil {
+				return err
+			}
+		}
+	}
+	if !on {
+		_ = dropHolds(ctx, s.db, email) // off on purpose: no hold may switch it back on
 	}
 	r, err := s.db.ExecContext(ctx, `UPDATE clients SET enabled=? WHERE email=? AND rep_id=?`, on, email, seller)
 	if err != nil {

@@ -15,7 +15,8 @@ func gbf(b int64) float64 { return float64(int64(float64(b)/(1<<30)*100+0.5)) / 
 
 func tehranDayKey(u int64) int64 { return (u + tehranOffset) / 86400 }
 
-var ledgerKindFa = map[string]string{"charge": "فروش/تمدید", "refund": "برگشت", "adjust": "شارژ/اصلاح دستی", "move": "انتقال", "resale": "فروش پنل"}
+var ledgerKindFa = map[string]string{"charge": "فروش/تمدید", "refund": "برگشت", "adjust": "شارژ/اصلاح دستی", "move": "انتقال", "resale": "فروش پنل",
+	"usage": "مصرف ترافیک", "billing": "تغییر نوع اعتبار", "term": "دورهٔ نمایندگی", "transfer": "انتقال اعتبار"}
 
 // ReportWorkbook builds the report. rep "" = the owner's whole panel.
 func (s *Store) ReportWorkbook(ctx context.Context, rep string, days int) ([]XSheet, error) {

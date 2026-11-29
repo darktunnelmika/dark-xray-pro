@@ -372,6 +372,7 @@ func (s *Store) StarsRefunded(ctx context.Context, orderID int64) error {
 	}
 	if !renew && email != "" {
 		_, _ = s.db.ExecContext(ctx, `UPDATE clients SET enabled=0 WHERE email=?`, email)
+		_ = dropHolds(ctx, s.db, email) // refunded: no hold may switch it back on
 	}
 	return nil
 }

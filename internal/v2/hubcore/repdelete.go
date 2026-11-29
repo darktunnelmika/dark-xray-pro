@@ -107,16 +107,42 @@ WHERE status='open' AND order_id IN (SELECT id FROM rep_orders WHERE rep_id=? AN
 		return err
 	}
 	var parent string
-	var vol, units int64
-	if err := tx.QueryRowContext(ctx, `SELECT parent_id,volume_credit,unlimited_units FROM reps WHERE id=?`, id).Scan(&parent, &vol, &units); err != nil {
+	var vol, units, debt int64
+	if err := tx.QueryRowContext(ctx, `SELECT parent_id,volume_credit,unlimited_units,usage_debt FROM reps WHERE id=?`, id).Scan(&parent, &vol, &units, &debt); err != nil {
 		return err
 	}
-	if parent == "" || (vol <= 0 && units <= 0) {
+	if parent == "" || (vol <= 0 && units <= 0 && debt <= 0) {
 		return nil
 	}
 	var sold int
 	_ = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM rep_orders WHERE rep_id=? AND seller=? AND kind='new' AND status='approved'`, id, parent).Scan(&sold)
 	if sold > 0 {
+		return nil
+	}
+	now := s.now().Unix()
+	if debt > 0 {
+		// Traffic a usage sub-seller used past its credit (repusage.go) is
+		// its parent's to pay, as the parent's credit funds it.
+		r, err := tx.ExecContext(ctx, `UPDATE reps SET usage_debt=usage_debt+MAX(0, ?-volume_credit), volume_credit=MAX(0, volume_credit-?) WHERE id=?`, debt, debt, parent)
+		if err != nil {
+			return err
+		}
+		if n, _ := r.RowsAffected(); n == 1 {
+			if _, err := tx.ExecContext(ctx, `UPDATE reps SET usage_debt=0 WHERE id=?`, id); err != nil {
+				return err
+			}
+			for _, row := range []struct {
+				rep, note string
+				v         int64
+			}{{id, parent + " — seller deleted: its traffic debt goes to the parent", debt}, {parent, id + " — seller deleted: its traffic debt", -debt}} {
+				if _, err := tx.ExecContext(ctx, `INSERT INTO credit_ledger(unix,rep_id,actor,kind,volume_delta,note) VALUES(?,?,?,?,?,?)`,
+					now, row.rep, "owner", "transfer", row.v, row.note); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	if vol <= 0 && units <= 0 {
 		return nil
 	}
 	r, err := tx.ExecContext(ctx, `UPDATE reps SET volume_credit=volume_credit+?, unlimited_units=unlimited_units+? WHERE id=?`, vol, units, parent)
@@ -126,7 +152,6 @@ WHERE status='open' AND order_id IN (SELECT id FROM rep_orders WHERE rep_id=? AN
 	if n, _ := r.RowsAffected(); n != 1 {
 		return nil // the parent goes in the same delete
 	}
-	now := s.now().Unix()
 	for _, row := range []struct {
 		rep, note string
 		v, u      int64

@@ -104,7 +104,7 @@ func (s *Store) repEditClient(ctx context.Context, repID, email string, e client
 		return false, ErrAuth
 	}
 	var owner string
-	var enabled bool
+	var enabled, released bool
 	var maxIPs int
 	if err := tx.QueryRowContext(ctx, `SELECT rep_id,enabled,max_ips FROM clients WHERE email=?`, email).Scan(&owner, &enabled, &maxIPs); err != nil || owner != repID {
 		return false, ErrNotFound
@@ -136,6 +136,18 @@ func (s *Store) repEditClient(ctx context.Context, repID, email string, e client
 			e.Inbounds = nil
 		}
 	}
+	if e.Enabled != nil && !*e.Enabled && !enabled {
+		// Off already, perhaps for a hold (an empty usage credit, an ended
+		// term): asked off on purpose, the end of the hold leaves it off.
+		var held int
+		_ = tx.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM rep_usage_off WHERE email=?)+(SELECT COUNT(*) FROM rep_term_off WHERE email=?)`, email, email).Scan(&held)
+		if held > 0 {
+			if err := dropHolds(ctx, tx, email); err != nil {
+				return false, err
+			}
+			released = true
+		}
+	}
 	if e.Enabled != nil && *e.Enabled == enabled {
 		e.Enabled = nil
 	}
@@ -143,6 +155,9 @@ func (s *Store) repEditClient(ctx context.Context, repID, email string, e client
 		e.MaxIPs = nil
 	}
 	if e.Enabled == nil && e.MaxIPs == nil && e.Inbounds == nil {
+		if released {
+			return true, tx.Commit()
+		}
 		return false, nil
 	}
 	// An old user (legacy.go) keeps its inbounds, and is switched on only
@@ -156,6 +171,12 @@ func (s *Store) repEditClient(ctx context.Context, repID, email string, e client
 		_ = tx.QueryRowContext(ctx, `SELECT volume_credit FROM reps WHERE id=?`, repID).Scan(&credit)
 		if credit <= 0 {
 			return false, fmt.Errorf("%w: no volume credit left", ErrCredit)
+		}
+	}
+	if e.Enabled != nil && *e.Enabled {
+		// A usage reseller (repusage.go) switches clients on only with credit.
+		if err := usageEnableGateQ(ctx, tx, repID); err != nil {
+			return false, err
 		}
 	}
 	if pol.DenyEdit {
@@ -175,6 +196,11 @@ func (s *Store) repEditClient(ctx context.Context, repID, email string, e client
 	if e.Enabled != nil {
 		if _, err := tx.ExecContext(ctx, `UPDATE clients SET enabled=? WHERE email=?`, *e.Enabled, email); err != nil {
 			return false, err
+		}
+		if !*e.Enabled { // off on purpose: no hold may switch it back on
+			if err := dropHolds(ctx, tx, email); err != nil {
+				return false, err
+			}
 		}
 		if legacy { // switched by hand now, not for lack of credit
 			if _, err := tx.ExecContext(ctx, `UPDATE legacy_clients SET credit_off=0 WHERE email=?`, email); err != nil {

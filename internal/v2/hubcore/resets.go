@@ -175,6 +175,7 @@ func (s *Store) RunResets(ctx context.Context) {
 		s.runNextPlans(ctx)
 		s.runOnHold(ctx)
 		s.runExpiryRefunds(ctx)
+		repUsageTick(ctx, s) // usage-billed resellers (repusage.go)
 		s.runAutoClean(ctx)
 		select {
 		case <-ctx.Done():
