@@ -198,7 +198,7 @@ func (s *Store) applyNextPlan(ctx context.Context, email string, p NextPlan) err
 	_ = s.ro.QueryRowContext(ctx, `SELECT c.rep_id,c.plan,c.volume_bytes,c.gift_bytes,COALESCE(u.up+u.down,0) FROM clients c LEFT JOIN client_usage u ON u.email=c.email WHERE c.email=?`,
 		email).Scan(&rep, &oldPlan, &oldVol, &gift, &used)
 	back := int64(0)
-	if rep != "" && oldPlan == "volume" && oldVol > 0 && !s.IsLegacy(ctx, email) {
+	if rep != "" && oldPlan == "volume" && oldVol > 0 && !s.IsLegacy(ctx, email) && !s.RepUsageBilling(ctx, rep) {
 		back = max(0, oldVol-gift-used)
 	}
 	if err := s.ResetUsage(ctx, email, "next-plan"); err != nil {

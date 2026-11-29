@@ -185,7 +185,8 @@ COALESCE(u.up+u.down,0),COALESCE(u.first_seen_unix,0),c.gift_bytes,c.gift_units,
 	if err != nil || owner != repID {
 		return 0, 0, ErrNotFound
 	}
-	if p.RefundUnused && !isLegacyQ(ctx, tx, email) { // old users paid for their use only
+	// Old users paid for their use only, and so does a usage reseller.
+	if p.RefundUnused && !isLegacyQ(ctx, tx, email) && !repUsageQ(ctx, tx, repID) {
 		expired := c.ExpiresUnix > 0 && c.ExpiresUnix <= now
 		switch {
 		case expired:

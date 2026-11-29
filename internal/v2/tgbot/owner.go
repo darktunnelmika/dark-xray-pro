@@ -746,7 +746,11 @@ func (b *Bot) repsView(ctx context.Context, chat int64) {
 		if !r.Enabled {
 			state = "⏸"
 		}
-		lines = append(lines, fmt.Sprintf("%s <b>%s</b> — اعتبار %s · %s واحد · %s کلاینت", state, esc(r.Name), gb(r.VolumeCredit), faInt(r.UnlimitedUnits), faInt(int64(r.Clients))))
+		mode := ""
+		if r.UsageBilling {
+			mode = " (مصرفی)"
+		}
+		lines = append(lines, fmt.Sprintf("%s <b>%s</b> — اعتبار%s %s · %s واحد · %s کلاینت", state, esc(r.Name), mode, gb(r.VolumeCredit), faInt(r.UnlimitedUnits), faInt(int64(r.Clients))))
 		kb.Rows = append(kb.Rows, []Button{{Text: r.Name + " +۵۰گ", Data: "a:rc:" + r.ID + ":50:0"}, {Text: "+۱ واحد", Data: "a:rc:" + r.ID + ":0:1"}})
 	}
 	kb.Rows = append(kb.Rows, newRep, back("a:home"))

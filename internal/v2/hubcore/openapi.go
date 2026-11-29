@@ -196,7 +196,17 @@ type (
 		SubBase   string     `json:"sub_base"`
 		Locked    bool       `json:"locked"` // an overdue bill or an ended term stops sales and renewals
 		Term      RepTerm    `json:"term"`
+		Billing   docBilling `json:"billing"`
 		Key       docKeyInfo `json:"key"`
+	}
+	docBilling struct {
+		Mode        string  `json:"mode"` // volume: the volume sold is charged; usage: only the clients' traffic
+		DebtGB      float64 `json:"debt_gb,omitempty"`
+		MonthGB     float64 `json:"month_gb,omitempty"` // traffic charged this month
+		DayAvgGB    float64 `json:"day_avg_gb,omitempty"`
+		DaysLeft    int64   `json:"days_left,omitempty"` // at that pace; -1 = nothing to measure
+		PercentLeft int64   `json:"percent_left,omitempty"`
+		ClientsOff  int     `json:"clients_off,omitempty"` // switched off by the empty credit
 	}
 	docInbound struct {
 		Tag      string   `json:"tag"`

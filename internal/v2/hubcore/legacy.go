@@ -825,7 +825,8 @@ func (s *Store) chargeLegacy(ctx context.Context) {
 		if err != nil {
 			return
 		}
-		_, e1 := tx.ExecContext(ctx, `UPDATE reps SET volume_credit=MAX(0, volume_credit-?) WHERE id=?`, delta, r.rep)
+		// A usage reseller already paid for this traffic as it came in (repusage.go).
+		_, e1 := tx.ExecContext(ctx, `UPDATE reps SET volume_credit=MAX(0, volume_credit-?) WHERE id=? AND usage_billing=0`, delta, r.rep)
 		_, e2 := tx.ExecContext(ctx, `UPDATE legacy_clients SET last_used=?, billed=billed+? WHERE email=?`, r.now, delta, r.email)
 		if e1 != nil || e2 != nil {
 			tx.Rollback()
@@ -835,8 +836,9 @@ func (s *Store) chargeLegacy(ctx context.Context) {
 	}
 	for rep := range reps {
 		var credit int64
-		if s.ro.QueryRowContext(ctx, `SELECT volume_credit FROM reps WHERE id=?`, rep).Scan(&credit) != nil {
-			continue
+		var usage bool
+		if s.ro.QueryRowContext(ctx, `SELECT volume_credit,usage_billing FROM reps WHERE id=?`, rep).Scan(&credit, &usage) != nil || usage {
+			continue // a usage reseller's clients go off and on with its credit (repusage.go)
 		}
 		if credit <= 0 {
 			r, _ := s.db.ExecContext(ctx, `UPDATE legacy_clients SET credit_off=1 WHERE rep_id=? AND credit_off=0 AND email IN (SELECT email FROM clients WHERE enabled=1)`, rep)

@@ -168,7 +168,7 @@ Scopes: `account:read`, `clients:read`, `clients:write`, `clients:delete`, `even
 
 | Method | Path | Scope | |
 | --- | --- | --- | --- |
-| GET | `/api/v2/reseller/me` | account:read | credit, rules, the key, the subscription base address, `locked` (an overdue bill or an ended term), `term` |
+| GET | `/api/v2/reseller/me` | account:read | credit, rules, the key, the subscription base address, `locked` (an overdue bill or an ended term), `term`, `billing` |
 | GET | `/inbounds` | account:read | inbounds it may give |
 | GET | `/plans` | account:read | its published plans (products) |
 | POST | `/quote` | account:read | what a create or renew costs and whether it passes; changes nothing |
@@ -214,7 +214,18 @@ IP limit change, and switching it on needs volume credit. Names are one space in
 `ali` exists.
 
 Ask first when the price matters: `POST /quote {"action": "renew", "name": "ali", "gb": 50, "days": 30}` answers
-`allowed`, `charge_gb`, `refund_gb`, `credit_after_gb` and, when not allowed, `code` and `reason`.
+`allowed`, `charge_gb`, `refund_gb`, `credit_after_gb`, `billing` and, when not allowed, `code` and `reason`.
+
+**Usage credit.** The owner can make a reseller pay for its clients' real traffic instead of the volume it sells (one
+tick in the reseller's settings). `/me` then answers `"billing": {"mode": "usage", "month_gb": …, "day_avg_gb": …,
+"days_left": …, "percent_left": …, "debt_gb": …, "clients_off": …}`. Making, renewing, topping up and resetting clients
+charge nothing (`charge_gb` 0, `billing: "usage"` in quotes); every node report takes the traffic used (after the node's
+traffic percent) from the credit. With no credit left it may not sell (`insufficient_credit`) and its clients are
+switched off (`credit.exhausted`); a top-up first pays what was used past zero (`debt_gb`), then switches the same
+clients back on (`credit.restored`). It is warned at 20, 10 and 5 percent left (`credit.low` with `percent_left` and
+`days_left`). Its traffic is on the ledger as kind `usage`, an hour at a time; turning usage on gives back the unused
+prepaid part of its live clients and turning it off takes it again (kind `billing`). Sub-sellers made under it take the
+same mode, and partner panels take their key's template reseller's.
 
 ## Events and webhooks
 
@@ -271,7 +282,8 @@ $ok = hash_equals($want, $_SERVER["HTTP_X_DARK_SIGNATURE"]) && abs(time() - (int
 | `client.expiring` | the same and `days_left` (3 days or less, told once per period) |
 | `client.volume_low` | the same and `left_gb` (under 10% left, told once per period) |
 | `credit.added`, `credit.removed` | `volume_gb`, `units`, `credit_gb`, `credit_units`, `note` |
-| `credit.low` | `credit_gb`, `threshold_gb` |
+| `credit.low` | `credit_gb`, `threshold_gb`; with usage credit `percent_left`, `days_left` |
+| `credit.exhausted`, `credit.restored` | `clients_off`, `clients_on` (usage credit: at zero, and with credit back) |
 | `term.expiring`, `term.expired`, `term.suspended`, `term.renewed` | as the `panel.*` events of the same name |
 
 State events (`first_used`, `expired`, `volume_exhausted`, `expiring`, `volume_low`) are found by a check every five

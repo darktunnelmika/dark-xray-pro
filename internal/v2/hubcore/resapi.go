@@ -49,7 +49,7 @@ import (
 var resellerEvents = []string{"client.created", "client.updated", "client.enabled", "client.disabled", "client.deleted",
 	"client.renewed", "client.usage_reset", "client.revoked", "client.first_used", "client.expiring", "client.expired",
 	"client.volume_low", "client.volume_exhausted", "credit.added", "credit.removed", "credit.low",
-	"term.expiring", "term.expired", "term.suspended", "term.renewed"}
+	"credit.exhausted", "credit.restored", "term.expiring", "term.expired", "term.suspended", "term.renewed"}
 
 // repClient reads one of a reseller's customers.
 func (s *Store) repClient(ctx context.Context, repID, name string) (ClientView, error) {
@@ -298,13 +298,14 @@ type Quote struct {
 	TermDays        int64   `json:"term_days"`
 	VolumeGB        float64 `json:"volume_gb"` // -1: unlimited
 	StartOnFirstUse bool    `json:"start_on_first_use"`
+	Billing         string  `json:"billing"` // volume | usage (nothing charged now; traffic is)
 	// The exact amounts in bytes; the GB fields are rounded for showing.
 	chargeBytes, refundBytes int64
 }
 
 // QuoteFor prices a create or renew without doing it.
 func (s *Store) QuoteFor(ctx context.Context, repID string, in QuoteIn) (Quote, error) {
-	var q Quote
+	q := Quote{Billing: "volume"}
 	renew := in.Action == "renew"
 	if !renew && in.Action != "create" && in.Action != "" {
 		return q, fmt.Errorf("%w: action is create or renew", ErrInvalid)
@@ -397,6 +398,19 @@ func (s *Store) QuoteFor(ctx context.Context, repID string, in QuoteIn) (Quote, 
 		}
 		if err := s.quotePolicy(ctx, repID, c, plan, true); err != nil {
 			return refuse(err)
+		}
+	}
+	if s.RepUsageBilling(ctx, repID) {
+		// A usage reseller pays for traffic: nothing is charged now, and it
+		// sells while it has credit.
+		q.Billing = "usage"
+		q.chargeBytes, q.ChargeGB, q.ChargeUnits, q.refundBytes, q.RefundGB = 0, 0, 0, 0, 0
+		if err := repStopQ(ctx, s.ro, repID, s.now().Unix()); err != nil {
+			return refuse(err)
+		}
+		if vol <= 0 {
+			q.CreditAfterGB, q.UnitsAfter = 0, units
+			return refuse(errUsageEmpty)
 		}
 	}
 	if q.chargeBytes > 0 || q.ChargeUnits > 0 {
@@ -546,8 +560,14 @@ func resellerRoutes(s *Store, mux routeMux, subBase string) {
 		term, _ := s.RepTermOf(ctx, c.RepID)
 		var n int
 		_ = s.ro.QueryRowContext(ctx, `SELECT COUNT(*) FROM clients WHERE rep_id=?`, c.RepID).Scan(&n)
+		billing := map[string]any{"mode": "volume"}
+		if u, err := s.RepUsageOf(ctx, c.RepID); err == nil && u.Usage {
+			billing = map[string]any{"mode": "usage", "debt_gb": u.DebtGB, "month_gb": u.MonthGB, "day_avg_gb": u.DayGB,
+				"days_left": u.DaysLeft, "percent_left": u.PercentOff, "clients_off": u.Off}
+		}
 		apiJSON(w, http.StatusOK, map[string]any{"id": c.RepID, "name": name, "credit_gb": gbOf(vol), "units": units, "clients": n,
-			"policy": apiPolicyOf(pol), "sub_seller": parent != "", "sub_base": publicBase(base(r, c.RepID), r) + "/sub/",
+			"billing": billing, // usage: traffic is charged, not the volume sold (repusage.go)
+			"policy":  apiPolicyOf(pol), "sub_seller": parent != "", "sub_base": publicBase(base(r, c.RepID), r) + "/sub/",
 			"locked": s.RepLocked(ctx, c.RepID), // an overdue bill or an ended term stops new sales and renewals
 			"term":   term,
 			"key":    map[string]any{"id": c.KeyID, "name": c.Name, "scopes": scopeList(c.Scopes), "expires_unix": c.Expires}})
@@ -778,7 +798,7 @@ func resellerRoutes(s *Store, mux routeMux, subBase string) {
 		}
 		var vol, units int64
 		_ = s.ro.QueryRowContext(ctx, `SELECT volume_credit,unlimited_units FROM reps WHERE id=?`, c.RepID).Scan(&vol, &units)
-		if q.chargeBytes*int64(in.Count) > vol || q.ChargeUnits*int64(in.Count) > units {
+		if q.chargeBytes*int64(in.Count) > vol || q.ChargeUnits*int64(in.Count) > units || (q.Billing == "usage" && vol <= 0) {
 			apiErr(w, http.StatusPaymentRequired, codeCredit, fmt.Sprintf("not enough credit for %d customers", in.Count))
 			return
 		}

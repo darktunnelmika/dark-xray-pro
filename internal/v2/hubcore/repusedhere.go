@@ -41,4 +41,10 @@ func addUsedHere(ctx context.Context, st *sql.Stmt, email string, n int64) error
 	return err
 }
 
-const usedHereSQL = `UPDATE reps SET used_here=used_here+? WHERE id=(SELECT rep_id FROM clients WHERE email=? AND rep_id<>'')`
+// A usage reseller (repusage.go) also pays for the traffic here, once per
+// report: from its credit down to zero, the rest as debt.
+const usedHereSQL = `UPDATE reps SET used_here=used_here+?1,
+usage_unlogged=usage_unlogged+CASE WHEN usage_billing=1 THEN ?1 ELSE 0 END,
+usage_debt=usage_debt+CASE WHEN usage_billing=1 THEN MAX(0, ?1-volume_credit) ELSE 0 END,
+volume_credit=CASE WHEN usage_billing=1 THEN MAX(0, volume_credit-?1) ELSE volume_credit END
+WHERE id=(SELECT rep_id FROM clients WHERE email=?2 AND rep_id<>'')`

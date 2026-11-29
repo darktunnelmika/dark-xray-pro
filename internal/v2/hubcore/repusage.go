@@ -1,0 +1,423 @@
+package hubcore
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"log"
+	"net/http"
+	"time"
+)
+
+// Usage-based credit ("مصرفی"). A reseller with usage_billing pays for the
+// traffic its clients use, not for the volume it sells: making, renewing and
+// topping up clients take nothing from its credit, and every usage report
+// takes what its clients used (after the node's traffic percent) as it is
+// stored (usedHereSQL, usageinbox.go), once.
+//
+// Credit never goes under zero (the reps table checks it): traffic past zero
+// is kept as usage_debt and the next credit pays it first (a trigger). At
+// zero the reseller may not sell (make, renew, add volume, reset, switch a
+// client on) and its own clients are switched off; credit back switches on
+// exactly those. Its sub-sellers keep their own credit and mode.
+//
+// Turning it on gives back the unused prepaid part of the reseller's live
+// clients, as a delete with refunds would; turning it off takes that part
+// again, so a client is never paid for twice or not at all.
+
+const repUsageSchema = `CREATE TABLE IF NOT EXISTS rep_usage_off (
+  email TEXT PRIMARY KEY,
+  rep_id TEXT NOT NULL,
+  unix INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS rep_usage_off_rep ON rep_usage_off(rep_id);
+CREATE TRIGGER IF NOT EXISTS reps_usage_settle AFTER UPDATE OF volume_credit ON reps
+WHEN NEW.usage_debt>0 AND NEW.volume_credit>0
+BEGIN
+  UPDATE reps SET volume_credit=volume_credit-MIN(volume_credit,usage_debt), usage_debt=usage_debt-MIN(volume_credit,usage_debt) WHERE id=NEW.id;
+END;`
+
+func (s *Store) ensureRepUsageSchema() error {
+	for _, c := range []struct{ col, def string }{
+		{"usage_billing", "INTEGER NOT NULL DEFAULT 0"},
+		{"usage_debt", "INTEGER NOT NULL DEFAULT 0"},        // traffic used past zero credit
+		{"usage_unlogged", "INTEGER NOT NULL DEFAULT 0"},    // metered, not yet on the ledger
+		{"usage_logged_unix", "INTEGER NOT NULL DEFAULT 0"}, // the last ledger row
+		{"usage_peak", "INTEGER NOT NULL DEFAULT 0"},        // credit after the last top-up: 100% for the warnings
+		{"usage_warned", "INTEGER NOT NULL DEFAULT 0"},      // the lowest warning told: 20, 10, 5; 100 = empty
+		{"usage_seen", "INTEGER NOT NULL DEFAULT 0"},        // credit at the last check: more now is a top-up
+	} {
+		if err := s.addColumn("reps", c.col, c.def); err != nil {
+			return err
+		}
+	}
+	_, err := s.db.Exec(repUsageSchema)
+	return err
+}
+
+func init() { apiEventSources = append(apiEventSources, repUsageTick) }
+
+type rowQueryer interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+// repUsageQ reports whether a reseller pays by usage.
+func repUsageQ(ctx context.Context, q rowQueryer, rep string) bool {
+	var on bool
+	_ = q.QueryRowContext(ctx, `SELECT usage_billing FROM reps WHERE id=?`, rep).Scan(&on)
+	return on
+}
+
+// RepUsageBilling reports whether a reseller pays by usage.
+func (s *Store) RepUsageBilling(ctx context.Context, rep string) bool {
+	return repUsageQ(ctx, s.ro, rep)
+}
+
+// errUsageEmpty: a usage reseller with no credit left may not sell.
+var errUsageEmpty = fmt.Errorf("%w: the usage credit is used up; top it up to sell again", ErrCredit)
+
+// usageGateQ is the check before a usage reseller sells: some credit left.
+func usageGateQ(ctx context.Context, q rowQueryer, rep string) error {
+	var credit int64
+	if q.QueryRowContext(ctx, `SELECT volume_credit FROM reps WHERE id=?`, rep).Scan(&credit) != nil || credit <= 0 {
+		return errUsageEmpty
+	}
+	return nil
+}
+
+// UsageSwitch is what turning usage billing on or off moved.
+type UsageSwitch struct {
+	Usage   bool    `json:"usage_billing"`
+	Changed bool    `json:"changed"`
+	BackGB  float64 `json:"back_gb"` // on: unused prepaid volume given back
+	BackU   int64   `json:"back_units"`
+	TakenGB float64 `json:"taken_gb"` // off: unused volume of live clients taken again
+	TakenU  int64   `json:"taken_units"`
+}
+
+// prepaidLeft is the unused paid part of a reseller's live clients: the
+// volume not used and the whole 30-day units not run, less the owner's gifts.
+// Old users (paid by their use) and ended clients have none.
+func prepaidLeft(ctx context.Context, tx *sql.Tx, rep string, now int64) (bytes, units int64, err error) {
+	rows, err := tx.QueryContext(ctx, `SELECT c.plan,c.volume_bytes,c.expires_unix,c.duration_seconds,
+COALESCE(u.up+u.down,0),COALESCE(u.first_seen_unix,0),c.gift_bytes,c.gift_units,c.gift_until
+FROM clients c LEFT JOIN client_usage u ON u.email=c.email
+WHERE c.rep_id=? AND c.email NOT IN (SELECT email FROM legacy_clients)`, rep)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var plan string
+		var c Client
+		var used, first, giftB, giftU, giftUntil int64
+		if err := rows.Scan(&plan, &c.VolumeBytes, &c.ExpiresUnix, &c.DurationSeconds, &used, &first, &giftB, &giftU, &giftUntil); err != nil {
+			return 0, 0, err
+		}
+		if c.ExpiresUnix > 0 && c.ExpiresUnix <= now {
+			continue
+		}
+		switch {
+		case plan == "unlimited" || c.VolumeBytes < 0:
+			left := max(0, termEnd(c, first, now)-now) / 86400
+			units += max(0, left-giftDaysLeft(giftU, giftUntil, first, now)) / unitDays
+		case c.VolumeBytes > 0:
+			bytes += max(0, c.VolumeBytes-giftB-used)
+		}
+	}
+	return bytes, units, rows.Err()
+}
+
+// SetRepUsageBilling turns a reseller's usage billing on or off.
+func (s *Store) SetRepUsageBilling(ctx context.Context, actor, rep string, on bool) (UsageSwitch, error) {
+	out := UsageSwitch{Usage: on}
+	now := s.now().Unix()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return out, err
+	}
+	defer tx.Rollback()
+	var cur bool
+	var credit, units int64
+	if err := tx.QueryRowContext(ctx, `SELECT usage_billing,volume_credit,unlimited_units FROM reps WHERE id=?`, rep).Scan(&cur, &credit, &units); err != nil {
+		return out, ErrNotFound
+	}
+	if cur == on {
+		return out, nil
+	}
+	left, leftU, err := prepaidLeft(ctx, tx, rep, now)
+	if err != nil {
+		return out, err
+	}
+	var dv, du int64
+	note := ""
+	if on {
+		dv, du, note = left, leftU, "usage billing on: the unused prepaid part of live clients back"
+		out.BackGB, out.BackU = roundGB(float64(left)/gibF), leftU
+		if _, err := tx.ExecContext(ctx, `UPDATE reps SET usage_billing=1, usage_warned=0, usage_peak=volume_credit+?, usage_seen=volume_credit+? WHERE id=?`, left, left, rep); err != nil {
+			return out, err
+		}
+		// Old users switched off by their own credit check are this check's now.
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO rep_usage_off(email,rep_id,unix)
+SELECT email,rep_id,? FROM legacy_clients WHERE rep_id=? AND credit_off=1`, now, rep); err != nil {
+			return out, err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE legacy_clients SET credit_off=0 WHERE rep_id=? AND credit_off=1`, rep); err != nil {
+			return out, err
+		}
+	} else {
+		if left > credit || leftU > units {
+			return out, fmt.Errorf("%w: back to volume credit, the unused part of the live clients is paid again: %s GB and %d units, and the credit has %s GB and %d units",
+				ErrCredit, fmtGB(float64(left)/gibF), leftU, fmtGB(float64(credit)/gibF), units)
+		}
+		dv, du, note = -left, -leftU, "usage billing off: the unused part of live clients paid again"
+		out.TakenGB, out.TakenU = roundGB(float64(left)/gibF), leftU
+		if _, err := tx.ExecContext(ctx, `UPDATE reps SET usage_billing=0, usage_warned=0 WHERE id=?`, rep); err != nil {
+			return out, err
+		}
+		// Clients the empty credit switched off come back: volume credit
+		// never switches clients off.
+		if _, err := tx.ExecContext(ctx, `UPDATE clients SET enabled=1 WHERE rep_id=? AND email IN (SELECT email FROM rep_usage_off WHERE rep_id=?)`, rep, rep); err != nil {
+			return out, err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM rep_usage_off WHERE rep_id=?`, rep); err != nil {
+			return out, err
+		}
+	}
+	if dv != 0 || du != 0 {
+		if _, err := tx.ExecContext(ctx, `UPDATE reps SET volume_credit=volume_credit+?, unlimited_units=unlimited_units+? WHERE id=?`, dv, du, rep); err != nil {
+			return out, err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO credit_ledger(unix,rep_id,actor,kind,volume_delta,units_delta,note) VALUES(?,?,?,?,?,?,?)`,
+		now, rep, actor, "billing", dv, du, note); err != nil {
+		return out, err
+	}
+	if err := tx.Commit(); err != nil {
+		return out, err
+	}
+	out.Changed = true
+	if dv != 0 || du != 0 {
+		s.creditEvent(ctx, rep, dv, du, note)
+	}
+	return out, nil
+}
+
+// RepUsage is a usage reseller's state for its panel, its bot and the APIs.
+type RepUsage struct {
+	Usage      bool    `json:"usage_billing"`
+	CreditGB   float64 `json:"credit_gb"`
+	DebtGB     float64 `json:"debt_gb"`      // used past zero, paid first from the next credit
+	MonthGB    float64 `json:"month_gb"`     // traffic charged this month
+	DayGB      float64 `json:"day_avg_gb"`   // a day, on average, over the last 3 days
+	DaysLeft   int64   `json:"days_left"`    // at that pace; -1 = no use to measure
+	PercentOff int64   `json:"percent_left"` // of the credit after the last top-up
+	Off        int     `json:"clients_off"`  // switched off by the empty credit
+}
+
+// RepUsageOf reads a reseller's usage state.
+func (s *Store) RepUsageOf(ctx context.Context, rep string) (RepUsage, error) {
+	var u RepUsage
+	var credit, debt, unlogged, peak int64
+	if err := s.ro.QueryRowContext(ctx, `SELECT usage_billing,volume_credit,usage_debt,usage_unlogged,usage_peak FROM reps WHERE id=?`, rep).
+		Scan(&u.Usage, &credit, &debt, &unlogged, &peak); err != nil {
+		return u, ErrNotFound
+	}
+	now := s.now()
+	u.CreditGB, u.DebtGB = roundGB(float64(credit)/gibF), roundGB(float64(debt)/gibF)
+	month := s.usageSince(ctx, rep, monthStart(now)) + unlogged
+	u.MonthGB = roundGB(float64(month) / gibF)
+	day := (s.usageSince(ctx, rep, now.Unix()-3*86400) + unlogged) / 3
+	u.DayGB = roundGB(float64(day) / gibF)
+	u.DaysLeft = -1
+	if day > 0 {
+		u.DaysLeft = credit / day
+	}
+	if peak > 0 {
+		u.PercentOff = min(100, credit*100/peak)
+	}
+	_ = s.ro.QueryRowContext(ctx, `SELECT COUNT(*) FROM rep_usage_off WHERE rep_id=?`, rep).Scan(&u.Off)
+	return u, nil
+}
+
+// usageSince is the traffic charged on the ledger since a time.
+func (s *Store) usageSince(ctx context.Context, rep string, since int64) int64 {
+	var n int64
+	_ = s.ro.QueryRowContext(ctx, `SELECT COALESCE(SUM(-volume_delta),0) FROM credit_ledger WHERE rep_id=? AND kind='usage' AND unix>=?`, rep, since).Scan(&n)
+	return n
+}
+
+// repUsageTick runs every minute: the metered traffic goes on the ledger
+// (a row an hour), warnings at 20, 10 and 5 percent left, and clients off
+// at zero and back on with credit.
+func repUsageTick(ctx context.Context, s *Store) {
+	type row struct {
+		id                                   string
+		usage                                bool
+		credit, unlogged, logged, peak, seen int64
+		warned                               int64
+	}
+	rows, err := s.ro.QueryContext(ctx, `SELECT id,usage_billing,volume_credit,usage_unlogged,usage_logged_unix,usage_peak,usage_warned,usage_seen
+FROM reps WHERE usage_billing=1 OR usage_unlogged>0`)
+	if err != nil {
+		return
+	}
+	var list []row
+	for rows.Next() {
+		var r row
+		if rows.Scan(&r.id, &r.usage, &r.credit, &r.unlogged, &r.logged, &r.peak, &r.warned, &r.seen) == nil {
+			list = append(list, r)
+		}
+	}
+	rows.Close()
+	now := s.now()
+	for _, r := range list {
+		if r.unlogged > 0 && (now.Unix()-r.logged >= 3600 || time.Unix(r.logged, 0).UTC().YearDay() != now.UTC().YearDay() || !r.usage) {
+			s.logRepUsage(ctx, r.id, r.unlogged, now.Unix())
+		}
+		if !r.usage {
+			continue
+		}
+		// Traffic only lowers the credit: more than at the last check is a
+		// top-up, the new 100% for the warnings.
+		if r.credit > r.seen {
+			r.peak, r.warned = r.credit, 0
+			_, _ = s.db.ExecContext(ctx, `UPDATE reps SET usage_peak=?, usage_warned=0 WHERE id=?`, r.peak, r.id)
+		}
+		if r.credit != r.seen {
+			_, _ = s.db.ExecContext(ctx, `UPDATE reps SET usage_seen=? WHERE id=?`, r.credit, r.id)
+		}
+		if r.credit <= 0 {
+			s.usageEmpty(ctx, r.id, r.warned)
+			continue
+		}
+		s.usageRestore(ctx, r.id)
+		level := int64(0)
+		for _, l := range []int64{20, 10, 5} {
+			if r.peak > 0 && r.credit*100 <= r.peak*l {
+				level = l
+			}
+		}
+		switch {
+		case level == 0 && r.warned != 0:
+			_, _ = s.db.ExecContext(ctx, `UPDATE reps SET usage_warned=0 WHERE id=?`, r.id)
+		case level > 0 && (r.warned == 0 || level < r.warned):
+			_, _ = s.db.ExecContext(ctx, `UPDATE reps SET usage_warned=? WHERE id=?`, level, r.id)
+			u, _ := s.RepUsageOf(ctx, r.id)
+			pace := ""
+			if u.DaysLeft >= 0 {
+				pace = fmt.Sprintf(" با سرعت فعلی (روزی حدود %s گیگ) حدود %d روز دیگر تمام می‌شود.", fmtGB(u.DayGB), u.DaysLeft)
+			}
+			s.tellRep(ctx, r.id, fmt.Sprintf("⚠️ %d٪ از اعتبار مصرفی شما مانده (%s گیگ).%s با تمام شدن اعتبار، فروش بسته و کاربرهای شما قطع می‌شوند؛ پیش از آن شارژ کنید.",
+				level, fmtGB(u.CreditGB), pace))
+			s.emitAPIEvent(ctx, repTarget(r.id), "credit.low", map[string]any{"credit_gb": u.CreditGB, "percent_left": level, "days_left": u.DaysLeft, "usage_billing": true})
+			notifyOwners(ctx, fmt.Sprintf("⚠️ نمایندهٔ مصرفی «%s»: %d٪ اعتبار مانده (%s گیگ).", r.id, level, fmtGB(u.CreditGB)))
+		}
+	}
+}
+
+// logRepUsage puts metered traffic on the ledger as one "usage" row.
+func (s *Store) logRepUsage(ctx context.Context, rep string, n, now int64) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return
+	}
+	defer tx.Rollback()
+	r, err := tx.ExecContext(ctx, `UPDATE reps SET usage_unlogged=usage_unlogged-?, usage_logged_unix=? WHERE id=? AND usage_unlogged>=?`, n, now, rep, n)
+	if err != nil {
+		return
+	}
+	if k, _ := r.RowsAffected(); k != 1 {
+		return
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO credit_ledger(unix,rep_id,actor,kind,volume_delta,note) VALUES(?,?,?,?,?,?)`,
+		now, rep, "system", "usage", -n, "traffic"); err != nil {
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		log.Printf("usage ledger %s: %v", rep, err)
+	}
+}
+
+// usageEmpty switches off a usage reseller's clients at zero credit.
+func (s *Store) usageEmpty(ctx context.Context, rep string, warned int64) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return
+	}
+	defer tx.Rollback()
+	now := s.now().Unix()
+	if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO rep_usage_off(email,rep_id,unix) SELECT email,rep_id,? FROM clients WHERE rep_id=? AND enabled=1`, now, rep); err != nil {
+		return
+	}
+	r, err := tx.ExecContext(ctx, `UPDATE clients SET enabled=0 WHERE rep_id=? AND email IN (SELECT email FROM rep_usage_off WHERE rep_id=?) AND enabled=1`, rep, rep)
+	if err != nil {
+		return
+	}
+	n, _ := r.RowsAffected()
+	if _, err := tx.ExecContext(ctx, `UPDATE reps SET usage_warned=100 WHERE id=?`, rep); err != nil {
+		return
+	}
+	if tx.Commit() != nil {
+		return
+	}
+	if n > 0 || warned != 100 {
+		s.tellRep(ctx, rep, fmt.Sprintf("⛔️ اعتبار مصرفی شما تمام شد؛ فروش بسته شد و %d کاربر قطع شدند. با شارژ اعتبار، همین کاربرها خودکار وصل می‌شوند.", n))
+		s.emitAPIEvent(ctx, repTarget(rep), "credit.exhausted", map[string]any{"clients_off": n})
+		notifyOwners(ctx, fmt.Sprintf("⛔️ اعتبار نمایندهٔ مصرفی «%s» تمام شد؛ %d کاربرش قطع شدند.", rep, n))
+	}
+}
+
+// usageRestore switches back on the clients the empty credit switched off,
+// unless the reseller's term or trial keeps its clients off now.
+func (s *Store) usageRestore(ctx context.Context, rep string) {
+	var n int
+	if s.ro.QueryRowContext(ctx, `SELECT COUNT(*) FROM rep_usage_off WHERE rep_id=?`, rep).Scan(&n) != nil || n == 0 {
+		return
+	}
+	if t, err := s.RepTermOf(ctx, rep); err == nil && t.State == "suspended" {
+		return
+	}
+	if s.RepTrialStateOf(ctx, rep).Frozen {
+		return
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return
+	}
+	defer tx.Rollback()
+	r, err := tx.ExecContext(ctx, `UPDATE clients SET enabled=1 WHERE rep_id=? AND email IN (SELECT email FROM rep_usage_off WHERE rep_id=?)`, rep, rep)
+	if err != nil {
+		return
+	}
+	on, _ := r.RowsAffected()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM rep_usage_off WHERE rep_id=?`, rep); err != nil {
+		return
+	}
+	if tx.Commit() != nil {
+		return
+	}
+	s.tellRep(ctx, rep, fmt.Sprintf("✅ اعتبار مصرفی شارژ شد؛ %d کاربر دوباره وصل شدند.", on))
+	s.emitAPIEvent(ctx, repTarget(rep), "credit.restored", map[string]any{"clients_on": on})
+}
+
+// repUsageRoutes: the owner turns a reseller's usage billing on or off.
+//
+//	PUT /api/v2/admin/reps/{id}/billing {"usage": true}
+//	GET /api/v2/admin/reps/{id}/usage
+func (s *Store) repUsageRoutes(mux routeMux, guard func(http.HandlerFunc) http.HandlerFunc) {
+	mux.HandleFunc("PUT /api/v2/admin/reps/{id}/billing", guard(func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Usage bool `json:"usage"`
+		}
+		if !decode(w, r, &in) {
+			return
+		}
+		out, err := s.SetRepUsageBilling(r.Context(), who(r).User, r.PathValue("id"), in.Usage)
+		reply(w, out, err)
+	}))
+	mux.HandleFunc("GET /api/v2/admin/reps/{id}/usage", guard(func(w http.ResponseWriter, r *http.Request) {
+		u, err := s.RepUsageOf(r.Context(), r.PathValue("id"))
+		reply(w, u, err)
+	}))
+}

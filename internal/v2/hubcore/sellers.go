@@ -60,9 +60,10 @@ func (s *Store) PutSeller(ctx context.Context, parent string, r Rep, user, pass 
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO reps(id,name,enabled,created_unix,parent_id,max_clients,max_days,max_client_gb,
-allow_unlimited,can_delete,refund_unused,inbounds,manage_products) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,0)`,
+allow_unlimited,can_delete,refund_unused,inbounds,manage_products,usage_billing) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,0,
+(SELECT usage_billing FROM reps WHERE id=?))`,
 			r.ID, r.Name, r.Enabled, s.now().Unix(), parent, pol.MaxClients, pol.MaxDays, pol.MaxClientGB,
-			pol.AllowUnlimited, pol.CanDelete, pol.RefundUnused, strings.Join(pol.Inbounds, ",")); err != nil {
+			pol.AllowUnlimited, pol.CanDelete, pol.RefundUnused, strings.Join(pol.Inbounds, ","), parent); err != nil {
 			if strings.Contains(err.Error(), "UNIQUE") {
 				return fmt.Errorf("%w: that ID is taken", ErrInvalid)
 			}

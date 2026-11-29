@@ -730,7 +730,7 @@ AND rep_id NOT IN (SELECT id FROM reps)`, in.ID, k.ID, in.ExternalRef, now-300) 
 			return
 		}
 		rc := RepCreate{ID: in.ID, Name: in.Name, Username: in.Username, Password: in.Password, CreditGB: in.CreditGB, Units: in.Units,
-			Policy: &pol, TgOwners: in.TelegramIDs}
+			Policy: &pol, TgOwners: in.TelegramIDs, UsageBilling: k.Template != "" && s.RepUsageBilling(ctx, k.Template)}
 		if err := s.CreateRep(ctx, "partner:"+k.Name, rc); err != nil {
 			s.partnerUngive(ctx, k.ID, bytes, in.Units)
 			unreserve()

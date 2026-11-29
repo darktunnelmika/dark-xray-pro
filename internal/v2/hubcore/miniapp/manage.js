@@ -111,10 +111,10 @@ function dashView() {
   const d = M.home, st = d.stats || {}, out = [];
   const f = d.forecast;
   const credit = d.owner ? null : h("div", { class: "card mcredit" },
-    h("div", { class: "row between" }, h("div", {}, h("div", { class: "muted small" }, "اعتبار حجمی"), h("div", { class: "big" }, size(d.credit || 0))),
+    h("div", { class: "row between" }, h("div", {}, h("div", { class: "muted small" }, d.usage_billing ? "اعتبار مصرفی (ترافیک)" : "اعتبار حجمی"), h("div", { class: "big" }, size(d.credit || 0))),
       d.units ? h("div", { class: "end" }, h("div", { class: "muted small" }, "واحد نامحدود"), h("div", { class: "big" }, num(d.units))) : null),
     f && f.days_left >= 0 ? h("div", { class: `fc ${f.days_left <= 3 ? "bad" : ""}` }, mic("gauge"),
-      h("span", {}, `با سرعت فروش این هفته (${size(f.daily_bytes)} در روز) حدود `, h("b", {}, f.days_left < 1 ? "کمتر از یک روز" : `${num(Math.floor(f.days_left))} روز`), " کافی است.")) : null,
+      h("span", {}, `با سرعت ${d.usage_billing ? "مصرف" : "فروش"} این هفته (${size(f.daily_bytes)} در روز) حدود `, h("b", {}, f.days_left < 1 ? "کمتر از یک روز" : `${num(Math.floor(f.days_left))} روز`), " کافی است.")) : null,
     f && f.package ? h("div", { class: "muted small" }, `پیشنهاد شارژ برای یک ماه: ${f.package.name} (${num(f.package.gb)} گیگ)`) : null);
   out.push(h("div", { class: "card mhead" },
     h("div", {}, h("h2", {}, d.name || ""), h("span", { class: "pill" }, roleLabel(d.role))),

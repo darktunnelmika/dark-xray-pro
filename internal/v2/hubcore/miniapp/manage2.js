@@ -19,7 +19,8 @@ const M2 = M2_START();
 // m2Reset forgets what was loaded for the panel before a switch.
 function m2Reset() { Object.keys(M2).forEach((k) => delete M2[k]); Object.assign(M2, M2_START()); }
 
-const kindFa = { charge: "فروش", refund: "برگشت", adjust: "تنظیم مدیر", delete: "حذف کاربر", payment: "پرداخت", transfer: "انتقال اعتبار", topup: "شارژ" };
+const kindFa = { charge: "فروش", refund: "برگشت", adjust: "تنظیم مدیر", delete: "حذف کاربر", payment: "پرداخت", transfer: "انتقال اعتبار", topup: "شارژ",
+  usage: "مصرف ترافیک", billing: "تغییر نوع اعتبار", term: "دورهٔ نمایندگی" };
 const gbIn = (v, ph) => h("input", { type: "number", step: "any", inputmode: "decimal", value: v ?? "", placeholder: ph || "" });
 const field = (label, input, hint) => h("label", { class: "field" }, h("span", {}, label), input, hint ? h("small", { class: "muted" }, hint) : null);
 const check = (label, on) => { const i = h("input", { type: "checkbox" }); i.checked = !!on; return [h("label", { class: "check" }, i, h("span", {}, label)), i]; };
@@ -95,10 +96,10 @@ function walletView() {
   const f = w.forecast || {};
   const out = [backHead("اعتبار و شارژ"),
     h("div", { class: "card mcredit" },
-      h("div", { class: "row between" }, h("div", {}, h("div", { class: "muted small" }, "اعتبار حجمی"), h("div", { class: "big" }, size(w.credit || 0))),
+      h("div", { class: "row between" }, h("div", {}, h("div", { class: "muted small" }, w.usage_billing ? "اعتبار مصرفی (ترافیک)" : "اعتبار حجمی"), h("div", { class: "big" }, size(w.credit || 0))),
         w.units ? h("div", { class: "end" }, h("div", { class: "muted small" }, "واحد نامحدود"), h("div", { class: "big" }, num(w.units))) : null),
       f.days_left >= 0 ? h("div", { class: `fc ${f.days_left <= 3 ? "bad" : ""}` }, mic("gauge"),
-        h("span", {}, "با سرعت فروش این هفته حدود ", h("b", {}, f.days_left < 1 ? "کمتر از یک روز" : `${num(Math.floor(f.days_left))} روز`), " کافی است.")) : null)];
+        h("span", {}, `با سرعت ${w.usage_billing ? "مصرف" : "فروش"} این هفته حدود `, h("b", {}, f.days_left < 1 ? "کمتر از یک روز" : `${num(Math.floor(f.days_left))} روز`), " کافی است.")) : null)];
   const pk = w.packages || [];
   if (pk.length) {
     out.push(h("div", { class: "section-title" }, "شارژ اعتبار"),

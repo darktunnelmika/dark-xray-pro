@@ -209,6 +209,7 @@ func (s *Store) mgrHome(ctx context.Context, m miniMgr) (map[string]any, error) 
 		out["units"] = r.UnlimitedUnits
 		out["sub_seller"] = r.ParentID != ""
 		out["forecast"] = s.RepForecast(ctx, m.Seller, r.VolumeCredit)
+		out["usage_billing"] = r.UsageBilling // credit is traffic (repusage.go)
 		out["policy"] = map[string]any{"max_days": r.Policy.MaxDays, "max_client_gb": r.Policy.MaxClientGB, "allow_unlimited": r.Policy.AllowUnlimited,
 			"max_clients": r.Policy.MaxClients, "can_delete": r.Policy.CanDelete}
 		out["custom"] = r.ParentID == "" // a sub-seller sells only its parent's plans

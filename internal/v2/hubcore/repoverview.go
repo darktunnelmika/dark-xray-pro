@@ -24,6 +24,9 @@ type RepOverview struct {
 	MonthBack      int64         `json:"month_back"`     // volume returned this month (expiry, deletes)
 	MonthTopup     int64         `json:"month_topup"`    // credit added by the owner this month
 	MonthSales     int           `json:"month_sales"`    // charges this month
+	UsageBilling   bool          `json:"usage_billing"`  // pays for traffic (repusage.go)
+	MonthUsed      int64         `json:"month_used"`     // traffic charged this month (usage billing)
+	UsageDebt      int64         `json:"usage_debt"`     // traffic used past zero credit
 	LastLogin      int64         `json:"last_login"`     // newest panel sign-in of its logins (0 = never)
 	Days           []RepDay      `json:"days,omitempty"` // oldest first
 	Recent         []LedgerEntry `json:"recent,omitempty"`
@@ -72,7 +75,8 @@ func (s *Store) RepOverviews(ctx context.Context, repID string, detail bool) ([]
 		if repID != "" && r.ID != repID {
 			continue
 		}
-		o := RepOverview{RepID: r.ID, Name: r.Name, VolumeCredit: r.VolumeCredit, UnlimitedUnits: r.UnlimitedUnits, UsedBytes: r.UsedBytes, UsedHere: r.UsedHere}
+		o := RepOverview{RepID: r.ID, Name: r.Name, VolumeCredit: r.VolumeCredit, UnlimitedUnits: r.UnlimitedUnits, UsedBytes: r.UsedBytes, UsedHere: r.UsedHere,
+			UsageBilling: r.UsageBilling, UsageDebt: r.UsageDebt}
 		for _, c := range clients {
 			if c.RepID != r.ID {
 				continue
@@ -97,8 +101,9 @@ func (s *Store) RepOverviews(ctx context.Context, repID string, detail bool) ([]
 COALESCE(SUM(CASE WHEN kind='charge' THEN -volume_delta END),0),
 COALESCE(SUM(CASE WHEN kind='refund' THEN volume_delta END),0),
 COALESCE(SUM(CASE WHEN kind='adjust' AND actor<>'old panel' AND actor<>'import' AND volume_delta>0 THEN volume_delta END),0),
-COALESCE(SUM(CASE WHEN kind='charge' THEN 1 END),0)
-FROM credit_ledger WHERE rep_id=? AND unix>=?`, r.ID, month).Scan(&o.MonthSold, &o.MonthBack, &o.MonthTopup, &o.MonthSales)
+COALESCE(SUM(CASE WHEN kind='charge' THEN 1 END),0),
+COALESCE(SUM(CASE WHEN kind='usage' THEN -volume_delta END),0)+(SELECT usage_unlogged FROM reps WHERE id=?)
+FROM credit_ledger WHERE rep_id=? AND unix>=?`, r.ID, r.ID, month).Scan(&o.MonthSold, &o.MonthBack, &o.MonthTopup, &o.MonthSales, &o.MonthUsed)
 		_ = s.ro.QueryRowContext(ctx, `SELECT COALESCE(MAX(a.unix),0) FROM audit_log a JOIN admins d ON d.username=a.actor
 WHERE d.rep_id=? AND a.path='/api/v2/auth/login' AND a.status=200`, r.ID).Scan(&o.LastLogin)
 		if detail {

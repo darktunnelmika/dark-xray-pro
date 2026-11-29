@@ -1549,7 +1549,11 @@ func (b *Bot) repMessage(ctx context.Context, chat int64, rep, role, text string
 		reps, _ := b.Store.Reps(ctx)
 		for _, r := range reps {
 			if r.ID == rep {
-				b.send(ctx, chat, fmt.Sprintf("💳 <b>%s</b>\nاعتبار حجمی: %s\nواحد نامحدود: %d\nکلاینت‌ها: %d", esc(r.Name), gb(r.VolumeCredit), r.UnlimitedUnits, r.Clients), nil)
+				label := "اعتبار حجمی"
+				if r.UsageBilling {
+					label = "اعتبار مصرفی (فقط ترافیک واقعی کم می‌شود)"
+				}
+				b.send(ctx, chat, fmt.Sprintf("💳 <b>%s</b>\n%s: %s\nواحد نامحدود: %d\nکلاینت‌ها: %d", esc(r.Name), label, gb(r.VolumeCredit), r.UnlimitedUnits, r.Clients), nil)
 			}
 		}
 	case "/orders":

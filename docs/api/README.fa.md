@@ -194,6 +194,16 @@ Idempotency-Key: order-1001
 تغییر می‌کند و روشن کردنش اعتبار حجمی لازم دارد. نام‌ها بدون توجه به حروف بزرگ و کوچک یکتا هستند: اگر `ali` باشد، `Ali`
 گرفته شده است.
 
+**اعتبار مصرفی.** مالک می‌تواند با یک تیک در تنظیمات نماینده، او را مصرفی کند: به جای حجمی که می‌فروشد، فقط ترافیک واقعی
+کاربرهایش از اعتبار کم می‌شود. در این حالت `/me` فیلد `"billing": {"mode": "usage", …}` با مصرف این ماه، میانگین روزانه،
+روزهای باقی‌مانده، درصد باقی‌مانده، بدهی و تعداد کاربرهای قطع‌شده دارد. ساخت، تمدید، افزایش حجم و ریست چیزی کم نمی‌کند
+(`charge_gb` صفر و `billing: "usage"` در quote) و هر گزارش نود ترافیک مصرف‌شده را (با درصد ترافیک نود) کم می‌کند. با تمام
+شدن اعتبار فروش بسته می‌شود (`insufficient_credit`) و کاربرها قطع می‌شوند (`credit.exhausted`)؛ شارژ اول مصرفِ بعد از
+صفر (`debt_gb`) را می‌پردازد و بعد همان کاربرها را وصل می‌کند (`credit.restored`). در ۲۰، ۱۰ و ۵ درصد هشدار داده می‌شود
+(`credit.low`). مصرف ساعتی با نوع `usage` در دفتر حساب ثبت می‌شود. روشن کردن حالت مصرفی حجم مصرف‌نشدهٔ کاربرهای فعلی را
+برمی‌گرداند و خاموش کردنش دوباره کم می‌کند (نوع `billing`). زیرفروشنده‌های جدید همان حالت را می‌گیرند و پنل‌های پارتنر
+حالت نمایندهٔ قالب کلید را.
+
 ## رویدادها و وب‌هوک
 
 هر کلید پارتنر و هر نماینده فهرست رویداد دارد (۳۰ روز نگه داشته می‌شود): `GET …/events?after=<آخرین id>`. با
@@ -216,7 +226,7 @@ $ok = hash_equals($want, $_SERVER["HTTP_X_DARK_SIGNATURE"]) && abs(time() - (int
 `client.updated`، `client.enabled`، `client.disabled`، `client.revoked`، `client.deleted`، `client.renewed`،
 `client.usage_reset`، `client.first_used`، `client.expired`، `client.volume_exhausted`، `client.expiring` (۳ روز یا کمتر
 مانده)، `client.volume_low` (کمتر از ۱۰٪ مانده)، `credit.added`، `credit.removed`، `credit.low`، `term.expiring`،
-`term.expired`، `term.suspended`، `term.renewed`. جزئیات فیلدهای هر رویداد
+`term.expired`، `term.suspended`، `term.renewed`، `credit.exhausted` و `credit.restored` (اعتبار مصرفی). جزئیات فیلدهای هر رویداد
 در [نسخهٔ انگلیسی](README.md#events-and-webhooks) است.
 
 ## SDK

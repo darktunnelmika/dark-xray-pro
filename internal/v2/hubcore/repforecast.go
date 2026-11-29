@@ -39,8 +39,13 @@ func (s *Store) RepForecast(ctx context.Context, repID string, credit int64) Cre
 		days = math.Max(1, float64(now-created)/86400)
 	}
 	var spent, back int64
-	_ = s.ro.QueryRowContext(ctx, `SELECT COALESCE(SUM(CASE WHEN kind='charge' THEN -volume_delta END),0),
-COALESCE(SUM(CASE WHEN kind='refund' THEN volume_delta END),0) FROM credit_ledger WHERE rep_id=? AND unix>=?`, repID, from).Scan(&spent, &back)
+	// A usage reseller (repusage.go) spends its credit on traffic, not sales.
+	_ = s.ro.QueryRowContext(ctx, `SELECT CASE WHEN r.usage_billing=1
+THEN COALESCE((SELECT SUM(-volume_delta) FROM credit_ledger WHERE rep_id=r.id AND kind='usage' AND unix>=?),0)+r.usage_unlogged
+ELSE COALESCE((SELECT SUM(-volume_delta) FROM credit_ledger WHERE rep_id=r.id AND kind='charge' AND unix>=?),0) END,
+CASE WHEN r.usage_billing=1 THEN 0
+ELSE COALESCE((SELECT SUM(volume_delta) FROM credit_ledger WHERE rep_id=r.id AND kind='refund' AND unix>=?),0) END
+FROM reps r WHERE r.id=?`, from, from, from, repID).Scan(&spent, &back)
 	net := spent - back
 	if net <= 0 {
 		return f

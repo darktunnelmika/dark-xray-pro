@@ -1658,10 +1658,14 @@ func (s *Store) pgCanMake(ctx context.Context, seller string, pr Product, count 
 		return err
 	}
 	n := int64(count)
-	if pr.Plan == "volume" && vol < n*(pr.GB<<30) {
+	switch {
+	case s.RepUsageBilling(ctx, seller):
+		if vol <= 0 {
+			return errUsageEmpty
+		}
+	case pr.Plan == "volume" && vol < n*(pr.GB<<30):
 		return ErrCredit
-	}
-	if pr.Plan == "unlimited" && units < n*unitsFor(pr.Days) {
+	case pr.Plan == "unlimited" && units < n*unitsFor(pr.Days):
 		return ErrCredit
 	}
 	pol, err := s.RepPolicyOf(ctx, seller)

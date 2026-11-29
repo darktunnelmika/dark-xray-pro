@@ -117,7 +117,13 @@ func (s *Store) renewPeriod(ctx context.Context, actor, repID, email, plan strin
 		if err := checkPolicy(ctx, tx, repID, c, plan, false, now); err != nil {
 			return res, err
 		}
-		if plan == "volume" {
+		usage := repUsageQ(ctx, tx, repID)
+		if usage {
+			// A usage reseller pays for the traffic (repusage.go).
+			if err := usageGateQ(ctx, tx, repID); err != nil {
+				return res, err
+			}
+		} else if plan == "volume" {
 			res.ChargedBytes = c.VolumeBytes
 		} else {
 			res.ChargedUnits = unitsFor(days)
@@ -125,7 +131,7 @@ func (s *Store) renewPeriod(ctx context.Context, actor, repID, email, plan strin
 		// Volume left unused from the old package goes back (the expiry job
 		// has already returned it for services that ran out of time).
 		// The owner's gift (a next plan) never comes back as credit.
-		if oldPlan != "unlimited" && old.VolumeBytes > 0 && old.VolumeBytes-gift > used {
+		if !usage && oldPlan != "unlimited" && old.VolumeBytes > 0 && old.VolumeBytes-gift > used {
 			res.RefundBytes = old.VolumeBytes - gift - used
 		}
 		net := res.ChargedBytes - res.RefundBytes

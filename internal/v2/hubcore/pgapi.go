@@ -779,6 +779,13 @@ FROM clients c LEFT JOIN client_usage u ON u.email=c.email WHERE c.email=? AND c
 		if err := repStopQ(ctx, tx, seller, now); err != nil {
 			return 0, err
 		}
+		if repUsageQ(ctx, tx, seller) {
+			// A usage reseller pays for the traffic, not the volume given again.
+			if err := usageGateQ(ctx, tx, seller); err != nil {
+				return 0, err
+			}
+			charge = 0
+		}
 	}
 	if used := charge; used > 0 {
 		r, err := tx.ExecContext(ctx, `UPDATE reps SET volume_credit=volume_credit-? WHERE id=? AND volume_credit>=?`, used, seller, used)

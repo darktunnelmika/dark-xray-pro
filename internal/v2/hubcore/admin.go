@@ -277,6 +277,9 @@ func AdminHandlerWith(s *Store, adminToken, subBase string, ui http.Handler, ext
 					if t, err := s.RepTermOf(r.Context(), rp.ID); err == nil {
 						out["term"] = t // repterm.go: the UI warns before and after the end
 					}
+					if u, err := s.RepUsageOf(r.Context(), rp.ID); err == nil && u.Usage {
+						out["usage"] = u // repusage.go: credit is traffic; pace and days left
+					}
 					out["legacy"] = rp.ParentID == "" && s.LegacyOf(r.Context(), rp.ID).Allowed
 					// Taken back with a bill still open: the page stays, to pay it.
 					openBills, _ := s.RepBills(r.Context(), rp.ID, true, 1)
@@ -572,6 +575,7 @@ func AdminHandlerWith(s *Store, adminToken, subBase string, ui http.Handler, ext
 			return r.PathValue("id"), who(r).User, r.PathValue("id") != ""
 		})
 	s.repTermRoutes(mux.ServeMux, guard)            // reseller panel terms (repterm.go)
+	s.repUsageRoutes(mux.ServeMux, guard)           // usage-based reseller credit (repusage.go)
 	s.partnerWalletAdminRoutes(mux.ServeMux, guard) // partner wallets (partnerwallet.go)
 	mux.HandleFunc("POST /api/v2/rep/telegram", repOnly(func(w http.ResponseWriter, r *http.Request) {
 		code, err := s.NewTgLinkCode(r.Context(), who(r).RepID)

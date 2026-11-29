@@ -96,6 +96,8 @@ type Rep struct {
 	Policy         RepPolicy
 	ParentID       string
 	ManageProducts bool
+	UsageBilling   bool  // pays for its clients' traffic (repusage.go)
+	UsageDebt      int64 // traffic used past zero credit, paid first from the next credit
 }
 
 func (s *Store) PutRep(ctx context.Context, r Rep) error {
@@ -110,7 +112,7 @@ ON CONFLICT(id) DO UPDATE SET name=excluded.name, enabled=excluded.enabled`, r.I
 func (s *Store) Reps(ctx context.Context) ([]Rep, error) {
 	rows, err := s.ro.QueryContext(ctx, `SELECT r.id,r.name,r.enabled,r.volume_credit,r.unlimited_units,
 (SELECT COUNT(*) FROM clients c WHERE c.rep_id=r.id),
-r.used_base+COALESCE((SELECT SUM(u.up+u.down) FROM client_usage u JOIN clients c ON c.email=u.email WHERE c.rep_id=r.id),0),r.used_here,r.parent_id,r.manage_products,`+policyCols+` FROM reps r ORDER BY r.id`)
+r.used_base+COALESCE((SELECT SUM(u.up+u.down) FROM client_usage u JOIN clients c ON c.email=u.email WHERE c.rep_id=r.id),0),r.used_here,r.parent_id,r.manage_products,r.usage_billing,r.usage_debt,`+policyCols+` FROM reps r ORDER BY r.id`)
 	if err != nil {
 		return nil, err
 	}
@@ -118,7 +120,7 @@ r.used_base+COALESCE((SELECT SUM(u.up+u.down) FROM client_usage u JOIN clients c
 	var out []Rep
 	for rows.Next() {
 		var r Rep
-		p, err := scanPolicy(rows, &r.ID, &r.Name, &r.Enabled, &r.VolumeCredit, &r.UnlimitedUnits, &r.Clients, &r.UsedBytes, &r.UsedHere, &r.ParentID, &r.ManageProducts)
+		p, err := scanPolicy(rows, &r.ID, &r.Name, &r.Enabled, &r.VolumeCredit, &r.UnlimitedUnits, &r.Clients, &r.UsedBytes, &r.UsedHere, &r.ParentID, &r.ManageProducts, &r.UsageBilling, &r.UsageDebt)
 		if err != nil {
 			return nil, err
 		}
@@ -326,12 +328,25 @@ func (s *Store) RepPutClient(ctx context.Context, actor, repID string, c Client,
 			unitCharge = unitsFor((added + 86399) / 86400)
 		}
 	}
-	if err := repStopQ(ctx, tx, repID, now); err != nil && (volCharge > 0 || unitCharge > 0) {
+	sale := volCharge > 0 || unitCharge > 0
+	usage := repUsageQ(ctx, tx, repID)
+	if usage {
+		// A usage reseller pays for traffic, not for what it sells; it sells
+		// while it has credit, and switching a client on is selling too.
+		sale = sale || isNew || (c.Enabled && !old.Enabled)
+		volCharge, unitCharge = 0, 0
+		if sale {
+			if err := usageGateQ(ctx, tx, repID); err != nil {
+				return err
+			}
+		}
+	}
+	if err := repStopQ(ctx, tx, repID, now); err != nil && sale {
 		// A panel bill past its due time (resale.go) or an ended term
 		// (repterm.go): no spending until paid or renewed.
 		return err
 	}
-	if !isNew && plan == "volume" && oldPlan == "volume" && old.VolumeBytes > 0 && c.VolumeBytes < old.VolumeBytes {
+	if !usage && !isNew && plan == "volume" && oldPlan == "volume" && old.VolumeBytes > 0 && c.VolumeBytes < old.VolumeBytes {
 		var used, gift int64
 		var refundUnused bool
 		_ = tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT up+down FROM client_usage WHERE email=?),0),gift_bytes FROM clients WHERE email=?`, c.Email, c.Email).Scan(&used, &gift)
@@ -456,6 +471,7 @@ type RepCreate struct {
 	CreditGB       float64
 	Units          int64
 	TgOwners       []int64 // numeric Telegram ids that manage this panel in the bot
+	UsageBilling   bool    // pays for its clients' traffic, not the volume it sells (repusage.go)
 }
 
 // CreateRep makes a reseller with its login, limits, credit and Telegram
@@ -506,6 +522,11 @@ func (s *Store) CreateRep(ctx context.Context, actor string, in RepCreate) error
 	}
 	if err := s.SetRepPolicy(ctx, in.ID, pol); err != nil {
 		return undo(err)
+	}
+	if in.UsageBilling {
+		if _, err := s.SetRepUsageBilling(ctx, actor, in.ID, true); err != nil {
+			return undo(err)
+		}
 	}
 	if in.ManageProducts != nil && !*in.ManageProducts {
 		if err := s.SetManageProducts(ctx, in.ID, false); err != nil {

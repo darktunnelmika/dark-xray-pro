@@ -32,6 +32,7 @@ const I18N = {
     period: "Period", last30: "Last 30 days", last7: "Last 7 days", allTime: "All time", sold: "Sold", refunded: "Returned", granted: "Credit given",
     paid: "Paid", revenue: "Revenue", debt: "Balance due", balance: "Remaining credit", refundDone: "Returned {v} to your credit",
     kind_adjust: "Credit change", kind_charge: "Sale", kind_refund: "Return", kind_delete: "Deleted", kind_payment: "Payment",
+    kind_usage: "Traffic", kind_billing: "Billing switch", kind_term: "Term",
     advanced: "Advanced editor", template: "Xray inbound (JSON, without clients)", metaJson: "Subscription settings (JSON)", invalidJson: "Invalid JSON in {x}",
     enable: "Enable", disable: "Disable", advancedHint: "Clients are injected by the HUB. Nodes pick up changes within a few seconds without dropping other inbounds.",
     swap: "Dark Swap", swapHint: "Relay this inbound through another node: the relay listens on its own port and forwards TCP to this inbound's Direct address. Users and accounting stay on the inbound's node. Point your entry server (e.g. in Iran) at relay address:relay port.",
@@ -97,6 +98,7 @@ const I18N = {
     period: "بازه", last30: "۳۰ روز اخیر", last7: "۷ روز اخیر", allTime: "همهٔ زمان‌ها", sold: "فروش", refunded: "برگشتی", granted: "اعتبار داده‌شده",
     paid: "پرداختی", revenue: "درآمد", debt: "بدهی", balance: "اعتبار باقی‌مانده", refundDone: "{v} به اعتبار شما برگشت",
     kind_adjust: "تغییر اعتبار", kind_charge: "فروش", kind_refund: "برگشت", kind_delete: "حذف", kind_payment: "پرداخت",
+    kind_usage: "مصرف ترافیک", kind_billing: "تغییر نوع اعتبار", kind_term: "دورهٔ نمایندگی",
     advanced: "ویرایشگر پیشرفته", template: "اینباند Xray (JSON، بدون کلاینت)", metaJson: "تنظیمات ساب (JSON)", invalidJson: "JSON نامعتبر در {x}",
     enable: "فعال کردن", disable: "غیرفعال کردن", advancedHint: "کلاینت‌ها را هاب اضافه می‌کند. نودها تغییر را ظرف چند ثانیه می‌گیرند و بقیهٔ اینباندها قطع نمی‌شوند.",
     swap: "Dark Swap", swapHint: "این اینباند را از یک نود دیگر رله کن: نود واسط روی پورت خودش گوش می‌دهد و TCP را به آدرس Direct این اینباند می‌فرستد. کاربر و حسابداری روی نود اصلی می‌ماند. سرور ورودی (مثلاً ایران) را به آدرس:پورت واسط بفرست.",
@@ -4454,7 +4456,7 @@ async function repCreateForm() {
   const user = h("input", { dir: "ltr", autocapitalize: "off", autocomplete: "off", pattern: "[a-z0-9][a-z0-9._\\-]{0,62}", placeholder: fa ? "خالی = همان شناسه" : "empty = the id" });
   const pass = passwordField(); pass.inp.value = randomPassword();
   const f = { gb: num(0), units: num(0), mc: num(lim ? lim.MaxClients : 0), md: num(lim ? lim.MaxDays : 0), mg: num(lim ? lim.MaxClientGB : 0),
-    au: box(lim ? lim.AllowUnlimited : true), cd: box(lim ? lim.CanDelete : true), ru: box(lim ? lim.RefundUnused : false), mp: box(true) };
+    au: box(lim ? lim.AllowUnlimited : true), cd: box(lim ? lim.CanDelete : true), ru: box(lim ? lim.RefundUnused : false), mp: box(true), ub: box(false) };
   if (lim) { // what the reseller may not do, its sub-seller cannot either
     for (const [el, ok] of [[f.au, lim.AllowUnlimited], [f.cd, lim.CanDelete], [f.ru, lim.RefundUnused]]) if (!ok) el.disabled = true;
     for (const [el, max] of [[f.mc, lim.MaxClients], [f.md, lim.MaxDays], [f.mg, lim.MaxClientGB]]) if (max > 0) el.max = String(max);
@@ -4489,7 +4491,7 @@ async function repCreateForm() {
       await api("POST", sub ? "/api/v2/rep/sellers" : "/api/v2/admin/reps", { ID: rid, Name: name.value.trim(), Username: u, Password: pw,
         Policy: { MaxClients: +f.mc.value || 0, MaxDays: +f.md.value || 0, MaxClientGB: +f.mg.value || 0, AllowUnlimited: f.au.checked, CanDelete: f.cd.checked, RefundUnused: f.ru.checked,
           Inbounds: ibBoxes.map((b) => b.querySelector("input")).filter((i) => i.checked).map((i) => i.value) },
-        ManageProducts: sub ? null : f.mp.checked, CreditGB: +f.gb.value || 0, Units: +f.units.value || 0 });
+        ManageProducts: sub ? null : f.mp.checked, CreditGB: +f.gb.value || 0, Units: +f.units.value || 0, UsageBilling: !sub && f.ub.checked });
       document.getElementById("modal").close("save"); route();
       showRepLogin(fa ? `${sub ? "زیرفروشنده" : "نماینده"} ساخته شد · ${rid}` : `${sub ? "Sub-seller" : "Reseller"} created · ${rid}`, u, pw, name.value.trim() || rid);
     } catch (x) {
@@ -4511,6 +4513,8 @@ async function repCreateForm() {
     h("label", { class: "check" }, f.au, t("allowUnlimited")),
     h("label", { class: "check" }, f.cd, t("canDelete")),
     h("label", { class: "check" }, f.ru, t("refundUnused")),
+    sub ? null : h("label", { class: "check" }, f.ub, h("span", {}, h("b", {}, fa ? "اعتبار مصرفی" : "Usage credit"), " — ",
+      h("span", { class: "small muted" }, fa ? "فقط ترافیک واقعی کاربرها از اعتبار کم می‌شود؛ ساخت و تمدید کاربر چیزی کم نمی‌کند. با تمام شدن اعتبار، فروش بسته و کاربرهای این نماینده قطع می‌شوند و با شارژ، همان‌ها خودکار وصل می‌شوند. هشدار در ۲۰، ۱۰ و ۵ درصد." : "Only the clients' real traffic is taken from the credit; making and renewing clients take nothing. When the credit runs out, sales stop and this reseller's clients go off; a top-up switches the same ones back on. Warnings at 20, 10 and 5 percent."))),
     sub ? null : h("label", { class: "check" }, f.mp, t("manageProducts")),
     sub && lim ? h("p", { class: "small muted" }, fa ? "گزینه‌های خاموش را خود شما هم ندارید؛ زیرفروشنده بیشتر از شما اجازه نمی‌گیرد." : "Greyed-out options are ones you do not have yourself; a sub-seller never gets more than you.") : null,
     tags.length ? h("fieldset", { class: "form", style: "border:0;padding:0;margin:0" }, h("legend", { class: "small muted" }, t("allowedInbounds")), ibBoxes) : null,
@@ -4523,6 +4527,10 @@ function repEditForm(r) {
   const fa = lang === "fa";
   const name = h("input", { value: r.Name || "" });
   const en = h("input", { type: "checkbox", checked: r.Enabled });
+  // Usage credit (repusage.go): the owner's tick; a switch moves the unused
+  // prepaid part of live clients back (on) or takes it again (off).
+  const owner = me.role !== "rep";
+  const ub = h("input", { type: "checkbox", checked: !!r.UsageBilling });
   const user = h("input", { dir: "ltr", autocapitalize: "off", autocomplete: "off", pattern: "[a-z0-9][a-z0-9._\\-]{0,62}" });
   const pass = passwordField();
   const err = h("div", { class: "error", role: "alert" });
@@ -4533,10 +4541,18 @@ function repEditForm(r) {
     const pw = pass.get(), u = (user.value.trim() || r.ID).toLowerCase();
     if (pw && pw.length < 10) { err.textContent = fa ? "رمز باید حداقل ۱۰ نویسه باشد." : "The password needs at least 10 characters."; return; }
     try {
+      let moved = "";
+      if (owner && ub.checked !== !!r.UsageBilling) {
+        const sw = await api("PUT", `/api/v2/admin/reps/${encodeURIComponent(r.ID)}/billing`, { usage: ub.checked });
+        if (sw.back_gb || sw.back_units) moved = fa ? `${fmtNum(sw.back_gb)} گیگ${sw.back_units ? ` و ${fmtNum(sw.back_units)} واحد` : ""} از حجم مصرف‌نشدهٔ کاربرهای فعلی به اعتبار برگشت.`
+          : `${sw.back_gb} GB${sw.back_units ? ` and ${sw.back_units} units` : ""} of the live clients' unused volume came back to the credit.`;
+        if (sw.taken_gb || sw.taken_units) moved = fa ? `${fmtNum(sw.taken_gb)} گیگ${sw.taken_units ? ` و ${fmtNum(sw.taken_units)} واحد` : ""} برای حجم مصرف‌نشدهٔ کاربرهای فعلی از اعتبار کم شد.`
+          : `${sw.taken_gb} GB${sw.taken_units ? ` and ${sw.taken_units} units` : ""} were taken for the live clients' unused volume.`;
+      }
       await api("PUT", base, { Name: name.value, Enabled: en.checked, Username: "", Password: "" });
       if (pw) await api("PUT", `${base}/login`, { Username: u, Password: pw });
       document.getElementById("modal").close("save"); route();
-      if (pw) showRepLogin(fa ? `رمز جدید · ${r.ID}` : `New password · ${r.ID}`, u, pw, name.value || r.ID); else toast(t("saved"));
+      if (pw) showRepLogin(fa ? `رمز جدید · ${r.ID}` : `New password · ${r.ID}`, u, pw, name.value || r.ID); else toast(moved || t("saved"));
     } catch (x) {
       err.textContent = x.message || "";
     }
@@ -4544,6 +4560,9 @@ function repEditForm(r) {
   openModal(`${t("edit")} · ${r.ID}`, h("div", { class: "form" },
     h("label", {}, h("span", {}, t("name")), name),
     h("label", { class: "check" }, en, t("enabled")),
+    owner ? h("label", { class: "check" }, ub, h("span", {}, h("b", {}, fa ? "اعتبار مصرفی" : "Usage credit"), " — ",
+      h("span", { class: "small muted" }, fa ? "فقط ترافیک واقعی کاربرها از اعتبار کم می‌شود؛ ساخت و تمدید کاربر چیزی کم نمی‌کند. با تمام شدن اعتبار، فروش بسته و کاربرهای این نماینده قطع می‌شوند و با شارژ، همان‌ها خودکار وصل می‌شوند. هشدار در ۲۰، ۱۰ و ۵ درصد. با روشن کردن، حجم مصرف‌نشدهٔ کاربرهای فعلی به اعتبار برمی‌گردد؛ با خاموش کردن دوباره کم می‌شود."
+        : "Only the clients' real traffic is taken from the credit; making and renewing clients take nothing. When the credit runs out, sales stop and this reseller's clients go off; a top-up switches the same ones back on. Warnings at 20, 10 and 5 percent. Turning it on gives back the unused volume of the current clients; turning it off takes it again."))) : null,
     h("h3", { class: "section" }, fa ? "تغییر رمز ورود" : "Change the password"),
     h("label", {}, h("span", {}, t("loginUser")), user),
     h("label", {}, h("span", {}, fa ? "رمز جدید" : "New password"), pass.el,
@@ -5570,7 +5589,7 @@ async function viewActivity() {
     e.VolumeDelta ? `${e.VolumeDelta > 0 ? "+" : "−"}${bytes(Math.abs(e.VolumeDelta))}` : "",
     e.UnitsDelta ? `${e.UnitsDelta > 0 ? "+" : "−"}${fmtNum(Math.abs(e.UnitsDelta))} ${t("units")}` : "",
     e.Amount ? `${t("amount")} ${money(e.Amount)}` : ""].filter(Boolean).join(" · ");
-  const cls = { charge: "", refund: "good", adjust: "good", delete: "bad", payment: "good", transfer: "warn" };
+  const cls = { charge: "", refund: "good", adjust: "good", delete: "bad", payment: "good", transfer: "warn", usage: "", billing: "warn", term: "" };
   const body = h("tbody", {});
   const add = (list) => body.append(...list.map((e) => h("tr", {},
     h("td", { class: "small" }, fmtTime(e.Unix)),
@@ -5675,15 +5694,18 @@ async function viewRepDashboard() {
   const chip = (k, v, c) => h("span", { class: `badge ${c || ""}` }, `${k}: `, h("b", { dir: "ltr" }, v));
   const hero = h("div", { class: "card credit-hero" },
     h("div", {},
-      h("div", { class: "k" }, fa ? "اعتبار حجمی باقی‌مانده" : "Volume credit left"),
+      h("div", { class: "k" }, o.usage_billing ? (fa ? "اعتبار مصرفی باقی‌مانده" : "Usage credit left") : (fa ? "اعتبار حجمی باقی‌مانده" : "Volume credit left")),
       h("div", { class: "big", dir: "ltr" }, gbs(o.volume_credit)),
-      o.unlimited_units ? h("div", { class: "small muted" }, `${t("units")}: ${fmtNum(o.unlimited_units)}`) : null),
+      o.usage_billing ? h("div", { class: "small muted" }, fa ? "فقط ترافیک واقعی کاربرها کم می‌شود؛ با تمام شدن اعتبار، فروش بسته و کاربرها قطع می‌شوند." : "Only the clients' real traffic is taken; at zero, sales stop and clients go off.") : null,
+      o.usage_debt > 0 ? h("div", { class: "small" }, h("span", { class: "badge bad" }, fa ? "بدهی: " : "Debt: ", gbs(o.usage_debt))) : null,
+      o.unlimited_units && !o.usage_billing ? h("div", { class: "small muted" }, `${t("units")}: ${fmtNum(o.unlimited_units)}`) : null),
     h("div", { class: "credit-month" },
       h("div", { class: "small muted" }, fa ? "این ماه" : "This month"),
       h("div", { class: "row tight" },
-        chip(fa ? "فروش" : "Sold", gbs(o.month_sold)),
-        chip(fa ? "تعداد فروش" : "Sales", fmtNum(o.month_sales)),
-        chip(fa ? "برگشتی" : "Returned", gbs(o.month_back), "good"),
+        o.usage_billing ? chip(fa ? "مصرف" : "Used", gbs(o.month_used)) : null,
+        o.usage_billing ? null : chip(fa ? "فروش" : "Sold", gbs(o.month_sold)),
+        o.usage_billing ? null : chip(fa ? "تعداد فروش" : "Sales", fmtNum(o.month_sales)),
+        o.usage_billing && !o.month_back ? null : chip(fa ? "برگشتی" : "Returned", gbs(o.month_back), "good"),
         o.month_topup ? chip(fa ? "شارژ مالک" : "Top-ups", gbs(o.month_topup), "good") : null)),
     h("div", { class: "row tight credit-actions" },
       h("a", { class: "btn", href: owner ? `#/activity?rep=${encodeURIComponent(o.rep_id)}` : "#/credit" }, fa ? "تاریخچهٔ اعتبار" : "Credit history"),
@@ -6847,9 +6869,12 @@ async function viewReps() {
     return h("tr", {},
       h("td", {}, h("a", { class: "name", href: `#/repview?rep=${encodeURIComponent(r.ID)}` }, r.Name || r.ID),
         h("div", { class: "small muted" }, r.ID, r.ParentID ? ` · ${t("subOf")} ${r.ParentID}` : "", r.Enabled ? "" : ` · ${t("disabled")}`),
-        termOf[r.ID] ? h("div", { class: "small" }, termBadge(termOf[r.ID])) : null),
-      h("td", { dir: "ltr" }, h("b", {}, gbs(r.VolumeCredit)), r.UnlimitedUnits ? h("div", { class: "small muted" }, `${fmtNum(r.UnlimitedUnits)} ${t("units")}`) : null),
-      h("td", { dir: "ltr" }, gbs(o.month_sold || 0), h("div", { class: "small muted" }, `${fmtNum(o.month_sales || 0)} ${fa ? "فروش" : "sales"}`)),
+        termOf[r.ID] ? h("div", { class: "small" }, termBadge(termOf[r.ID])) : null,
+        r.UsageBilling ? h("div", { class: "small" }, h("span", { class: "badge", title: fa ? "فقط ترافیک واقعی کاربرها از اعتبار کم می‌شود" : "Only the clients' real traffic is taken" }, fa ? "مصرفی" : "usage")) : null),
+      h("td", { dir: "ltr" }, h("b", {}, gbs(r.VolumeCredit)), r.UnlimitedUnits && !r.UsageBilling ? h("div", { class: "small muted" }, `${fmtNum(r.UnlimitedUnits)} ${t("units")}`) : null,
+        r.UsageDebt > 0 ? h("div", { class: "small" }, h("span", { class: "badge bad" }, fa ? "بدهی " : "debt ", gbs(r.UsageDebt))) : null),
+      r.UsageBilling ? h("td", { dir: "ltr" }, gbs(o.month_used || 0), h("div", { class: "small muted" }, fa ? "مصرف این ماه" : "used this month"))
+        : h("td", { dir: "ltr" }, gbs(o.month_sold || 0), h("div", { class: "small muted" }, `${fmtNum(o.month_sales || 0)} ${fa ? "فروش" : "sales"}`)),
       h("td", {}, h("span", { dir: "ltr" }, `${fmtNum(o.active || 0)} / ${fmtNum(r.Clients)}`), o.expiring ? h("div", { class: "small" }, h("span", { class: "badge warn" }, `${fmtNum(o.expiring)} ${fa ? "رو به اتمام" : "ending"}`)) : null),
       h("td", {}, fmtNum(o.online || 0)),
       h("td", {}, h("span", { dir: "ltr" }, bytes(r.UsedBytes || 0)), movedHere(r.UsedBytes, r.UsedHere) ? h("div", { class: "small", title: fa ? "فقط مصرف روی سرورهای این پنل، از ساخته‌شدن یا کوچ نماینده به اینجا؛ مصرف پنل قبلی حساب نیست" : "Only traffic on this panel's servers, since the reseller was made or moved here; the old panel's usage is left out" }, h("span", { class: "badge" }, fa ? "در پنل ما: " : "here: ", h("b", { dir: "ltr" }, bytes(r.UsedHere || 0)))) : null),
