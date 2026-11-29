@@ -17,7 +17,7 @@ import (
 )
 
 // HubVersion is the panel's release; the commit comes from the build.
-const HubVersion = "v2.83.3"
+const HubVersion = "v2.84.0"
 
 var hubStarted = time.Now()
 
