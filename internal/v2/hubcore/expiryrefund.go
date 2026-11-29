@@ -19,8 +19,7 @@ func (s *Store) runExpiryRefunds(ctx context.Context) int {
 	// A usage reseller (repusage.go) paid nothing up front: its ended
 	// clients' volume is lowered all the same, with nothing given back, so
 	// none of it can be refunded later (after turning usage billing off).
-	rows, err := s.ro.QueryContext(ctx, `SELECT c.email,c.rep_id,c.volume_bytes,COALESCE(u.up+u.down,0)+c.gift_bytes,
-COALESCE((SELECT usage_billing FROM reps r WHERE r.id=c.rep_id),0)
+	rows, err := s.ro.QueryContext(ctx, `SELECT c.email,c.rep_id,c.volume_bytes,COALESCE(u.up+u.down,0)+c.gift_bytes
 FROM clients c LEFT JOIN client_usage u ON u.email=c.email
 WHERE c.rep_id<>'' AND `+ownerWorld+` AND c.plan='volume' AND c.volume_bytes>0 AND c.expires_unix>0 AND c.expires_unix<=? AND c.next_plan=''
 AND c.email NOT IN (SELECT email FROM legacy_clients)`, now-expiryRefundGrace)
@@ -30,12 +29,11 @@ AND c.email NOT IN (SELECT email FROM legacy_clients)`, now-expiryRefundGrace)
 	type due struct {
 		email, rep string
 		vol, used  int64
-		usage      bool
 	}
 	var list []due
 	for rows.Next() {
 		var d due
-		if rows.Scan(&d.email, &d.rep, &d.vol, &d.used, &d.usage) == nil {
+		if rows.Scan(&d.email, &d.rep, &d.vol, &d.used) == nil {
 			d.used = max(d.used, 1) // a volume of 0 would read as "no limit" in places
 		}
 		if d.vol > d.used {
@@ -45,7 +43,7 @@ AND c.email NOT IN (SELECT email FROM legacy_clients)`, now-expiryRefundGrace)
 	rows.Close()
 	n := 0
 	for _, d := range list {
-		if err := s.expiryRefund(ctx, d.email, d.rep, d.vol, d.used, now, !d.usage); err != nil {
+		if err := s.expiryRefund(ctx, d.email, d.rep, d.vol, d.used, now); err != nil {
 			log.Printf("expiry refund %s: %v", d.email, err)
 			continue
 		}
@@ -54,7 +52,7 @@ AND c.email NOT IN (SELECT email FROM legacy_clients)`, now-expiryRefundGrace)
 	return n
 }
 
-func (s *Store) expiryRefund(ctx context.Context, email, repID string, vol, used, now int64, refund bool) error {
+func (s *Store) expiryRefund(ctx context.Context, email, repID string, vol, used, now int64) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -69,7 +67,8 @@ func (s *Store) expiryRefund(ctx context.Context, email, repID string, vol, used
 	if k, _ := r.RowsAffected(); k != 1 {
 		return nil
 	}
-	if !refund {
+	// Read here, not at the scan: the owner may switch billing in between.
+	if repUsageQ(ctx, tx, repID) {
 		return tx.Commit()
 	}
 	back := vol - used

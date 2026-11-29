@@ -427,3 +427,29 @@ func TestUsageBillingEdges(t *testing.T) {
 		t.Fatalf("after the switch back, only the new use: %d GB", v/rgb)
 	}
 }
+
+// The expiry job scans, the owner turns usage billing on, then the job
+// reaches the client: it must not refund what turning on already gave back.
+func TestUsageBillingExpiryRace(t *testing.T) {
+	r := newRV(t)
+	ctx := context.Background()
+	if err := r.s.CreateRep(ctx, "admin", RepCreate{ID: "shop", Password: "shop-password-1", CreditGB: 100}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.put("shop", "c1", 100*rgb, "volume", 1); err != nil {
+		t.Fatal(err)
+	}
+	r.use("c1", 10*rgb)
+	*r.clock = r.clock.Add(2 * 24 * time.Hour) // ended, not yet refunded
+	now := r.clock.Unix()
+	sw, err := r.s.SetRepUsageBilling(ctx, "admin", "shop", true)
+	if err != nil || sw.BackGB != 90 {
+		t.Fatalf("on gives back the ended client's unused volume: %+v %v", sw, err)
+	}
+	if err := r.s.expiryRefund(ctx, "c1", "shop", 100*rgb, 10*rgb, now); err != nil {
+		t.Fatal(err)
+	}
+	if v, _, _ := r.credit("shop"); v != 90*rgb {
+		t.Fatalf("refunded once: %d GB", v/rgb)
+	}
+}
