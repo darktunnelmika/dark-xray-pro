@@ -2281,6 +2281,9 @@ func AdminHandlerWith(s *Store, adminToken, subBase string, ui http.Handler, ext
 		var in struct {
 			Client
 			Plan string
+			// ReleaseHold: the panel's Disable, an "off" on purpose that a
+			// hold's end must not undo (repusage.go); a form's save keeps it.
+			ReleaseHold bool
 		}
 		if !decode(w, r, &in) {
 			return
@@ -2294,6 +2297,13 @@ func AdminHandlerWith(s *Store, adminToken, subBase string, ui http.Handler, ext
 			err = s.RepPutClient(r.Context(), p.User, p.RepID, c, in.Plan)
 		} else {
 			err = s.PutClient(r.Context(), c)
+		}
+		if err == nil && in.ReleaseHold && !c.Enabled {
+			rep := ""
+			if p.Role == "rep" {
+				rep = p.RepID
+			}
+			err = s.ReleaseHold(r.Context(), rep, c.Email)
 		}
 		reply(w, map[string]bool{"ok": err == nil}, err)
 	}))

@@ -2,7 +2,9 @@ package hubcore
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http/httptest"
 	"testing"
 	"time"
 )
@@ -87,7 +89,9 @@ func TestUsageR4PanelOffKeepsHold(t *testing.T) {
 	if err := r.s.RepPutClient(ctx, "shop", "shop", cl, "volume"); err != nil {
 		t.Fatal(err)
 	}
-	// Owner too, through the web panel's PUT (PutClient).
+	if err := r.s.ReleaseHold(ctx, "shop", "c1"); err != nil { // the panel's Disable sends it
+		t.Fatal(err)
+	}
 	if err := r.s.AdjustCredit(ctx, "admin", "shop", 10*rgb, 0, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -118,6 +122,9 @@ func TestUsageR4OwnerPutClientOffKeepsTermHold(t *testing.T) {
 	cl := cv.Client
 	cl.Enabled = false
 	if err := r.s.PutClient(ctx, cl); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.s.ReleaseHold(ctx, "", "c1"); err != nil { // the panel's Disable sends it
 		t.Fatal(err)
 	}
 	if _, err := r.s.SetRepTerm(ctx, "admin", "shop", r.clock.Unix()+30*86400, "", -1); err != nil {
@@ -380,5 +387,163 @@ func TestUsageR4SuspendBeforeTermJob(t *testing.T) {
 	}
 	if _, err := r.s.repEditClient(ctx, "shop", "c1", clientEdit{Enabled: ptr(true)}); err == nil {
 		t.Fatal("switched on in the minute before the term job")
+	}
+}
+
+// R5: only the panel's Disable ends a hold, never an ordinary save of the
+// form; deny_edit (a frozen trial) cannot; moving into a frozen trial
+// keeps the client off until the trial is charged.
+func TestUsageR5ExplicitRelease(t *testing.T) {
+	ctx := context.Background()
+	held := func(r *rv, email string) bool { return heldQ(ctx, r.s.ro, email) }
+	for _, who := range []string{"owner", "reseller"} {
+		t.Run("form save keeps the hold: "+who, func(t *testing.T) {
+			r := newRV(t)
+			if err := r.s.CreateRep(ctx, "admin", RepCreate{ID: "shop", Password: "shop-password-1", CreditGB: 1, UsageBilling: true}); err != nil {
+				t.Fatal(err)
+			}
+			if err := r.put("shop", "c1", 10*rgb, "volume", 30); err != nil {
+				t.Fatal(err)
+			}
+			r.use("c1", 2*rgb)
+			repUsageTick(ctx, r.s)
+			cv, _ := r.s.clientView(ctx, "c1")
+			cl := cv.Client
+			cl.Enabled = false
+			var err error
+			if who == "owner" {
+				err = r.s.PutClient(ctx, cl)
+			} else {
+				cl.UUID, cl.Secret, cl.SubToken = "", "", ""
+				err = r.s.RepPutClient(ctx, "shop", "shop", cl, "volume")
+			}
+			if err != nil || !held(r, "c1") {
+				t.Fatalf("a save keeps the hold: %v", err)
+			}
+			if err := r.s.AdjustCredit(ctx, "admin", "shop", 10*rgb, 0, ""); err != nil {
+				t.Fatal(err)
+			}
+			repUsageTick(ctx, r.s)
+			if !r.enabled("c1") {
+				t.Fatal("back on with credit")
+			}
+		})
+	}
+	t.Run("deny_edit", func(t *testing.T) {
+		r := newRV(t)
+		if err := r.s.CreateRep(ctx, "admin", RepCreate{ID: "shop", Password: "shop-password-1", CreditGB: 100}); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.put("shop", "c1", 10*rgb, "volume", 30); err != nil {
+			t.Fatal(err)
+		}
+		_ = r.s.SetSetting(ctx, "rep_trial_of:shop", "1")
+		if err := r.s.FreezeRepTrial(ctx, "shop"); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.s.ReleaseHold(ctx, "shop", "c1"); !errors.Is(err, ErrPolicy) || !held(r, "c1") {
+			t.Fatalf("a frozen trial's reseller releases: %v", err)
+		}
+		if err := r.s.ReleaseHold(ctx, "", "c1"); err != nil || held(r, "c1") {
+			t.Fatalf("the owner may: %v", err)
+		}
+		if err := r.s.ConvertRepTrial(ctx, "shop"); err != nil {
+			t.Fatal(err)
+		}
+		if r.enabled("c1") {
+			t.Fatal("switched off on purpose by the owner: stays off after the conversion")
+		}
+	})
+	t.Run("transfer of a held client after a form save", func(t *testing.T) {
+		r := newRV(t)
+		if err := r.s.CreateRep(ctx, "admin", RepCreate{ID: "ua", Password: "shop-password-1", CreditGB: 1, UsageBilling: true}); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.s.CreateRep(ctx, "admin", RepCreate{ID: "vb", Password: "shop-password-2", CreditGB: 100}); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.put("ua", "c1", 10*rgb, "volume", 30); err != nil {
+			t.Fatal(err)
+		}
+		r.use("c1", 2*rgb)
+		repUsageTick(ctx, r.s)
+		cv, _ := r.s.clientView(ctx, "c1")
+		cl := cv.Client
+		if err := r.s.PutClient(ctx, cl); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.s.TransferClient(ctx, "c1", "vb"); err != nil {
+			t.Fatal(err)
+		}
+		if !r.enabled("c1") {
+			t.Fatal("on at the reseller with credit")
+		}
+	})
+	t.Run("move into a frozen trial", func(t *testing.T) {
+		r := newRV(t)
+		if err := r.s.CreateRep(ctx, "admin", RepCreate{ID: "ua", Password: "shop-password-1", CreditGB: 1, UsageBilling: true}); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.s.CreateRep(ctx, "admin", RepCreate{ID: "tr", Password: "shop-password-2", CreditGB: 100}); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.put("ua", "c1", 10*rgb, "volume", 30); err != nil {
+			t.Fatal(err)
+		}
+		r.use("c1", 2*rgb)
+		repUsageTick(ctx, r.s)
+		_ = r.s.SetSetting(ctx, "rep_trial_of:tr", "1")
+		if err := r.s.FreezeRepTrial(ctx, "tr"); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.s.TransferClient(ctx, "c1", "tr"); err != nil {
+			t.Fatal(err)
+		}
+		if r.enabled("c1") {
+			t.Fatal("on in a frozen trial")
+		}
+		if err := r.s.ConvertRepTrial(ctx, "tr"); err != nil {
+			t.Fatal(err)
+		}
+		if !r.enabled("c1") {
+			t.Fatal("on once the trial is charged")
+		}
+	})
+}
+
+// The panel's Disable over HTTP: the PUT with ReleaseHold ends the hold, the
+// same PUT without it (a form's save) keeps it.
+func TestUsageR5ReleaseOverHTTP(t *testing.T) {
+	r := newRV(t)
+	ctx := context.Background()
+	h := httptest.NewServer(AdminHandlerWith(r.s, "admintok", "", nil))
+	defer h.Close()
+	if err := r.s.CreateRep(ctx, "admin", RepCreate{ID: "shop", Password: "shop-password-1", CreditGB: 1, UsageBilling: true}); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []string{"c1", "c2"} {
+		if err := r.put("shop", n, 10*rgb, "volume", 30); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.use("c1", 2*rgb)
+	repUsageTick(ctx, r.s)
+	for _, x := range []struct {
+		email   string
+		release bool
+	}{{"c1", true}, {"c2", false}} {
+		cv, _ := r.s.clientView(ctx, x.email)
+		body := map[string]any{"Enabled": false, "MaxIPs": cv.MaxIPs, "VolumeBytes": cv.VolumeBytes, "ExpiresUnix": cv.ExpiresUnix,
+			"DurationSeconds": cv.DurationSeconds, "Inbounds": cv.Inbounds, "Plan": "volume", "ReleaseHold": x.release}
+		if res := apiCall(t, h.URL, "PUT", "/api/v2/admin/clients/"+x.email, "admintok", body); res.Code != 200 {
+			t.Fatalf("%s: %d %s", x.email, res.Code, res.Raw)
+		}
+	}
+	if err := r.s.AdjustCredit(ctx, "admin", "shop", 10*rgb, 0, ""); err != nil {
+		t.Fatal(err)
+	}
+	repUsageTick(ctx, r.s)
+	if r.enabled("c1") || !r.enabled("c2") {
+		t.Fatalf("Disable keeps c1 off (%v); a save leaves c2 to the hold (%v)", r.enabled("c1"), r.enabled("c2"))
 	}
 }

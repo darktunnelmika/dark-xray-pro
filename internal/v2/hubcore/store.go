@@ -518,9 +518,6 @@ func (s *Store) PutClient(ctx context.Context, c Client) error {
 		return err
 	}
 	defer tx.Rollback()
-	if err := releaseIfAskedOff(ctx, tx, c); err != nil { // an owner's "off" of a held client (repusage.go)
-		return err
-	}
 	if err := putClientTx(ctx, tx, c, s.now().Unix()); err != nil {
 		return err
 	}

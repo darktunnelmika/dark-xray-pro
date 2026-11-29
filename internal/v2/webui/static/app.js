@@ -1605,8 +1605,11 @@ function clientState(c) {
   return "active";
 }
 
+// putToggle: on/off from the lists. Off is on purpose: a hold (an empty
+// usage credit, an ended term, a frozen trial) ending later leaves it off.
 const putToggle = (c, on) => api("PUT", `/api/v2/admin/clients/${encodeURIComponent(c.Email)}`, {
-  Enabled: on, MaxIPs: c.MaxIPs, VolumeBytes: c.VolumeBytes, ExpiresUnix: c.ExpiresUnix, DurationSeconds: c.DurationSeconds, Inbounds: c.Inbounds || [], Plan: c.Plan || "" });
+  Enabled: on, MaxIPs: c.MaxIPs, VolumeBytes: c.VolumeBytes, ExpiresUnix: c.ExpiresUnix, DurationSeconds: c.DurationSeconds, Inbounds: c.Inbounds || [], Plan: c.Plan || "",
+  ReleaseHold: !on });
 
 let clientsMem = null;
 async function viewClients() {

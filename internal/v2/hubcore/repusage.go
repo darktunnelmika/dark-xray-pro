@@ -129,32 +129,49 @@ func heldQ(ctx context.Context, q rowQueryer, email string) bool {
 	return ok && slices.Contains(f.Emails, email)
 }
 
-// releaseIfAskedOff: a write that changes nothing but asks a held client
-// off (the panel's Disable, a bot's toggle) is an "off" on purpose; an edit
-// of other fields keeps the hold.
-func releaseIfAskedOff(ctx context.Context, x execer, c Client) error {
-	if c.Enabled || !heldQ(ctx, x, c.Email) {
+// ReleaseHold ends the holds of a client switched off on purpose with the
+// panel's Disable (which sends it explicitly: an ordinary save of a held
+// client's form keeps its hold). repID "" is the owner; a reseller may
+// release only its own clients, and not under deny_edit (a frozen trial).
+func (s *Store) ReleaseHold(ctx context.Context, repID, email string) error {
+	if !heldQ(ctx, s.ro, email) {
 		return nil
 	}
-	var cur Client
-	if x.QueryRowContext(ctx, `SELECT enabled,volume_bytes,expires_unix,duration_seconds,max_ips FROM clients WHERE email=?`, c.Email).
-		Scan(&cur.Enabled, &cur.VolumeBytes, &cur.ExpiresUnix, &cur.DurationSeconds, &cur.MaxIPs) != nil || cur.Enabled {
-		return nil
+	var owner string
+	var on bool
+	if s.ro.QueryRowContext(ctx, `SELECT rep_id,enabled FROM clients WHERE email=?`, email).Scan(&owner, &on) != nil {
+		return ErrNotFound
 	}
-	if c.VolumeBytes != cur.VolumeBytes || c.ExpiresUnix != cur.ExpiresUnix || c.DurationSeconds != cur.DurationSeconds || c.MaxIPs != cur.MaxIPs {
-		return nil
-	}
-	if c.Inbounds != nil {
-		var tags []string
-		var all string
-		if x.QueryRowContext(ctx, `SELECT COALESCE(GROUP_CONCAT(tag, char(10)),'') FROM (SELECT tag FROM client_inbounds WHERE email=? ORDER BY tag)`, c.Email).Scan(&all) == nil && all != "" {
-			tags = strings.Split(all, "\n")
+	if repID != "" {
+		if owner != repID {
+			return ErrNotFound
 		}
-		if !sameSet(tags, c.Inbounds) {
-			return nil
+		if pol, err := s.RepPolicyOf(ctx, repID); err != nil || pol.DenyEdit {
+			return fmt.Errorf("%w: changing client settings is not allowed for this representative", ErrPolicy)
 		}
 	}
-	return dropHolds(ctx, x, c.Email)
+	if on {
+		return nil
+	}
+	return dropHolds(ctx, s.db, email)
+}
+
+// addTrialHold puts a client into a frozen trial's list: switched on again
+// when the trial is charged.
+func addTrialHold(ctx context.Context, x execer, rep, email string) error {
+	key := "rep_trial_frozen:" + rep
+	var v string
+	if x.QueryRowContext(ctx, `SELECT value FROM settings WHERE key=?`, key).Scan(&v) != nil || v == "" {
+		return nil
+	}
+	var f trialFreeze
+	if json.Unmarshal([]byte(v), &f) != nil || slices.Contains(f.Emails, email) {
+		return nil
+	}
+	f.Emails = append(f.Emails, email)
+	b, _ := json.Marshal(f)
+	_, err := x.ExecContext(ctx, `UPDATE settings SET value=? WHERE key=?`, string(b), key)
+	return err
 }
 
 // clientMoving runs before a client changes seller: a usage reseller's
@@ -181,8 +198,13 @@ gift_until=CASE WHEN volume_bytes<0 AND expires_unix>0 THEN MAX(gift_until, expi
 		return err
 	}
 	var credit int64
+	var frozen int
 	_ = x.QueryRowContext(ctx, `SELECT volume_credit FROM reps WHERE id=?`, to).Scan(&credit)
+	_ = x.QueryRowContext(ctx, `SELECT COUNT(*) FROM settings WHERE key='rep_trial_frozen:'||? AND value<>''`, to).Scan(&frozen)
 	switch term := suspendedTermQ(ctx, x, to, now); {
+	case isRep(to) && frozen > 0:
+		// A frozen trial: off, and on again when it is charged.
+		return addTrialHold(ctx, x, to, email)
 	case isRep(to) && term != "":
 		_, err := x.ExecContext(ctx, `INSERT OR REPLACE INTO rep_term_off(email,rep_id,unix) VALUES(?,?,?)`, email, term, now)
 		return err

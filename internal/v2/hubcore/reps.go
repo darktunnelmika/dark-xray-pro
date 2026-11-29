@@ -345,11 +345,6 @@ func (s *Store) RepPutClient(ctx context.Context, actor, repID string, c Client,
 	if !isNew && c.Enabled && !old.Enabled && repSuspendedQ(ctx, tx, repID, now) {
 		return fmt.Errorf("%w: the panel's term ended and its customers are off until it is renewed", ErrPolicy)
 	}
-	if !isNew {
-		if err := releaseIfAskedOff(ctx, tx, c); err != nil { // repusage.go
-			return err
-		}
-	}
 	if err := repStopQ(ctx, tx, repID, now); err != nil && sale {
 		// A panel bill past its due time (resale.go) or an ended term
 		// (repterm.go): no spending until paid or renewed.
