@@ -150,6 +150,16 @@ func (s *Store) ConvertRepTrial(ctx context.Context, rep string) error {
 					back = append(back, e)
 				}
 			}
+			if term := suspendedTermQ(ctx, s.ro, rep, s.now().Unix()); term != "" && len(back) > 0 {
+				// An ended term (its own or its parent's) holds its customers
+				// off: they come back with the term's renewal (repterm.go).
+				for _, e := range back {
+					if _, err := s.db.ExecContext(ctx, `INSERT OR REPLACE INTO rep_term_off(email,rep_id,unix) VALUES(?,?,?)`, e, term, s.now().Unix()); err != nil {
+						return err
+					}
+				}
+				back = nil
+			}
 			if s.RepUsageBilling(ctx, rep) && s.RepCredit(ctx, rep) <= 0 {
 				// A usage reseller with no credit: they wait for it (repusage.go).
 				for _, e := range back {

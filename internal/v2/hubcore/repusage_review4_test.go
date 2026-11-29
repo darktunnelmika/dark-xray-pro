@@ -547,3 +547,47 @@ func TestUsageR5ReleaseOverHTTP(t *testing.T) {
 		t.Fatalf("Disable keeps c1 off (%v); a save leaves c2 to the hold (%v)", r.enabled("c1"), r.enabled("c2"))
 	}
 }
+
+// R6: a trial converted while an ended term (here its parent's) holds its
+// customers: they wait for the term's renewal.
+func TestUsageR6ConvertUnderSuspendedTerm(t *testing.T) {
+	r := newRV(t)
+	ctx := context.Background()
+	if err := r.s.CreateRep(ctx, "admin", RepCreate{ID: "ua", Password: "shop-password-1", CreditGB: 1, UsageBilling: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.s.CreateRep(ctx, "admin", RepCreate{ID: "par", Password: "shop-password-2", CreditGB: 100}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.s.PutSeller(ctx, "par", Rep{ID: "tr", Name: "tr", Enabled: true}, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.put("ua", "c1", 10*rgb, "volume", 30); err != nil {
+		t.Fatal(err)
+	}
+	r.use("c1", 2*rgb)
+	repUsageTick(ctx, r.s)
+	_ = r.s.SetSetting(ctx, "rep_trial_of:tr", "1")
+	if err := r.s.FreezeRepTrial(ctx, "tr"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.s.SetRepTerm(ctx, "admin", "par", r.clock.Unix()-86400, "suspend", 0); err != nil {
+		t.Fatal(err)
+	}
+	repTermTick(ctx, r.s)
+	if err := r.s.TransferClient(ctx, "c1", "tr"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.s.ConvertRepTrial(ctx, "tr"); err != nil {
+		t.Fatal(err)
+	}
+	if r.enabled("c1") {
+		t.Fatal("on while the parent's term holds the trial's customers off")
+	}
+	if _, err := r.s.SetRepTerm(ctx, "admin", "par", r.clock.Unix()+30*86400, "", -1); err != nil {
+		t.Fatal(err)
+	}
+	if !r.enabled("c1") {
+		t.Fatal("on with the parent's renewal")
+	}
+}
