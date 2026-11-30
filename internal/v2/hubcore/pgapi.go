@@ -388,7 +388,10 @@ FROM inbounds i ORDER BY i.rowid`, seller)
 }
 
 // pgTags turns group numbers into inbound tags; unknown or not allowed
-// numbers are an error. No numbers means every allowed inbound.
+// numbers are an error. No numbers means every allowed inbound. A group
+// whose inbound is switched off is skipped, and if nothing is left the
+// seller's active inbounds are used: a bot still set to a retired inbound
+// keeps making users that work instead of users with no configs.
 func (s *Store) pgTags(ctx context.Context, seller string, ids []int64) ([]string, error) {
 	groups, err := s.pgGroups(ctx, seller)
 	if err != nil {
@@ -403,23 +406,39 @@ func (s *Store) pgTags(ctx context.Context, seller string, ids []int64) ([]strin
 		}
 		return out, nil
 	}
-	by := map[int64]string{}
+	by := map[int64]pgGroup{}
 	for _, g := range groups {
-		by[g.ID] = g.Name
+		by[g.ID] = g
 	}
 	seen := map[string]bool{}
 	out := []string{}
+	retired := false
 	for _, id := range ids {
-		t, ok := by[id]
+		g, ok := by[id]
+		if !ok && s.pgRetired(ctx, id) || ok && g.IsDisabled {
+			retired = true
+			continue
+		}
 		if !ok {
 			return nil, fmt.Errorf("%w: group %d not found", ErrInvalid, id)
 		}
-		if !seen[t] {
-			seen[t] = true
-			out = append(out, t)
+		if !seen[g.Name] {
+			seen[g.Name] = true
+			out = append(out, g.Name)
 		}
 	}
+	if len(out) == 0 && retired {
+		return s.pgTags(ctx, seller, nil)
+	}
 	return out, nil
+}
+
+// pgRetired reports whether a group number is an inbound that exists but is
+// switched off (a seller allowed every inbound no longer lists it).
+func (s *Store) pgRetired(ctx context.Context, id int64) bool {
+	var on bool
+	err := s.ro.QueryRowContext(ctx, `SELECT enabled FROM inbounds WHERE rowid=?`, id).Scan(&on)
+	return err == nil && !on
 }
 
 // ---- users ----
