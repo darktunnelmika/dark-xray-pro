@@ -684,8 +684,8 @@ func TestRepBrand(t *testing.T) {
 	}
 	// A sub-seller's customer sees nothing of the reseller above or the
 	// panel's brand (only the link address is inherited). Its bot button is
-	// the sub-seller's own bot, else the panel's main bot, never the
-	// reseller's above.
+	// the sub-seller's own bot only: none without one, never the panel's main
+	// bot or the reseller's above.
 	if set, base := s.brandFor(ctx, "sub-cust"); set.Title != "" || set.SupportURL != "" || set.Accent != "" || base != "https://sub.ali.example" {
 		t.Fatalf("sub-cust: %+v %s", set, base)
 	}
@@ -694,7 +694,7 @@ func TestRepBrand(t *testing.T) {
 	_, _ = s.db.ExecContext(ctx, `INSERT OR REPLACE INTO settings(key,value) VALUES('rep_bot:ali','{"token":"1:a","enabled":true}')`)
 	defer SetRepBotStatus("ali", false, "", "")
 	tok := "0123456789abcdef0123456789abcdef"
-	if d, err := s.subPageData(ctx, "sub-cust", "https://sub.ali.example/sub/"+tok, "fa"); err != nil || d.BotLink != "https://t.me/MainBot?start="+tok || !d.Seller {
+	if d, err := s.subPageData(ctx, "sub-cust", "https://sub.ali.example/sub/"+tok, "fa"); err != nil || d.BotLink != "" || !d.Seller {
 		t.Fatalf("sub-cust page without its own bot: %q %v", d.BotLink, err)
 	}
 	if d, _ := s.subPageData(ctx, "ali-cust", "https://sub.ali.example/sub/"+tok, "fa"); d.BotLink != "https://t.me/AliBot?start="+tok {
