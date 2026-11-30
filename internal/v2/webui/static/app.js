@@ -2627,6 +2627,7 @@ async function viewInbounds() {
           m.append(
             item("settings", ie("title"), () => inboundEditor(ib.tag, nodes, certs)),
             item("copy", ie("clone"), () => cloneInbound(ib)),
+            (ib.nodes || []).length ? item("nodes", fa ? "انتقال یک نود به اینباند دیگر" : "Move a node to another inbound", () => moveNodeForm(ib, list)) : "",
             plain ? "" : item("refresh", fa ? "صفر کردن مصرف کاربرها" : "Reset client usage", () => resetUsage(ib)),
             plain ? "" : item("clients", fa ? "جبران برای کاربرها (+روز / +گیگ)" : "Compensate clients (+days / +GB)", () => compensate(ib)),
             item("trash", t("delete"), async () => {
@@ -3587,6 +3588,25 @@ function showQR(title, text) {
   const box = h("div", { class: "qrbox" }, h("p", { class: "muted small" }, "…"));
   openModal(title, h("div", { class: "form" }, box, h("code", { class: "linkline", dir: "ltr" }, text)), [h("button", { type: "button", onclick: (e) => { e.preventDefault(); copy(text); } }, t("copy"))]);
   qrImage(text).then((img) => box.replaceChildren(img));
+}
+
+// moveNodeForm moves one node, with its ports and addresses, to another
+// inbound (routemove.go): e.g. Finland from REALITY to a TCP+TLS inbound.
+function moveNodeForm(ib, list) {
+  const fa = lang === "fa";
+  const node = h("select", {}, (ib.nodes || []).map((n) => h("option", { value: n }, n)));
+  const others = (list || []).filter((x) => x.tag !== ib.tag);
+  const to = h("select", {}, others.map((x) => h("option", { value: x.tag }, `${x.tag} · ${[x.network, x.security].filter((v) => v && v !== "none").join(" + ")}`)));
+  const err = h("div", { class: "error" });
+  const d = openModal(fa ? `انتقال نود از ${ib.tag}` : `Move a node from ${ib.tag}`, h("div", { class: "form" },
+    h("label", {}, h("span", {}, fa ? "نود" : "Node"), node),
+    h("label", {}, h("span", {}, fa ? "به اینباند" : "To inbound"), to),
+    h("p", { class: "small muted" }, fa ? "نود با همان پورت‌ها و آدرس‌ها (مستقیم و تانل) منتقل می‌شود و کانفیگ قبلی‌اش در ساب با کانفیگ اینباند جدید عوض می‌شود. کاربرها بعد از آپدیت ساب کانفیگ تازه را می‌گیرند. برای اینباند TLS، گواهی و SNI همین نود را در تنظیمات آن اینباند بگذارید."
+      : "The node moves with its ports and addresses (direct and tunnel); its config in the subscriptions becomes the new inbound's. Users get it on their next update. For a TLS inbound, set this node's certificate and SNI in that inbound."), err),
+    [h("button", { class: "primary", type: "button", disabled: !others.length, onclick: async () => {
+      try { await api("POST", `/api/v2/admin/inbounds/${encodeURIComponent(ib.tag)}/routes/${encodeURIComponent(node.value)}/move`, { to: to.value }); toast(fa ? "منتقل شد" : "Moved"); d.close(); route(); }
+      catch (x) { err.textContent = x.message; }
+    } }, fa ? "انتقال" : "Move")]);
 }
 
 function cloneInbound(ib) {
