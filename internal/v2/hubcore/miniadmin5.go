@@ -113,7 +113,7 @@ func registerMiniAdmin5(mux *http.ServeMux, s *Store,
 			_ = s.ro.QueryRowContext(ctx, `SELECT username FROM tg_users WHERE chat_id=?`, a.ChatID).Scan(&user)
 			out = append(out, admin{Chat: a.ChatID, Role: a.Role, Name: firstNonEmpty(a.Name, s.TgName(ctx, a.ChatID)), Username: user, Perms: a.Perms})
 		}
-		reply(w, map[string]any{"admins": out, "bot": s.BotUsernameFor(ctx, m.Seller), "all_perms": AdminPerms}, nil)
+		reply(w, map[string]any{"admins": out, "bot": s.ManageBotFor(ctx, m.Seller), "all_perms": AdminPerms}, nil)
 	})
 	mux.HandleFunc("POST /app/api/m/admins/invite", func(w http.ResponseWriter, r *http.Request) {
 		m, okm := mgr(w, r)
@@ -132,7 +132,7 @@ func registerMiniAdmin5(mux *http.ServeMux, s *Store,
 			http.Error(w, "نقش را انتخاب کنید.", http.StatusBadRequest)
 			return
 		}
-		bot := s.BotUsernameFor(ctx, m.Seller)
+		bot := s.ManageBotFor(ctx, m.Seller)
 		reply(w, map[string]string{"link": "https://t.me/" + bot + "?start=adm_" + code}, nil)
 	})
 	mux.HandleFunc("POST /app/api/m/admins/set", func(w http.ResponseWriter, r *http.Request) {

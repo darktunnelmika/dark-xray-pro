@@ -492,7 +492,7 @@ func (b *Bot) repCallback(ctx context.Context, chat int64, data string) bool {
 			b.send(ctx, chat, "دعوت ساخته نشد.", repBackKB)
 			return true
 		}
-		bot := b.Store.BotUsernameFor(ctx, rep)
+		bot := b.Store.ManageBotFor(ctx, rep)
 		b.send(ctx, chat, fmt.Sprintf("🔗 لینک دعوت ادمین با نقش «%s»\n(یک‌بار مصرف، ۱ ساعت اعتبار) — این را برای آن شخص بفرستید:\n\nhttps://t.me/%s?start=adm_%s", roleName(arg(1)), esc(bot), code), repBackKB)
 	case "cust":
 		b.setRepMode(ctx, chat, false)

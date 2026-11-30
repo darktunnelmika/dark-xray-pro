@@ -93,24 +93,6 @@ func TestResaleWalletBillsAndLock(t *testing.T) {
 	if _, err := s.ApproveRepOrder(ctx, "t", "ali", o2.ID); !errors.Is(err, ErrFunds) {
 		t.Fatal("one open bill at most", err)
 	}
-	// With a debt limit, several bills may be open up to it.
-	cost := res.Order.Cost
-	if err := s.SetResaleDebtCap(ctx, "ali", 2*cost-1); err != nil || s.ResaleOf(ctx, "ali").DebtCap != 2*cost-1 {
-		t.Fatal("debt limit", err)
-	}
-	if _, err := s.ApproveRepOrder(ctx, "t", "ali", o2.ID); !errors.Is(err, ErrFunds) || !strings.Contains(err.Error(), "debt limit") {
-		t.Fatal("two bills would pass the limit", err)
-	}
-	if err := s.SetResaleDebtCap(ctx, "ali", 2*cost); err != nil {
-		t.Fatal(err)
-	}
-	res2, err := s.ApproveRepOrder(ctx, "t", "ali", o2.ID)
-	if err != nil || res2.Bill == 0 {
-		t.Fatal("a second bill fits the limit", res2, err)
-	}
-	if err := s.SetResaleDebtCap(ctx, "ali", -1); err == nil {
-		t.Fatal("no negative limit")
-	}
 	// Overdue: ali cannot spend credit; its clients and sub-sellers are left alone.
 	mk := func(email string) error {
 		return s.RepPutClient(ctx, "ali", "ali", Client{Email: email, Enabled: true, VolumeBytes: 1 << 30, DurationSeconds: 86400, Inbounds: []string{"in1"}}, "volume")
@@ -200,5 +182,56 @@ func TestResellerSellsFromItsPanel(t *testing.T) {
 	}
 	if l, _ := s.ResaleOverview(ctx); len(l) != 1 || l[0].Stats.Panels != 1 || l[0].Stats.Active != 0 {
 		t.Fatalf("overview %+v", l)
+	}
+}
+
+// A debt limit lets several bills stay open while their total fits it.
+func TestResaleDebtLimit(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "v2.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx := context.Background()
+	_, _ = s.CreateNode(ctx, "n1", "N")
+	_ = s.PutInbound(ctx, "in1", "n1", []byte(`{"protocol":"vless","port":443,"settings":{}}`), true)
+	_ = s.PutCard(ctx, CardInfo{Number: "6037000011112222"})
+	if err := s.PutRepSale(ctx, RepSale{Packages: []RepPackage{{ID: "tb", GB: 1024, Price: 2_500_000, Inbounds: []string{"in1"}}}, WholesaleTB: 1_300_000}); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.PutRep(ctx, Rep{ID: "ali", Name: "Ali", Enabled: true})
+	_ = s.PutCardFor(ctx, "ali", CardInfo{Number: "6037000033334444"})
+	if err := s.PutResaleOwner(ctx, "ali", true, true, 0); err != nil {
+		t.Fatal(err)
+	}
+	order := func(chat int64, name string) RepOrder {
+		o, err := s.CreateRepOrder(ctx, "ali", chat, "C", "", name, "tb")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.AttachRepReceipt(ctx, o.ID, chat, "f"); err != nil {
+			t.Fatal(err)
+		}
+		return o
+	}
+	if _, err := s.ApproveRepOrder(ctx, "t", "ali", order(901, "shop-a").ID); err != nil {
+		t.Fatal("first sale on credit", err)
+	}
+	o2 := order(902, "shop-b")
+	if _, err := s.ApproveRepOrder(ctx, "t", "ali", o2.ID); !errors.Is(err, ErrFunds) {
+		t.Fatal("no limit set: one open bill at a time", err)
+	}
+	if err := s.SetResaleDebtCap(ctx, "ali", 2_599_999); err != nil || s.ResaleOf(ctx, "ali").DebtCap != 2_599_999 {
+		t.Fatal("debt limit", err)
+	}
+	if _, err := s.ApproveRepOrder(ctx, "t", "ali", o2.ID); !errors.Is(err, ErrFunds) || !strings.Contains(err.Error(), "debt limit") {
+		t.Fatal("two bills would pass the limit", err)
+	}
+	_ = s.SetResaleDebtCap(ctx, "ali", 2_600_000)
+	if res, err := s.ApproveRepOrder(ctx, "t", "ali", o2.ID); err != nil || res.Bill == 0 {
+		t.Fatal("a second bill fits the limit", res, err)
+	}
+	if s.SetResaleDebtCap(ctx, "ali", -1) == nil || s.SetResaleDebtCap(ctx, "nobody", 1) == nil {
+		t.Fatal("no negative limit, no unknown reseller")
 	}
 }

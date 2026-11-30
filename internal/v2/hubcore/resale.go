@@ -759,6 +759,20 @@ GROUP BY o.rep_id HAVING SUM(o.kind='new')>0`, rep)
 	if err != nil {
 		return nil, st, err
 	}
+	// Panels the owner named this reseller the seller of (soldby.go): they
+	// were bought elsewhere, so they have no sale here, only top-ups.
+	if named := s.PanelSellers(ctx); len(named) > 0 {
+		if all, err := s.Reps(ctx); err == nil {
+			for _, r := range all {
+				if named[r.ID] == rep {
+					subs = append(subs, r)
+					if sold[r.ID] == nil {
+						sold[r.ID] = &SoldPanel{ID: r.ID}
+					}
+				}
+			}
+		}
+	}
 	out := []SoldPanel{}
 	for _, r := range subs {
 		p, ok := sold[r.ID]
@@ -785,7 +799,7 @@ GROUP BY o.rep_id HAVING SUM(o.kind='new')>0`, rep)
 
 // SetSoldPanelEnabled switches one of the reseller's panels on or off.
 func (s *Store) SetSoldPanelEnabled(ctx context.Context, rep, id string, on bool) error {
-	if !s.IsSellerOf(ctx, rep, id) {
+	if rep == "" || s.SellerOfPanel(ctx, id) != rep {
 		return ErrNotFound
 	}
 	_, err := s.db.ExecContext(ctx, `UPDATE reps SET enabled=? WHERE id=?`, on, id)
@@ -918,7 +932,7 @@ func resalePageRoutes(s *Store, mux *docMux, guard, member func(http.HandlerFunc
 	}))
 	mux.HandleFunc("POST /api/v2/rep/resale/panels/{pid}/password", rep(func(w http.ResponseWriter, r *http.Request, id string) {
 		pid := r.PathValue("pid")
-		if !s.IsSellerOf(r.Context(), id, pid) {
+		if id == "" || s.SellerOfPanel(r.Context(), pid) != id {
 			reply(w, nil, ErrNotFound)
 			return
 		}

@@ -22,10 +22,7 @@ func (b *Bot) mayTopupHere(ctx context.Context, rep string) bool {
 	if rep == b.Seller {
 		return false
 	}
-	if b.Seller == "" {
-		return !b.Store.IsSubSeller(ctx, rep)
-	}
-	return b.Store.IsSellerOf(ctx, b.Seller, rep)
+	return b.Store.SellerOfPanel(ctx, rep) == b.Seller
 }
 
 // repHubHome is the panel's card in a bot above it.
@@ -63,7 +60,7 @@ func (b *Bot) repHubHome(ctx context.Context, chat int64, rep, role string) {
 	}
 	if role == "owner" && b.mayTopupHere(ctx, rep) && b.repSaleOn(ctx) {
 		kb.Rows = append(kb.Rows, []Button{{Text: "💳 خرید حجم", Data: "P:tp:" + rep, Style: "success"}})
-	} else if role == "owner" && b.Seller == "" && b.Store.IsSubSeller(ctx, rep) {
+	} else if role == "owner" && b.Seller == "" && b.Store.SellerOfPanel(ctx, rep) != "" {
 		text += "\n\nحجم این پنل را از ربات نماینده‌ای بخرید که پنل را از او گرفته‌اید."
 	}
 	if ps := b.scopePanels(ctx, chat); len(ps) > 1 {

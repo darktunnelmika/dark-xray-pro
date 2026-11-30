@@ -599,11 +599,27 @@ func RepBotRunning(rep string) bool {
 	return ok && v.(RepBot).Running
 }
 
-// BotUsernameFor is the bot a seller's customers should open: the
-// reseller's own bot when it is set up and running, otherwise the main bot.
+// BotUsernameFor is the bot a seller's customers are shown: the main bot
+// for the panel's own customers, and for a reseller's only the reseller's
+// own registered bot — never the main bot or another reseller's, so a
+// reseller without a bot shows its customers no bot at all ("").
 func (s *Store) BotUsernameFor(ctx context.Context, seller string) string {
-	if seller != "" {
-		if b := s.RepBotOf(ctx, seller); b.Enabled && b.Running && b.Username != "" {
+	if seller == "" {
+		return strings.TrimPrefix(s.Setting(ctx, "tg_username"), "@")
+	}
+	if b := s.RepBotOf(ctx, seller); b.Enabled && b.Username != "" {
+		return strings.TrimPrefix(b.Username, "@")
+	}
+	return ""
+}
+
+// ManageBotFor is the bot a reseller and its staff manage from: its own bot
+// when it runs, else the main bot, where every reseller has its management
+// menu. Only for links given to the reseller's own people (login, admin
+// invites), never to its customers.
+func (s *Store) ManageBotFor(ctx context.Context, rep string) string {
+	if rep != "" {
+		if b := s.RepBotOf(ctx, rep); b.Enabled && b.Running && b.Username != "" {
 			return strings.TrimPrefix(b.Username, "@")
 		}
 	}

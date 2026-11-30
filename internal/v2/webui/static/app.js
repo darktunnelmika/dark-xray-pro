@@ -6857,8 +6857,22 @@ async function viewResaleRep() {
 // Owner: resellers as a table with this month's numbers; actions in a menu.
 async function viewReps() {
   const fa = lang === "fa";
-  const [reps, inbounds, ov, terms] = await Promise.all([api("GET", "/api/v2/admin/reps"), api("GET", "/api/v2/admin/inbounds"), api("GET", "/api/v2/admin/reps/overview").catch(() => []),
-    api("GET", "/api/v2/admin/rep-terms").catch(() => [])]);
+  const [reps, inbounds, ov, terms, ps] = await Promise.all([api("GET", "/api/v2/admin/reps"), api("GET", "/api/v2/admin/inbounds"), api("GET", "/api/v2/admin/reps/overview").catch(() => []),
+    api("GET", "/api/v2/admin/rep-terms").catch(() => []), api("GET", "/api/v2/admin/panel-sellers").catch(() => ({ panels: {}, sellers: [] }))]);
+  const soldBy = (ps && ps.panels) || {};
+  // Which special reseller tops this panel up (soldby.go): the panel keeps all its features.
+  const sellerForm = (r) => {
+    const sel = h("select", {}, h("option", { value: "" }, fa ? "— خودم (ربات اصلی)" : "— Me (main bot)"),
+      ((ps && ps.sellers) || []).filter((x) => x.id !== r.ID).map((x) => h("option", { value: x.id, selected: soldBy[r.ID] === x.id }, `${x.name || x.id} (${x.id})`)));
+    const err = h("div", { class: "error" });
+    const d = openModal(`${fa ? "فروشندهٔ پنل" : "Panel seller"} · ${r.Name || r.ID}`, h("div", { class: "form" },
+      h("p", { class: "small muted" }, fa ? "حجم این پنل از این به بعد فقط از ربات همین نمایندهٔ ویژه و با قیمت عمدهٔ او خریده می‌شود و در «پنل‌های فروخته‌شدهٔ» او دیده می‌شود. خود پنل، کاربرها، اعتبار، ربات و برندش هیچ تغییری نمی‌کند."
+        : "From now on this panel buys volume only from this special reseller's bot, at its wholesale price, and shows in its sold panels. The panel, its clients, credit, bot and brand stay as they are."),
+      h("label", {}, h("span", {}, fa ? "نمایندهٔ ویژه" : "Special reseller"), sel), err),
+      [h("button", { class: "primary", type: "button", onclick: async () => {
+        try { await api("PUT", `/api/v2/admin/reps/${encodeURIComponent(r.ID)}/seller`, { seller: sel.value }); toast(t("saved")); d.close(); route(); } catch (x) { err.textContent = x.message; }
+      } }, t("save"))]);
+  };
   const byID = Object.fromEntries((ov || []).map((o) => [o.rep_id, o]));
   const termOf = Object.fromEntries((terms || []).map((x) => [x.rep_id, x]));
   const del = async (r) => {
@@ -6878,6 +6892,7 @@ async function viewReps() {
       item(fa ? "ربات و کارت" : "Bot & card", () => openModal(`${fa ? "ربات و کارت" : "Bot & card"} · ${r.Name || r.ID}`, h("div", { class: "form" }, repBotCard(`/api/v2/admin/reps/${encodeURIComponent(r.ID)}/bot`), sellerCardCard(`/api/v2/shop/card?seller=${encodeURIComponent(r.ID)}`)))),
       item(t("activity"), () => { location.hash = `#/activity?rep=${encodeURIComponent(r.ID)}`; }),
       ...(r.ParentID ? [] : [item(fa ? "دورهٔ نمایندگی" : "Reseller term", () => termForm(r))]),
+      ...(r.ParentID ? [] : [item(fa ? "🏪 فروشندهٔ پنل (شارژ از ربات نماینده)" : "🏪 Panel seller (top-ups from a reseller's bot)", () => sellerForm(r))]),
       ...(fullOwner() ? [item(fa ? "کلیدهای API نماینده" : "Reseller API keys", () => openModal(`${fa ? "کلیدهای API" : "API keys"} · ${r.Name || r.ID}`,
         resKeysCard(`/api/v2/admin/reps/${encodeURIComponent(r.ID)}/apikeys`)))] : []),
       item(t("edit"), () => repForm(r)),
@@ -6887,7 +6902,7 @@ async function viewReps() {
     const o = byID[r.ID] || {};
     return h("tr", {},
       h("td", {}, h("a", { class: "name", href: `#/repview?rep=${encodeURIComponent(r.ID)}` }, r.Name || r.ID),
-        h("div", { class: "small muted" }, r.ID, r.ParentID ? ` · ${t("subOf")} ${r.ParentID}` : "", r.Enabled ? "" : ` · ${t("disabled")}`),
+        h("div", { class: "small muted" }, r.ID, r.ParentID ? ` · ${t("subOf")} ${r.ParentID}` : "", soldBy[r.ID] ? ` · ${fa ? "فروشنده" : "seller"}: ${soldBy[r.ID]}` : "", r.Enabled ? "" : ` · ${t("disabled")}`),
         termOf[r.ID] ? h("div", { class: "small" }, termBadge(termOf[r.ID])) : null,
         r.UsageBilling ? h("div", { class: "small" }, h("span", { class: "badge", title: fa ? "فقط ترافیک واقعی کاربرها از اعتبار کم می‌شود" : "Only the clients' real traffic is taken" }, fa ? "مصرفی" : "usage")) : null),
       h("td", { dir: "ltr" }, h("b", {}, gbs(r.VolumeCredit)), r.UnlimitedUnits && !r.UsageBilling ? h("div", { class: "small muted" }, `${fmtNum(r.UnlimitedUnits)} ${t("units")}`) : null,

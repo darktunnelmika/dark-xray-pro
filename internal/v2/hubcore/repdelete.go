@@ -84,6 +84,7 @@ func (s *Store) DeleteRep(ctx context.Context, id string, withClients bool) (cli
 			`DELETE FROM rep_api_keys WHERE rep_id=?`,
 			`DELETE FROM api_webhooks WHERE target='rep:'||?`,
 			`DELETE FROM reps WHERE id=?`,
+			`UPDATE reps SET sold_by='' WHERE sold_by=?`, // its named panels go back to the main store
 			`DELETE FROM pg_api WHERE seller=?`,
 			`DELETE FROM pg_tokens WHERE seller=?`,
 			`DELETE FROM rep_wallet WHERE rep_id=?`,

@@ -210,11 +210,7 @@ func (s *Store) HubPanels(ctx context.Context, chat int64, seller string) []HubP
 		}
 		h := HubPanel{ID: p.Rep, Name: firstNonEmpty(p.Name, p.Rep), Bot: b.Username}
 		_ = s.ro.QueryRowContext(ctx, `SELECT volume_credit, unlimited_units FROM reps WHERE id=?`, p.Rep).Scan(&h.Credit, &h.Units)
-		if seller == "" {
-			h.Topup = !s.IsSubSeller(ctx, p.Rep)
-		} else {
-			h.Topup = s.IsSellerOf(ctx, seller, p.Rep)
-		}
+		h.Topup = s.SellerOfPanel(ctx, p.Rep) == seller
 		out = append(out, h)
 	}
 	return out

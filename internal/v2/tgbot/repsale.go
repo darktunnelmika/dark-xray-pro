@@ -86,11 +86,11 @@ func (b *Bot) repSaleBuyer(ctx context.Context, chat int64) (rep string, ok bool
 }
 
 // salePanels are the chat's panels this bot can top up: in a reseller's bot
-// the ones bought under it, in the main bot the ones not under a reseller.
+// the ones it sold or was named the seller of, in the main bot the rest.
 func (b *Bot) salePanels(ctx context.Context, chat int64) []string {
 	var out []string
 	for _, p := range b.Store.ChatPanels(ctx, chat) {
-		if b.Seller != "" && b.Store.IsSellerOf(ctx, b.Seller, p) || b.Seller == "" && !b.Store.IsSubSeller(ctx, p) {
+		if b.Store.SellerOfPanel(ctx, p) == b.Seller {
 			out = append(out, p)
 		}
 	}

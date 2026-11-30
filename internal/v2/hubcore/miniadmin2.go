@@ -522,7 +522,7 @@ func registerMiniAdmin2(mux *http.ServeMux, s *Store, base func(*http.Request) s
 		}
 		ctx := r.Context()
 		code, err := s.NewSellerInvite(ctx, m.Seller)
-		u := s.BotUsernameFor(ctx, m.Seller)
+		u := s.ManageBotFor(ctx, m.Seller)
 		if err == nil && u == "" {
 			err = fmt.Errorf("%w: no bot", ErrNotFound)
 		}

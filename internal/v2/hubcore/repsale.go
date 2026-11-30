@@ -251,11 +251,13 @@ func (s *Store) createRepOrder(ctx context.Context, seller string, chat int64, b
 			return RepOrder{}, fmt.Errorf("%w: this username is taken or not valid", ErrInvalid)
 		}
 	} else {
-		if seller != "" && !s.IsSellerOf(ctx, seller, repID) {
+		// Volume is bought only from the panel's seller: the reseller that
+		// sold it (or was named for it), else the main store (soldby.go).
+		if by := s.SellerOfPanel(ctx, repID); by != seller {
+			if seller == "" {
+				return RepOrder{}, fmt.Errorf("%w: sub-sellers are charged by their reseller", ErrPolicy)
+			}
 			return RepOrder{}, ErrNotFound
-		}
-		if seller == "" && s.IsSubSeller(ctx, repID) {
-			return RepOrder{}, fmt.Errorf("%w: sub-sellers are charged by their reseller", ErrPolicy)
 		}
 		var n int
 		if s.ro.QueryRowContext(ctx, `SELECT COUNT(*) FROM reps WHERE id=? AND enabled=1`, repID).Scan(&n) != nil || n != 1 {

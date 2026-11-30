@@ -251,7 +251,7 @@ func registerMiniAdmin3(mux *http.ServeMux, s *Store,
 				miniErr(w, err)
 				return
 			}
-			bot := s.BotUsernameFor(ctx, m.Seller)
+			bot := s.ManageBotFor(ctx, m.Seller)
 			if bot == "" {
 				http.Error(w, "ربات تلگرام هنوز تنظیم نشده است.", http.StatusConflict)
 				return

@@ -172,10 +172,10 @@ FROM clients c LEFT JOIN client_usage cu ON cu.email=c.email WHERE c.email=?`, e
 	}
 	var seller string
 	_ = s.ro.QueryRowContext(ctx, `SELECT rep_id FROM clients WHERE email=?`, email).Scan(&seller)
-	// The seller's own bot when it runs one, else the panel's main bot, so a
-	// customer always has a bot for alerts and support. A sub-seller's
-	// customers are never sent to the reseller above (they are the
-	// sub-seller's, not its): its own bot, else the main bot.
+	// Only the seller's own bot: the main bot for the panel's customers, the
+	// reseller's registered bot for a reseller's, and no bot button at all
+	// when that reseller has none — a customer is never sent to the main bot
+	// or to another reseller's.
 	bot := s.BotUsernameFor(ctx, seller)
 	if _, ok := tenantOfRep(seller); ok {
 		bot = "" // a connected shop's customers are never sent to the panel's bots

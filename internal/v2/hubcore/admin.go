@@ -576,10 +576,11 @@ func AdminHandlerWith(s *Store, adminToken, subBase string, ui http.Handler, ext
 		})
 	s.repTermRoutes(mux.ServeMux, guard)            // reseller panel terms (repterm.go)
 	s.repUsageRoutes(mux.ServeMux, guard)           // usage-based reseller credit (repusage.go)
+	s.soldByRoutes(mux.ServeMux, guard)             // the seller a free-standing panel is topped up from (soldby.go)
 	s.partnerWalletAdminRoutes(mux.ServeMux, guard) // partner wallets (partnerwallet.go)
 	mux.HandleFunc("POST /api/v2/rep/telegram", repOnly(func(w http.ResponseWriter, r *http.Request) {
 		code, err := s.NewTgLinkCode(r.Context(), who(r).RepID)
-		bot := s.BotUsernameFor(r.Context(), who(r).RepID)
+		bot := s.ManageBotFor(r.Context(), who(r).RepID)
 		link := ""
 		if bot != "" {
 			link = "https://t.me/" + bot + "?start=rep_" + code
