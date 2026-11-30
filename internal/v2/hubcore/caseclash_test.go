@@ -74,3 +74,52 @@ func TestCleanBotToken(t *testing.T) {
 		t.Fatal("non-tokens stay as they are")
 	}
 }
+
+// A representative deletes a sub-seller it opened: its clients go, and its
+// unused credit comes back. A panel it sold is the buyer's and stays.
+func TestRepDeletesItsSubSeller(t *testing.T) {
+	s, _ := newStore(t)
+	seed(t, s)
+	ctx := context.Background()
+	if err := s.PutRep(ctx, Rep{ID: "boss", Name: "Boss", Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AdjustCredit(ctx, "owner", "boss", 100<<30, 0, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutSeller(ctx, "boss", Rep{ID: "kid", Name: "Kid", Enabled: true}, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.TransferCredit(ctx, "boss", "boss", "kid", 40<<30, 0, "start"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE clients SET rep_id='kid' WHERE email='bob'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DeleteSeller(ctx, "other", "kid"); err == nil {
+		t.Fatal("only its own representative deletes a sub-seller")
+	}
+	before := s.RepCredit(ctx, "boss")
+	n, err := s.DeleteSeller(ctx, "boss", "kid")
+	if err != nil || n != 1 {
+		t.Fatalf("delete: %d %v", n, err)
+	}
+	if got := s.RepCredit(ctx, "boss"); got != before+40<<30 {
+		t.Fatalf("credit back: %d → %d", before, got)
+	}
+	var left int
+	_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM clients WHERE email='bob'`).Scan(&left)
+	if left != 0 || s.IsSellerOf(ctx, "boss", "kid") {
+		t.Fatal("the sub-seller and its clients are gone")
+	}
+	// A sold panel is refused.
+	if err := s.PutSeller(ctx, "boss", Rep{ID: "buyer", Name: "Buyer", Enabled: true}, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO rep_orders(unix,chat_id,buyer_name,kind,rep_id,package,gb,price,status,seller,cost) VALUES(1,5,'b','new','buyer','tb1',1024,1,'approved','boss',1)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DeleteSeller(ctx, "boss", "buyer"); err == nil || !strings.Contains(err.Error(), "belongs to its buyer") {
+		t.Fatalf("a sold panel stays: %v", err)
+	}
+}

@@ -275,3 +275,20 @@ func (s *Store) CreateSeller(ctx context.Context, actor, parent string, in RepCr
 	}
 	return nil
 }
+
+// DeleteSeller lets a representative delete a sub-seller it opened: the
+// sub-seller's clients go with it (their configs leave the nodes) and its
+// unused credit comes back to the representative (settleDeletedSeller). A
+// panel the representative sold through its bot is the buyer's, paid in
+// toman, so it can only be turned off, not deleted, by the seller.
+func (s *Store) DeleteSeller(ctx context.Context, parent, child string) (clients int, err error) {
+	if parent == "" || !s.IsSellerOf(ctx, parent, child) {
+		return 0, ErrNotFound
+	}
+	var sold int
+	_ = s.ro.QueryRowContext(ctx, `SELECT COUNT(*) FROM rep_orders WHERE rep_id=? AND seller=? AND kind='new' AND status='approved'`, child, parent).Scan(&sold)
+	if sold > 0 {
+		return 0, fmt.Errorf("%w: a panel you sold belongs to its buyer; it can only be turned off", ErrPolicy)
+	}
+	return s.DeleteRep(ctx, child, true)
+}

@@ -237,7 +237,21 @@ function sellerSheet(x) {
     h("div", { class: "row" }, btn("محدودیت‌ها", "", () => { close(); policySheet(x); }, "gauge"), btn("پیام", "", () => { close(); sellerMessageSheet(x); }, "send")),
     btn(x.enabled ? "خاموش کردن پنل" : "روشن کردن پنل", x.enabled ? "danger block" : "block", async () => {
       try { await api("POST", "m/sellers/enable", { id: x.id, on: !x.enabled }); close(); toast(x.enabled ? "خاموش شد" : "روشن شد"); m2Reload(); } catch (e) { toast(e.message); }
-    }, "power"));
+    }, "power"),
+    owner ? null : btn("حذف زیرمجموعه", "danger block", () => { close(); deleteSellerSheet(x); }, "trash"));
+}
+
+// deleteSellerSheet: a sub-seller is deleted with its clients, and its
+// unused credit comes back to the reseller.
+function deleteSellerSheet(x) {
+  const close = sheet(h("h2", {}, `«${x.name || x.id}» حذف شود؟`),
+    h("p", { class: "muted" }, `${num(x.clients || 0)} کاربرِ این زیرمجموعه هم حذف می‌شوند و کانفیگ‌هایشان دیگر کار نمی‌کند. اعتبار باقی‌مانده‌اش (${size(x.credit || 0)}${x.units ? ` و ${num(x.units)} واحد` : ""}) به اعتبار شما برمی‌گردد. این کار برگشت ندارد.`),
+    h("div", { class: "row" },
+      btn("بله، حذف", "danger", async () => {
+        try { const r = await api("POST", "m/sellers/delete", { id: x.id }); close(); haptic("success"); toast(`حذف شد${r.clients ? ` · ${num(r.clients)} کاربر` : ""}`); m2Reload(); }
+        catch (e) { haptic("error"); toast(e.message); }
+      }, "trash"),
+      btn("انصراف", "", () => close())));
 }
 
 // ---------- the reseller's bot ----------

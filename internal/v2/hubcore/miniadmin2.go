@@ -259,6 +259,8 @@ func miniFa(err error) (string, int) {
 		return "نام فقط حروف کوچک انگلیسی، عدد و . _ - باشد.", http.StatusBadRequest
 	case strings.Contains(msg, "password needs"):
 		return "رمز دست‌کم ۱۰ حرف باشد.", http.StatusBadRequest
+	case strings.Contains(msg, "a panel you sold belongs to its buyer"):
+		return "پنلی که از ربات فروخته‌اید مال خریدار است؛ فقط می‌توانید خاموشش کنید.", http.StatusForbidden
 	case strings.Contains(msg, "card payment turns off"):
 		return "با این ذخیره هیچ کارت روشنی نمی‌ماند و پرداخت کارت به کارت برای مشتری‌ها خاموش می‌شود.", http.StatusConflict
 	case strings.Contains(msg, "bot token"):
@@ -488,6 +490,30 @@ func registerMiniAdmin2(mux *http.ServeMux, s *Store, base func(*http.Request) s
 			return
 		}
 		ok(w, s.PutSeller(ctx, m.Seller, Rep{ID: rp.ID, Name: rp.Name, Enabled: in.On}, "", ""))
+	})
+	mux.HandleFunc("POST /app/api/m/sellers/delete", func(w http.ResponseWriter, r *http.Request) {
+		m, okm := mgr(w, r)
+		if !okm || deny(w, m, "sellers") {
+			return
+		}
+		var in struct {
+			ID string `json:"id"`
+		}
+		if !read(w, r, &in) {
+			return
+		}
+		if m.Owner {
+			// A whole reseller is deleted from the web panel, where its
+			// clients and credit are shown first.
+			http.Error(w, "نماینده‌ها را از پنل وب حذف کنید.", http.StatusForbidden)
+			return
+		}
+		n, err := s.DeleteSeller(r.Context(), m.Seller, in.ID)
+		if err != nil {
+			miniErr(w, err)
+			return
+		}
+		reply(w, map[string]any{"ok": true, "clients": n}, nil)
 	})
 	mux.HandleFunc("POST /app/api/m/sellers/invite", func(w http.ResponseWriter, r *http.Request) {
 		m, okm := mgr(w, r)

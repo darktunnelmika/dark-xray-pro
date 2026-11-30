@@ -689,6 +689,10 @@ func AdminHandlerWith(s *Store, adminToken, subBase string, ui http.Handler, ext
 		err := s.PutSeller(r.Context(), who(r).RepID, Rep{ID: r.PathValue("id"), Name: in.Name, Enabled: in.Enabled}, in.Username, in.Password)
 		reply(w, map[string]bool{"ok": err == nil}, err)
 	}))
+	mux.HandleFunc("DELETE /api/v2/rep/sellers/{id}", repOnly(func(w http.ResponseWriter, r *http.Request) {
+		n, err := s.DeleteSeller(r.Context(), who(r).RepID, r.PathValue("id"))
+		reply(w, map[string]any{"ok": err == nil, "clients": n}, err)
+	}))
 	mux.HandleFunc("POST /api/v2/rep/sellers/{id}/credit", repOnly(func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			VolumeGB float64

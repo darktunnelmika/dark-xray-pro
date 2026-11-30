@@ -202,6 +202,7 @@ async function api(method, path, body) {
 
 // faErr: the server's English errors in plain Persian (numbers kept).
 const FA_ERRS = [
+  [/a panel you sold belongs to its buyer/i, "پنلی که از ربات فروخته‌اید مال خریدار است؛ فقط می‌توانید خاموشش کنید"],
   [/this leaves no card on/i, "با این ذخیره هیچ کارت روشنی نمی‌ماند و پرداخت کارت به کارت برای مشتری‌ها خاموش می‌شود"],
   [/old users cannot be renewed/i, "کاربرهای قدیمی (منتقل‌شده از پنل قبلی) تمدید نمی‌شوند؛ برایشان کاربر جدید بسازید"],
   [/overdue bill is unpaid/i, "یک فاکتور از مهلتش گذشته و پرداخت نشده؛ تا پرداخت آن فروش و ساخت کاربر قفل است"],
@@ -4317,7 +4318,13 @@ async function viewSellers() {
     h("div", { class: "row" }, h("button", { onclick: () => creditForm(r) }, t("transferCredit")),
       h("button", { class: "ghost", onclick: () => policyForm(r, inbounds) }, t("policy")),
       h("a", { class: "btn ghost", href: `#/activity?rep=${encodeURIComponent(r.ID)}` }, t("activity")),
-      h("button", { class: "ghost", onclick: () => repForm(r) }, t("edit")))));
+      h("button", { class: "ghost", onclick: () => repForm(r) }, t("edit")),
+      h("button", { class: "ghost danger", onclick: async () => {
+        // The sub-seller goes with its clients; its unused credit comes back.
+        if (!(await confirmAction(T(`«${r.Name || r.ID}» و ${fmtNum(r.Clients || 0)} کاربرش حذف شوند؟ کانفیگ‌های این کاربرها دیگر کار نمی‌کنند و اعتبار باقی‌مانده (${bytes(r.VolumeCredit)}${r.UnlimitedUnits ? ` و ${fmtNum(r.UnlimitedUnits)} واحد` : ""}) به اعتبار شما برمی‌گردد. این کار برگشت ندارد.`,
+          `Delete «${r.Name || r.ID}» and its ${fmtNum(r.Clients || 0)} clients? Their configs stop working, and its unused credit (${bytes(r.VolumeCredit)}) comes back to you. This cannot be undone.`), T("حذف", "Delete")))) return;
+        try { await api("DELETE", `/api/v2/rep/sellers/${encodeURIComponent(r.ID)}`); toast(T("حذف شد", "Deleted")); route(); } catch (e) { toast(e.message); }
+      } }, T("حذف", "Delete")))));
   return h("div", {},
     h("div", { class: "row" }, h("h1", {}, t("sellers")), h("button", { class: "primary spacer", onclick: () => repForm(null) }, t("add"))),
     h("p", { class: "small muted" }, t("sellersHint")),
