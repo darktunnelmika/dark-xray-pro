@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -91,6 +92,24 @@ func TestResaleWalletBillsAndLock(t *testing.T) {
 	o2 := order(902, "cust-two")
 	if _, err := s.ApproveRepOrder(ctx, "t", "ali", o2.ID); !errors.Is(err, ErrFunds) {
 		t.Fatal("one open bill at most", err)
+	}
+	// With a debt limit, several bills may be open up to it.
+	cost := res.Order.Cost
+	if err := s.SetResaleDebtCap(ctx, "ali", 2*cost-1); err != nil || s.ResaleOf(ctx, "ali").DebtCap != 2*cost-1 {
+		t.Fatal("debt limit", err)
+	}
+	if _, err := s.ApproveRepOrder(ctx, "t", "ali", o2.ID); !errors.Is(err, ErrFunds) || !strings.Contains(err.Error(), "debt limit") {
+		t.Fatal("two bills would pass the limit", err)
+	}
+	if err := s.SetResaleDebtCap(ctx, "ali", 2*cost); err != nil {
+		t.Fatal(err)
+	}
+	res2, err := s.ApproveRepOrder(ctx, "t", "ali", o2.ID)
+	if err != nil || res2.Bill == 0 {
+		t.Fatal("a second bill fits the limit", res2, err)
+	}
+	if err := s.SetResaleDebtCap(ctx, "ali", -1); err == nil {
+		t.Fatal("no negative limit")
 	}
 	// Overdue: ali cannot spend credit; its clients and sub-sellers are left alone.
 	mk := func(email string) error {

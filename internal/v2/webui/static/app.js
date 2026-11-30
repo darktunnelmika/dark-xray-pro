@@ -4622,25 +4622,26 @@ function policyForm(r, inbounds) {
   // Selling panels in its own bot (owner only, top-level resellers only).
   const fa = lang === "fa";
   const rsOn = me.role === "owner" && !r.ParentID;
-  const rs = { al: box(false), cr: box(false), pt: h("input", { type: "number", min: "0", step: "1000", dir: "ltr", value: 0 }), hint: h("span", { class: "small muted" }), loaded: null };
+  const rs = { al: box(false), cr: box(false), pt: h("input", { type: "number", min: "0", step: "1000", dir: "ltr", value: 0 }), dc: h("input", { type: "number", min: "0", step: "100000", dir: "ltr", value: 0 }), hint: h("span", { class: "small muted" }), loaded: null };
   const rsBox = rsOn ? h("fieldset", { class: "form", style: "border:0;padding:0;margin:0" },
     h("legend", { class: "small muted" }, "🏪 ", fa ? "فروش پنل نمایندگی در ربات خودش" : "Selling reseller panels in its own bot"),
     h("label", { class: "check" }, rs.al, fa ? "اجازهٔ فروش پنل" : "May sell panels"),
-    h("label", { class: "check" }, rs.cr, fa ? "اگر کیف پول کافی نبود، فاکتور ۲۴ ساعته (حداکثر یک فاکتور باز)" : "If the wallet is short, a 24-hour bill (one open at most)"),
+    h("label", { class: "check" }, rs.cr, fa ? "فروش اعتباری: اگر کیف پول کافی نبود، فاکتور ۲۴ ساعته" : "Sell on credit: if the wallet is short, a 24-hour bill"),
+    h("label", {}, h("span", {}, fa ? "سقف بدهی فروش اعتباری (تومان؛ ۰ = فقط یک فاکتور باز)" : "Credit-sale debt limit (toman; 0 = one open bill at a time)"), rs.dc),
     h("label", {}, h("span", {}, fa ? "قیمت عمدهٔ اختصاصی هر ترابایت (۰ = قیمت کلی)" : "Own wholesale price per TB (0 = the general price)"), rs.pt, rs.hint)) : null;
   const lg = { al: box(false), loaded: null };
   const lgBox = rsOn ? h("label", { class: "check" }, lg.al, fa ? "📥 اجازهٔ آوردن کاربران قدیمی از پنل دیگر (فقط مصرف واقعی از اعتبار کم می‌شود؛ قابل تمدید نیستند)" : "📥 May bring old users from another panel (only real use is charged; they cannot be renewed)") : null;
   if (rsOn) api("GET", `/api/v2/admin/reps/${encodeURIComponent(r.ID)}/legacy`).then((v) => { lg.loaded = v; lg.al.checked = !!v.allowed; }).catch(() => {});
   if (rsOn) api("GET", `/api/v2/admin/reps/${encodeURIComponent(r.ID)}/resale`).then((v) => {
-    rs.loaded = v.resale; rs.al.checked = !!v.resale.allowed; rs.cr.checked = !!v.resale.credit; rs.pt.value = v.resale.price_tb || 0;
+    rs.loaded = v.resale; rs.al.checked = !!v.resale.allowed; rs.cr.checked = !!v.resale.credit; rs.pt.value = v.resale.price_tb || 0; rs.dc.value = v.resale.debt_cap || 0;
     rs.hint.textContent = fa ? `قیمت کلی: ${fmtNum(v.resale.price_tb ? 0 : v.wholesale_tb)} تومان` : `General price: ${fmtNum(v.wholesale_tb)} toman`;
     if (v.resale.price_tb) rs.hint.textContent = "";
   }).catch(() => {});
   const save = h("button", { class: "primary", value: "save", onclick: async (e) => {
     e.preventDefault();
     try {
-      if (rs.loaded && (rs.al.checked !== !!rs.loaded.allowed || rs.cr.checked !== !!rs.loaded.credit || (+rs.pt.value || 0) !== (rs.loaded.price_tb || 0)))
-        await api("PUT", `/api/v2/admin/reps/${encodeURIComponent(r.ID)}/resale`, { allowed: rs.al.checked, credit: rs.cr.checked, price_tb: +rs.pt.value || 0 });
+      if (rs.loaded && (rs.al.checked !== !!rs.loaded.allowed || rs.cr.checked !== !!rs.loaded.credit || (+rs.pt.value || 0) !== (rs.loaded.price_tb || 0) || (+rs.dc.value || 0) !== (rs.loaded.debt_cap || 0)))
+        await api("PUT", `/api/v2/admin/reps/${encodeURIComponent(r.ID)}/resale`, { allowed: rs.al.checked, credit: rs.cr.checked, price_tb: +rs.pt.value || 0, debt_cap: Math.max(0, Math.round(+rs.dc.value || 0)) });
       if (lg.loaded && lg.al.checked !== !!lg.loaded.allowed) await api("PUT", `/api/v2/admin/reps/${encodeURIComponent(r.ID)}/legacy`, { allowed: lg.al.checked });
       await guarded(() => api("PUT", `${repBase()}/${encodeURIComponent(r.ID)}/policy`, {
         MaxClients: +f.mc.value || 0, MaxDays: +f.md.value || 0, MaxClientGB: +f.mg.value || 0,

@@ -69,7 +69,7 @@ func (s *Store) ensureResaleSchema() error {
 			return err
 		}
 	}
-	return nil
+	return s.addColumn("rep_resale", "debt_cap", "INTEGER NOT NULL DEFAULT 0")
 }
 
 // Resale is one reseller's panel-sale setting. The owner decides Allowed,
@@ -77,6 +77,7 @@ func (s *Store) ensureResaleSchema() error {
 type Resale struct {
 	Allowed bool             `json:"allowed"`
 	Credit  bool             `json:"credit"`   // may owe through a 24-hour bill
+	DebtCap int64            `json:"debt_cap"` // most it may owe in open bills (toman); 0 = one open bill at a time
 	PriceTB int64            `json:"price_tb"` // its own wholesale per TB, 0 = the general one
 	Enabled bool             `json:"enabled"`
 	Prices  map[string]int64 `json:"prices"` // package id → its selling price
@@ -85,8 +86,8 @@ type Resale struct {
 func (s *Store) ResaleOf(ctx context.Context, rep string) Resale {
 	v := Resale{Enabled: true, Prices: map[string]int64{}}
 	var prices string
-	if s.ro.QueryRowContext(ctx, `SELECT allowed,credit,price_tb,enabled,prices FROM rep_resale WHERE rep_id=?`, rep).
-		Scan(&v.Allowed, &v.Credit, &v.PriceTB, &v.Enabled, &prices) == nil {
+	if s.ro.QueryRowContext(ctx, `SELECT allowed,credit,price_tb,enabled,prices,debt_cap FROM rep_resale WHERE rep_id=?`, rep).
+		Scan(&v.Allowed, &v.Credit, &v.PriceTB, &v.Enabled, &prices, &v.DebtCap) == nil {
 		_ = json.Unmarshal([]byte(prices), &v.Prices)
 		if v.Prices == nil {
 			v.Prices = map[string]int64{}
@@ -111,6 +112,22 @@ func (s *Store) PutResaleOwner(ctx context.Context, rep string, allowed, credit 
 	_, err := s.db.ExecContext(ctx, `INSERT INTO rep_resale(rep_id,allowed,credit,price_tb) VALUES(?,?,?,?)
 ON CONFLICT(rep_id) DO UPDATE SET allowed=excluded.allowed, credit=excluded.credit, price_tb=excluded.price_tb`, rep, allowed, credit, priceTB)
 	return err
+}
+
+// SetResaleDebtCap sets the most a reseller may owe in open panel bills
+// (toman); 0 keeps the old rule of one open bill at a time.
+func (s *Store) SetResaleDebtCap(ctx context.Context, rep string, debtCap int64) error {
+	if debtCap < 0 || debtCap > 100_000_000_000 {
+		return fmt.Errorf("%w: the debt limit is out of range", ErrInvalid)
+	}
+	r, err := s.db.ExecContext(ctx, `UPDATE rep_resale SET debt_cap=? WHERE rep_id=?`, debtCap, rep)
+	if err != nil {
+		return err
+	}
+	if n, _ := r.RowsAffected(); n != 1 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // PutResaleRep is the reseller's part: showing the sale in its bot and its
@@ -501,9 +518,16 @@ func (s *Store) chargeResale(ctx context.Context, rep string, order, cost int64)
 		}
 	} else {
 		var credit, open int
-		_ = tx.QueryRowContext(ctx, `SELECT credit FROM rep_resale WHERE rep_id=?`, rep).Scan(&credit)
-		_ = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM rep_bills WHERE rep_id=? AND status='open'`, rep).Scan(&open)
-		if credit != 1 || open > 0 {
+		var debtCap, owed int64
+		_ = tx.QueryRowContext(ctx, `SELECT credit,debt_cap FROM rep_resale WHERE rep_id=?`, rep).Scan(&credit, &debtCap)
+		_ = tx.QueryRowContext(ctx, `SELECT COUNT(*),COALESCE(SUM(amount),0) FROM rep_bills WHERE rep_id=? AND status='open'`, rep).Scan(&open, &owed)
+		switch {
+		case credit != 1:
+			return 0, ErrFunds
+		case debtCap > 0 && owed+cost > debtCap:
+			// Several bills may be open, up to the limit the owner set.
+			return 0, fmt.Errorf("%w: open bills would pass the debt limit (%d owed, limit %d)", ErrFunds, owed, debtCap)
+		case debtCap == 0 && open > 0:
 			return 0, ErrFunds
 		}
 		r, err := tx.ExecContext(ctx, `INSERT INTO rep_bills(unix,rep_id,order_id,amount,due_unix,note) VALUES(?,?,?,?,?,?)`, now, rep, order, cost, now+BillTerm, fmt.Sprintf("panel order #%d", order))
@@ -592,14 +616,18 @@ func resaleRoutes(s *Store, mux *docMux, guard, member func(http.HandlerFunc) ht
 	}))
 	mux.HandleFunc("PUT /api/v2/admin/reps/{id}/resale", guard(func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
-			Allowed bool  `json:"allowed"`
-			Credit  bool  `json:"credit"`
-			PriceTB int64 `json:"price_tb"`
+			Allowed bool   `json:"allowed"`
+			Credit  bool   `json:"credit"`
+			PriceTB int64  `json:"price_tb"`
+			DebtCap *int64 `json:"debt_cap"`
 		}
 		if !decode(w, r, &in) {
 			return
 		}
 		err := s.PutResaleOwner(r.Context(), r.PathValue("id"), in.Allowed, in.Credit, in.PriceTB)
+		if err == nil && in.DebtCap != nil {
+			err = s.SetResaleDebtCap(r.Context(), r.PathValue("id"), *in.DebtCap)
+		}
 		reply(w, map[string]bool{"ok": err == nil}, err)
 	}))
 	mux.HandleFunc("POST /api/v2/admin/reps/{id}/wallet", guard(func(w http.ResponseWriter, r *http.Request) {
@@ -772,6 +800,7 @@ type ResaleRepRow struct {
 	On       bool        `json:"on"`
 	Credit   bool        `json:"credit"`
 	PriceTB  int64       `json:"price_tb"`
+	DebtCap  int64       `json:"debt_cap"`
 	Wallet   int64       `json:"wallet"`
 	OpenBill int64       `json:"open_bill"`
 	Overdue  bool        `json:"overdue"`
@@ -790,7 +819,7 @@ func (s *Store) ResaleOverview(ctx context.Context) ([]ResaleRepRow, error) {
 		if !rs.Allowed || r.ParentID != "" {
 			continue
 		}
-		row := ResaleRepRow{ID: r.ID, Name: r.Name, Allowed: true, On: s.ResaleOn(ctx, r.ID), Credit: rs.Credit, PriceTB: rs.PriceTB, Wallet: s.RepWallet(ctx, r.ID), Overdue: s.RepLocked(ctx, r.ID)}
+		row := ResaleRepRow{ID: r.ID, Name: r.Name, Allowed: true, On: s.ResaleOn(ctx, r.ID), Credit: rs.Credit, PriceTB: rs.PriceTB, DebtCap: rs.DebtCap, Wallet: s.RepWallet(ctx, r.ID), Overdue: s.RepLocked(ctx, r.ID)}
 		_ = s.ro.QueryRowContext(ctx, `SELECT COALESCE(SUM(amount),0) FROM rep_bills WHERE rep_id=? AND status='open'`, r.ID).Scan(&row.OpenBill)
 		_, row.Stats, _ = s.SoldPanels(ctx, r.ID)
 		out = append(out, row)

@@ -459,6 +459,9 @@ func (b *Bot) repSaleDecide(ctx context.Context, chat, id int64, approve bool) {
 			o, _ := b.Store.RepOrderByID(ctx, id)
 			msg = fmt.Sprintf("⛔️ <b>موجودی کیف پول شما در پنل اصلی کافی نیست.</b>\nقیمت عمدهٔ این سفارش: <b>%s تومان</b>\nموجودی شما: <b>%s تومان</b>\n\nاول کیف پول را شارژ کنید، بعد دوباره «تأیید» را بزنید. سفارش منتظر می‌ماند.",
 				faMoney(o.Cost), faMoney(b.Store.RepWallet(ctx, b.Seller)))
+			if rs := b.Store.ResaleOf(ctx, b.Seller); rs.Credit && rs.DebtCap > 0 && strings.Contains(err.Error(), "debt limit") {
+				msg += fmt.Sprintf("\n\nسقف بدهی فروش اعتباری شما <b>%s تومان</b> است و با این سفارش رد می‌شود؛ فاکتورهای باز را بپردازید یا کیف پول را شارژ کنید.", faMoney(rs.DebtCap))
+			}
 			kb = b.walletLinkKB(ctx)
 		} else if strings.Contains(err.Error(), "overdue bill") {
 			msg = "⛔️ یک فاکتور شما از مهلتش گذشته و پرداخت نشده است. تا پرداخت آن، فروش پنل و ساخت و تمدید کاربر قفل است."
