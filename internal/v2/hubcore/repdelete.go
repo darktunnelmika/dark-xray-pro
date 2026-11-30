@@ -50,6 +50,14 @@ func (s *Store) DeleteRep(ctx context.Context, id string, withClients bool) (cli
 		}
 		rows.Close()
 	}
+	// Each deleted seller's parent goes into its ledger row, so the history
+	// says whose sub-seller it was.
+	parents := map[string]string{}
+	for _, r := range ids {
+		var p string
+		_ = tx.QueryRowContext(ctx, `SELECT parent_id FROM reps WHERE id=?`, r).Scan(&p)
+		parents[r] = p
+	}
 	if len(emails) > 0 && !withClients {
 		return len(emails), fmt.Errorf("%w: the reseller still has %d clients", ErrInvalid, len(emails))
 	}
@@ -89,7 +97,11 @@ func (s *Store) DeleteRep(ctx context.Context, id string, withClients bool) (cli
 				return 0, err
 			}
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO credit_ledger(unix,rep_id,actor,kind,note) VALUES(?,?,?,?,?)`, s.now().Unix(), r, "owner", "delete", "reseller deleted"); err != nil {
+		note := "reseller deleted"
+		if p := parents[r]; p != "" {
+			note = "sub-seller of " + p + " deleted"
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO credit_ledger(unix,rep_id,actor,kind,note) VALUES(?,?,?,?,?)`, s.now().Unix(), r, "owner", "delete", note); err != nil {
 			return 0, err
 		}
 	}
