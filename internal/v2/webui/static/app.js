@@ -4326,6 +4326,7 @@ function passwordField() {
 const repBase = () => (me && me.role === "rep" ? "/api/v2/rep/sellers" : "/api/v2/admin/reps");
 
 async function viewSellers() {
+  const T = (f, e) => (lang === "fa" ? f : e);
   const [all, inbounds, sold] = await Promise.all([api("GET", "/api/v2/rep/sellers"), api("GET", "/api/v2/rep/inbounds"), me.resale ? api("GET", "/api/v2/rep/resale/panels").catch(() => null) : null]);
   // Panels sold through "Panel sale" are managed there.
   const soldIDs = new Set(((sold && sold.panels) || []).map((p) => p.id));
