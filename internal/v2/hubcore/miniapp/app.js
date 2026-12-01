@@ -122,7 +122,7 @@ function statusPill(sv) {
 const sheets = [];
 function backTarget() {
   for (let i = sheets.length - 1; i >= 0; i--) if (!sheets[i].el.isConnected) sheets.splice(i, 1);
-  return sheets.length || (tab === "manage" && typeof M === "object" && !["dash", "users", "inbox", "more"].includes(M.view));
+  return sheets.length || tab === "status" || (tab === "manage" && typeof M === "object" && !["dash", "users", "inbox", "more"].includes(M.view));
 }
 function syncBack() { try { backTarget() ? tg.BackButton.show() : tg.BackButton.hide(); } catch {} }
 try {
@@ -130,6 +130,7 @@ try {
     backTarget();
     const top = sheets.pop();
     if (top) top.close();
+    else if (tab === "status") setTab("services");
     else if (tab === "manage" && typeof mSet === "function") mSet("more");
     syncBack();
   });
@@ -751,6 +752,7 @@ async function buy(p, renewEmail, direct) {
 
 function extras() {
   const out = [];
+  out.push(btn("وضعیت زندهٔ سرورها", "block", () => setTab("status"), "globe"));
   out.push(btn("راهنمای استفاده", "ghost block", () => tour("shop", true), "chat"));
   if (state.trial) out.push(h("div", { class: "card promo" },
     h("div", { class: "promo-ic" }, icon(IC.gift)),
@@ -1122,6 +1124,111 @@ function avatar(u, initials) {
   return h("div", { class: "av" }, initials);
 }
 
+// ---------- live server status (GET status) ----------
+// Two states only: stable (green), or upgrading (blue) while a server or its
+// tunnel is down. One map, the suggestion, each server, and the customer's
+// own service; refreshed every few seconds while the page is in sight.
+const ST = { data: null, err: "", timer: 0, root: null, sig: "", tick: 0 };
+function stName(x) { return `${x.flag} ${x.name}`; }
+function stMap(list) {
+  const W = 340, n = list.length, H = n > 6 ? 300 : 260, cx = W / 2, cy = H / 2;
+  const rx = n > 1 ? 122 : 0, ry = n > 1 ? (H / 2 - 44) : 0;
+  const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, class: "st-map", role: "img", "aria-label": "نقشهٔ سرورها" });
+  for (let r = 34; r < 200; r += 34) svg.append(s("circle", { cx, cy, r: String(r), class: "st-orbit" }));
+  const links = s("g", {}), dots = s("g", {});
+  svg.append(links, dots);
+  list.forEach((x, i) => {
+    const a = -Math.PI / 2 + (2 * Math.PI * i) / Math.max(1, n);
+    const nx = n === 1 ? cx : cx + rx * Math.cos(a), ny = n === 1 ? cy - 86 : cy + ry * Math.sin(a);
+    const mx = (cx + nx) / 2 + (ny - cy) * 0.18, my = (cy + ny) / 2 - (nx - cx) * 0.18;
+    const d = `M${cx} ${cy} Q ${mx.toFixed(1)} ${my.toFixed(1)} ${nx.toFixed(1)} ${ny.toFixed(1)}`;
+    const g = s("g", { class: `st-route ${x.up ? "up" : "upg"}` });
+    g.append(s("path", { d, class: "st-link base" }), s("path", { d, class: "st-link flow" }));
+    if (x.up) {
+      for (let k = 0; k < 2; k++) {
+        const pk = s("circle", { r: "2.6", class: "st-packet" });
+        pk.append(s("animateMotion", { dur: "2.4s", repeatCount: "indefinite", path: d, begin: `${(-k * 1.2 - i * 0.3).toFixed(1)}s` }));
+        g.append(pk);
+      }
+    }
+    links.append(g);
+    const dot = s("g", { class: `st-node ${x.up ? "up" : "upg"} ${x.best ? "best" : ""}`, transform: `translate(${nx.toFixed(1)} ${ny.toFixed(1)})` });
+    dot.append(s("circle", { r: "15", class: "halo" }), s("circle", { r: "9", class: "core" }));
+    if (!x.up) dot.append(s("circle", { r: "13", class: "spin" }));
+    const below = ny >= cy - 4 || n === 1;
+    const t = s("text", { y: below ? "30" : "-21", "text-anchor": "middle", class: "st-label" }); t.textContent = stName(x);
+    dot.append(t);
+    dots.append(dot);
+  });
+  const hub = s("g", { class: "st-hub", transform: `translate(${cx} ${cy})` });
+  hub.append(s("circle", { r: "26", class: "ring" }), s("circle", { r: "19", class: "core" }));
+  const ic = s("path", { d: "M0 -10 l8 3 v5 c0 6 -8 10 -8 10 s-8 -4 -8 -10 v-5z", class: "mark" });
+  hub.append(ic);
+  svg.append(hub);
+  return svg;
+}
+function stPill(x) {
+  return x.up ? h("span", { class: "pill good" }, h("span", { class: "dot live" }), "پایدار")
+    : h("span", { class: "pill upg" }, h("span", { class: "st-spin", "aria-hidden": "true" }), "در حال ارتقا");
+}
+function stDraw() {
+  if (!ST.root) return;
+  const d = ST.data;
+  if (!d) { ST.root.replaceChildren(h("div", { class: "card skel st-skel" }), h("div", { class: "card skel" }), h("div", { class: "card skel" })); return; }
+  const list = d.servers || [], ups = list.filter((x) => x.up).length, best = list.find((x) => x.best);
+  const names = Object.fromEntries(list.map((x) => [x.id, stName(x)]));
+  const sig = JSON.stringify([list, d.services]);
+  if (sig === ST.sig && ST.root.childElementCount) { stClock(); return; } // nothing changed: the map keeps its motion
+  ST.sig = sig;
+  const head = h("div", { class: `card st-hero ${ups === list.length ? "" : "some"}` },
+    h("div", { class: "st-top" },
+      h("span", { class: "st-live" }, h("span", { class: "dot live" }), "زنده"),
+      h("span", { class: "st-ago muted small" })),
+    list.length ? stMap(list) : null,
+    h("div", { class: "st-sum" }, list.length ? (ups === list.length ? `همهٔ ${num(list.length)} سرور پایدارند` : `${num(ups)} سرور پایدار، ${num(list.length - ups)} در حال ارتقا`) : "سروری برای نمایش نیست"));
+  const out = [head];
+  if (best) out.push(h("div", { class: "card st-best" }, h("div", { class: "st-best-ic" }, icon(IC.bolt)),
+    h("div", {}, h("div", { class: "muted small" }, "پیشنهاد الان"), h("b", {}, stName(best))), h("span", { style: "flex:1" }), stPill(best)));
+  const here = new Set((d.services || []).filter((v) => v.online && v.server).map((v) => v.server));
+  if (list.length) out.push(h("div", { class: "section-title" }, "سرورها"), h("div", { class: "st-list" }, list.map((x) => h("div", { class: `card st-row ${x.up ? "" : "upg"}` },
+    h("span", { class: "st-flag", "aria-hidden": "true" }, x.flag),
+    h("div", { class: "st-name" }, h("b", {}, x.name), here.has(x.id) ? h("small", { class: "st-here" }, "شما الان اینجایید") : x.best ? h("small", { class: "muted" }, "پیشنهاد الان") : null),
+    stPill(x)))));
+  const svs = (d.services || []).filter((v) => v.active);
+  if (svs.length) out.push(h("div", { class: "section-title" }, svs.length > 1 ? "سرویس‌های من" : "سرویس من"), ...svs.map((v) => h("div", { class: "card st-svc" },
+    h("div", { class: "st-svc-top" }, h("b", {}, v.name), v.online ? h("span", { class: "pill good" }, h("span", { class: "dot live" }), names[v.server] ? `وصل به ${names[v.server]}` : "وصل") : h("span", { class: "pill" }, "وصل نیست")),
+    h("div", { class: "st-svc-k" },
+      h("div", {}, h("small", { class: "muted" }, "مصرف امروز"), h("b", {}, size(v.today))),
+      h("div", {}, h("small", { class: "muted" }, "حجم مانده"), h("b", {}, v.left < 0 ? "نامحدود" : size(v.left))),
+      h("div", {}, h("small", { class: "muted" }, "روز مانده"), h("b", {}, v.until ? num(Math.max(0, Math.ceil((v.until - Date.now() / 1000) / 86400))) : "از اولین اتصال"))))));
+  out.push(h("p", { class: "muted small center" }, `هر ${num(d.every || 5)} ثانیه خودکار تازه می‌شود`));
+  ST.root.replaceChildren(...out);
+  stClock();
+}
+function stClock() {
+  const el = ST.root && ST.root.querySelector(".st-ago");
+  if (!el || !ST.data) return;
+  const ago = Math.max(0, Math.round(Date.now() / 1000 - ST.got));
+  el.textContent = ago < 2 ? "همین الان" : `${num(ago)} ثانیه پیش`;
+}
+async function stPoll() {
+  clearTimeout(ST.timer); ST.timer = 0;
+  if (tab !== "status") return;
+  if (!document.hidden) {
+    try { ST.data = await api("GET", "status"); ST.got = Date.now() / 1000; ST.err = ""; stDraw(); }
+    catch (e) { if (!ST.data) { ST.root && ST.root.replaceChildren(h("div", { class: "card empty" }, h("p", {}, e.message))); } }
+  }
+  if (tab === "status") ST.timer = setTimeout(stPoll, ((ST.data && ST.data.every) || 5) * 1000);
+}
+setInterval(() => { if (tab === "status" && !document.hidden) stClock(); }, 1000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && tab === "status") stPoll(); });
+function statusView() {
+  if (!ST.root) ST.root = h("div", { class: "st" });
+  ST.sig = ""; stDraw();
+  if (!ST.timer) setTimeout(stPoll, 0);
+  return [h("div", { class: "st-head" }, h("h2", {}, "وضعیت سرورها"), btn("بازگشت", "ghost", () => setTab("services"))), ST.root];
+}
+
 function render() {
   if (!state) { // management only (the store is closed)
     app.replaceChildren(h("header", { class: "hello" }, h("div", { class: "av" }, (role.first_name || "D").slice(0, 1)),
@@ -1145,7 +1252,7 @@ function render() {
     h("div", { class: "hello-t" }, h("p", {}, name ? `سلام ${name} 👋` : "سلام 👋"),
       h("h1", {}, state.logo && /^data:image\//.test(state.logo) ? h("img", { class: "brand-logo", src: state.logo, alt: "" }) : null, state.title || (state.reseller ? "فروشگاه" : "Dark VPN"))),
     h("button", { class: "wallet-chip", onclick: () => { tap(); setTab("wallet"); } }, icon(IC.wallet), h("span", {}, `${toman(state.toman || 0)}`)));
-  const body = tab === "manage" && role.manage && typeof manageView === "function" ? manageView() : ({ services, shop, wallet, panel: panelView, guide: guideView }[tab] || services)();
+  const body = tab === "manage" && role.manage && typeof manageView === "function" ? manageView() : ({ services, shop, wallet, panel: panelView, guide: guideView, status: statusView }[tab] || services)();
   const enter = render.last !== tab; render.last = tab; // a new tab slides in; a refresh of the same tab does not
   // A refresh of the same tab (data arriving in the background) keeps the
   // page where it is: same scroll, no entrance animations played again.
@@ -1180,7 +1287,8 @@ async function load(first = true) {
     }
   }
   if (first) layoutTabs();
-  try { state = await api("GET", "me"); render(); if (first) { loadPanels(); loadWheel(); } setTimeout(() => tour(tab === "manage" ? "manage" : "shop"), 600); }
+  if (first && new URLSearchParams(location.search).get("v") === "status") tab = "status";
+  try { state = await api("GET", "me"); render(); syncBack(); if (first) { loadPanels(); loadWheel(); } if (tab !== "status") setTimeout(() => tour(tab === "manage" ? "manage" : "shop"), 600); }
   catch (e) {
     if (!first) { toast(e.message); return; }
     if (role.manage) { state = null; tab = "manage"; render(); return; }

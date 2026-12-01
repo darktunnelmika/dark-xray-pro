@@ -50,7 +50,7 @@ var BotMenuButtons = []BotMenuButton{
 	{Key: "shop", Label: "🛍 خرید اشتراک"},
 	{Key: "wallet", Label: "👛 کیف پول", Note: "وقتی پرداخت کارتی یا کیف پول در دسترس است"},
 	{Key: "guide", Label: "📚 آموزش اتصال"},
-	{Key: "status", Label: "🌐 وضعیت سرورها"},
+	{Key: "status", Label: "🌐 وضعیت سرورها", Note: "صفحهٔ زندهٔ وضعیت سرورها در مینی‌اپ (بدون مینی‌اپ: متن وضعیت)؛ مخفی کردنش = خاموش"},
 	{Key: "invite", Label: "👥 دعوت دوستان", Note: "فقط در ربات اصلی و وقتی دعوت دوستان روشن است"},
 	{Key: "coupon", Label: "🎟 کد تخفیف"},
 	{Key: "wheel", Label: "🎡 گردونهٔ شانس", Note: "وقتی گردونه روشن است"},
@@ -58,7 +58,7 @@ var BotMenuButtons = []BotMenuButton{
 	{Key: "panel", Label: "💼 خرید پنل نمایندگی", Note: "فقط وقتی فروش پنل روشن است"},
 	{Key: "link", Label: "🔗 افزودن با لینک"},
 	{Key: "support", Label: "💬 پشتیبانی"},
-	{Key: "more", Label: "➕ بیشتر", Note: "وضعیت سرورها، کد تخفیف، افزودن با لینک و دعوت؛ فقط در چیدمان پیش‌فرض"},
+	{Key: "more", Label: "➕ بیشتر", Note: "کد تخفیف، افزودن با لینک و دعوت؛ فقط در چیدمان پیش‌فرض"},
 }
 
 func botLookKey(seller string) string {

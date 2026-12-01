@@ -498,39 +498,69 @@ func (b *Bot) showGuide(ctx context.Context, chat int64, os string) {
 // ---------- server status (customers) ----------
 
 func (b *Bot) showStatus(ctx context.Context, chat int64) {
-	nodes, _ := b.Store.Nodes(ctx)
-	now := b.now()
+	// Two states only (statuspage.go): stable, or upgrading while a server
+	// or its tunnel is down; never load, counts or addresses.
+	st := b.Store.StatusFor(ctx, b.Seller, chat)
 	var sb strings.Builder
 	sb.WriteString("🌐 <b>وضعیت سرورها</b>\n" + line + "\n")
-	up := 0
-	for _, n := range nodes {
-		name := n.Name
-		if name == "" {
-			name = n.ID
-		}
-		if n.Online(now) {
-			up++
-			load := ""
-			if n.Host != nil {
-				switch {
-				case n.Host.CPUPercent >= 85:
-					load = " · شلوغ"
-				case n.Host.CPUPercent >= 55:
-					load = " · متوسط"
-				default:
-					load = " · روان"
-				}
-			}
-			fmt.Fprintf(&sb, "🟢 %s%s\n", esc(name), load)
+	names := map[string]string{}
+	best := ""
+	for _, s := range st.Servers {
+		names[s.ID] = s.Flag + " " + esc(s.Name)
+		if s.Up {
+			fmt.Fprintf(&sb, "🟢 %s · پایدار\n", names[s.ID])
 		} else {
-			fmt.Fprintf(&sb, "🔴 %s · در دسترس نیست\n", esc(name))
+			fmt.Fprintf(&sb, "🔵 %s · در حال ارتقا\n", names[s.ID])
+		}
+		if s.Best {
+			best = names[s.ID]
 		}
 	}
-	if len(nodes) == 0 {
-		sb.WriteString("سروری ثبت نشده.\n")
+	if len(st.Servers) == 0 {
+		sb.WriteString("سروری برای نمایش نیست.\n")
 	}
-	fmt.Fprintf(&sb, "\n%s از %s سرور فعال · به‌روز: %s", faInt(int64(up)), faInt(int64(len(nodes))), faNum(now.In(tehran).Format("15:04")))
-	b.send(ctx, chat, sb.String(), &Keyboard{Rows: [][]Button{row(cbBtn("🔄 بروزرسانی", "status"), cbBtn("« منوی اصلی", "home"))}})
+	if best != "" {
+		sb.WriteString("\n⚡️ پیشنهاد الان: <b>" + best + "</b>")
+	}
+	for _, sv := range st.Services {
+		if sv.Online && names[sv.Server] != "" {
+			sb.WriteString("\n📍 الان وصل به: <b>" + names[sv.Server] + "</b>")
+			break
+		}
+	}
+	fmt.Fprintf(&sb, "\n🕐 به‌روز: %s", faNum(b.now().In(tehran).Format("15:04:05")))
+	var rows [][]Button
+	if u := b.statusURL(ctx); u != "" {
+		rows = append(rows, row(Button{Text: "📡 نمای زنده", WebApp: &WebApp{URL: u}, Style: "success"}))
+	}
+	rows = append(rows, row(cbBtn("🔄 بروزرسانی", "status"), cbBtn("« منوی اصلی", "home")))
+	b.send(ctx, chat, sb.String(), &Keyboard{Rows: rows})
+}
+
+// statusURL is the Mini App opened on its live status page ("" = no Mini App).
+func (b *Bot) statusURL(ctx context.Context) string {
+	u := b.miniURL(ctx)
+	if !strings.HasPrefix(u, "https://") {
+		return ""
+	}
+	u, frag, _ := strings.Cut(u, "#")
+	if strings.Contains(u, "?") {
+		u += "&v=status"
+	} else {
+		u += "?v=status"
+	}
+	if frag != "" {
+		u += "#" + frag
+	}
+	return u
+}
+
+// statusBtn opens the live status page, or the status card without a Mini App.
+func (b *Bot) statusBtn(ctx context.Context) Button {
+	if u := b.statusURL(ctx); u != "" {
+		return Button{Text: "🌐 وضعیت سرورها", WebApp: &WebApp{URL: u}}
+	}
+	return cbBtn("🌐 وضعیت سرورها", "status")
 }
 
 // starsPlans are the plans that can be paid from a wallet (toman, or

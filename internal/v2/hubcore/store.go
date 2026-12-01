@@ -132,6 +132,8 @@ type Store struct {
 	distDir string // dark-node and xray for installs and self-update
 	distSHA string
 	distMod time.Time
+
+	status statusCache // customers' live server status (statuspage.go)
 }
 
 // tmpDir is next to the database, so snapshots stay on the same disk.

@@ -3,6 +3,7 @@ package hubcore
 import (
 	"context"
 	"sort"
+	"time"
 
 	"github.com/darktunnelmika/dark-xray-pro/internal/v2/sub"
 )
@@ -22,23 +23,28 @@ func (s *Store) nodeScores(ctx context.Context) map[string]int {
 	}
 	now := s.now()
 	for _, n := range nodes {
-		switch {
-		case !n.Online(now):
-			out[n.ID] = downScore + 100
-		case !n.XrayRunning:
-			out[n.ID] = downScore
-		case n.Host != nil:
-			sc := n.Host.CPUPercent
-			if n.Host.RAMTotal > 0 {
-				sc += 25 * float64(n.Host.RAMUsed) / float64(n.Host.RAMTotal)
-			}
-			sc += float64(n.Host.OnlineUsers) / 5
-			out[n.ID] = int(sc)
-		default:
-			out[n.ID] = 50
-		}
+		out[n.ID] = nodeScore(n, now)
 	}
 	return out
+}
+
+// nodeScore rates one node: lower is better; downScore and above is down.
+func nodeScore(n NodeStatus, now time.Time) int {
+	switch {
+	case !n.Online(now):
+		return downScore + 100
+	case !n.XrayRunning:
+		return downScore
+	case n.Host != nil:
+		sc := n.Host.CPUPercent
+		if n.Host.RAMTotal > 0 {
+			sc += 25 * float64(n.Host.RAMUsed) / float64(n.Host.RAMTotal)
+		}
+		sc += float64(n.Host.OnlineUsers) / 5
+		return int(sc)
+	default:
+		return 50
+	}
 }
 
 // rankInbounds sorts each inbound's addresses by node health, ranks the

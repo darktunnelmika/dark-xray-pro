@@ -35,11 +35,11 @@ func TestMenuLeadsWithWhatTheCustomerNeeds(t *testing.T) {
 	}
 	first := func(m sent) string { return m.kb.Rows[0][0].Text }
 
-	// A new customer: a greeting, the pitch, and buying first; the less used
-	// buttons wait behind "more".
+	// A new customer: a greeting, the pitch, and buying first; the server
+	// status is in the menu, the less used buttons wait behind "more".
 	m := menu()
 	if !strings.Contains(m.text, "خوش آمدید") || !strings.Contains(m.text, "✨ <b>Dark VPN</b>") || first(m) != "🛍 خرید اشتراک" || hasButton(m.kb, "سرویس من") ||
-		!hasButton(m.kb, "بیشتر") || hasButton(m.kb, "وضعیت سرورها") || m.kb.Rows[0][0].Style != "success" {
+		!hasButton(m.kb, "بیشتر") || !hasButton(m.kb, "وضعیت سرورها") || m.kb.Rows[0][0].Style != "success" {
 		t.Fatalf("new customer: %q %+v", m.text, m.kb.Rows)
 	}
 	// The Mini App, when on, is the first and widest button.
@@ -47,9 +47,19 @@ func TestMenuLeadsWithWhatTheCustomerNeeds(t *testing.T) {
 	if m = menu(); m.kb.Rows[0][0].WebApp == nil || m.kb.Rows[0][0].WebApp.URL != "https://x/app/" || len(m.kb.Rows[0]) != 1 {
 		t.Fatalf("app button: %+v", m.kb.Rows)
 	}
+	// ... and the server status opens its live page there.
+	live := false
+	for _, r := range m.kb.Rows {
+		for _, x := range r {
+			live = live || (strings.Contains(x.Text, "وضعیت سرورها") && x.WebApp != nil && x.WebApp.URL == "https://x/app/?v=status")
+		}
+	}
+	if !live {
+		t.Fatalf("status button: %+v", m.kb.Rows)
+	}
 	_ = s.SetSetting(ctx, "miniapp", "")
 	b.Handle(ctx, cb(cust, "more"))
-	if mm := find(t, api.take(), cust, "بیشتر"); !hasButton(mm.kb, "وضعیت سرورها") || !hasButton(mm.kb, "کد تخفیف") {
+	if mm := find(t, api.take(), cust, "بیشتر"); hasButton(mm.kb, "وضعیت سرورها") || !hasButton(mm.kb, "کد تخفیف") {
 		t.Fatalf("more: %+v", mm.kb)
 	}
 	_ = s.PutTrialPolicy(ctx, hubcore.TrialPolicy{Enabled: true, GB: 1, Hours: 24, MaxIPs: 1})

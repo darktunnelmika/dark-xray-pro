@@ -457,6 +457,25 @@ func registerMiniApp(mux *http.ServeMux, s *Store) {
 		}
 		reply(w, map[string]any{"ok": true}, nil)
 	})
+	// The live server status (statuspage.go), polled every few seconds while
+	// the page is open: checked like every call, without writing anything.
+	mux.HandleFunc("GET /app/api/status", func(w http.ResponseWriter, r *http.Request) {
+		u, seller, err := s.verifyMiniUser(r.Context(), r.Header.Get("X-Init-Data"))
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusUnauthorized)
+			return
+		}
+		if !s.MiniAppOn(r.Context(), seller) {
+			http.Error(w, "the store is closed", http.StatusServiceUnavailable)
+			return
+		}
+		if s.TgBanned(r.Context(), seller, u.ID) {
+			http.Error(w, "⛔️ دسترسی شما به این فروشگاه محدود شده است.", http.StatusForbidden)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		reply(w, s.StatusFor(r.Context(), seller, u.ID), nil)
+	})
 	// The customer's own on/off for one service (custpause.go).
 	mux.HandleFunc("POST /app/api/service/power", func(w http.ResponseWriter, r *http.Request) {
 		u, ok := user(w, r)

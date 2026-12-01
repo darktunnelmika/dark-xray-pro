@@ -464,6 +464,7 @@ func (b *Bot) menuKB(ctx context.Context, chat int64, services int, ended []stri
 		add("wheel", styled(cbBtn("🎡 گردونهٔ شانس", "spin"), "primary"), false)
 	}
 	add("guide", cbBtn("📚 آموزش اتصال", "guide"), false)
+	add("status", b.statusBtn(ctx), false) // the live page in the Mini App (statuspage.go)
 	add("support", cbBtn("💬 پشتیبانی", "support"), false)
 	add("me", cbBtn("👤 حساب من", "me"), false)
 	if btn, ok := b.repSaleButton(ctx, chat); ok {
@@ -471,7 +472,6 @@ func (b *Bot) menuKB(ctx context.Context, chat int64, services int, ended []stri
 	}
 	list = append(list, b.growButtons(ctx, chat)...) // trial panel, reseller request (repgrow.go)
 	if custom {
-		add("status", cbBtn("🌐 وضعیت سرورها", "status"), false)
 		if b.Seller == "" && b.Store.ReferralPolicy(ctx).Enabled {
 			add("invite", cbBtn("👥 دعوت دوستان", "invite"), false)
 		}
@@ -559,11 +559,15 @@ func (b *Bot) menuSummary(views []hubcore.ClientView) string {
 // moreMenu holds the menu's less used buttons.
 func (b *Bot) moreMenu(ctx context.Context, chat int64) {
 	kb := &Keyboard{}
-	kb.Rows = append(kb.Rows, row(cbBtn("🌐 وضعیت سرورها", "status"), cbBtn("🎟 کد تخفیف", "cpn:")))
-	r := []Button{cbBtn("🔗 افزودن با لینک", "link")}
+	r := []Button{cbBtn("🎟 کد تخفیف", "cpn:"), cbBtn("🔗 افزودن با لینک", "link")}
 	if b.Seller == "" && b.Store.ReferralPolicy(ctx).Enabled {
 		r = append(r, cbBtn("👥 دعوت دوستان", "invite"))
 	}
-	kb.Rows = append(kb.Rows, r, row(cbBtn("« منوی اصلی", "home")))
-	b.send(ctx, chat, "➕ <b>بیشتر</b>\n"+line+"\n🌐 وضعیت سرورها: کدام کشورها الان آنلاین‌اند\n🎟 کد تخفیف: اگر کد دارید، اینجا بزنید\n🔗 افزودن با لینک: سرویسی که از جای دیگر گرفته‌اید را به این حساب وصل کنید", kb)
+	if len(r) > 2 {
+		kb.Rows = append(kb.Rows, r[:2], r[2:])
+	} else {
+		kb.Rows = append(kb.Rows, r)
+	}
+	kb.Rows = append(kb.Rows, row(cbBtn("« منوی اصلی", "home")))
+	b.send(ctx, chat, "➕ <b>بیشتر</b>\n"+line+"\n🎟 کد تخفیف: اگر کد دارید، اینجا بزنید\n🔗 افزودن با لینک: سرویسی که از جای دیگر گرفته‌اید را به این حساب وصل کنید", kb)
 }
