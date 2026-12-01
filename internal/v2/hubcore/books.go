@@ -541,11 +541,14 @@ func cardTail(number string) string {
 	return ""
 }
 
-// trafficBetween is what every server carried in [from, to) (UTC days).
+// noonDay is the first UTC day whose noon is at or after u: usage is kept
+// per UTC day, and a day belongs to the Persian month its noon falls in.
+func noonDay(u int64) string { return time.Unix(u+12*3600, 0).UTC().Format("2006-01-02") }
+
+// trafficBetween is what every server carried in [from, to).
 func (s *Store) trafficBetween(ctx context.Context, from, to int64) int64 {
 	var b int64
-	_ = s.ro.QueryRowContext(ctx, `SELECT COALESCE(SUM(up+down),0) FROM usage_daily WHERE day >= ? AND day < ?`,
-		time.Unix(from, 0).UTC().Format("2006-01-02"), time.Unix(to, 0).UTC().Format("2006-01-02")).Scan(&b)
+	_ = s.ro.QueryRowContext(ctx, `SELECT COALESCE(SUM(up+down),0) FROM usage_daily WHERE day >= ? AND day < ?`, noonDay(from), noonDay(to)).Scan(&b)
 	return b
 }
 
@@ -642,8 +645,7 @@ func (s *Store) bookMonths(ctx context.Context, month string) []BookMonth {
 		}
 	}
 	// Traffic per UTC day, bucketed by the Persian month of its noon.
-	if tr, err := s.ro.QueryContext(ctx, `SELECT day, SUM(up+down) FROM usage_daily WHERE day >= ? AND day < ? GROUP BY day`,
-		time.Unix(from, 0).UTC().Format("2006-01-02"), time.Unix(to, 0).UTC().Format("2006-01-02")); err == nil {
+	if tr, err := s.ro.QueryContext(ctx, `SELECT day, SUM(up+down) FROM usage_daily WHERE day >= ? AND day < ? GROUP BY day`, noonDay(from), noonDay(to)); err == nil {
 		for tr.Next() {
 			var day string
 			var bytes int64

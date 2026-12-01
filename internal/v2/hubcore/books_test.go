@@ -115,7 +115,7 @@ func TestBooks(t *testing.T) {
 		b.Tenants[0].Left != 1_000_000_000_000 || b.Tenants[0].PerTB != 2_000_000 || b.Tenants[0].MonthPaid != 4_000_000 {
 		t.Fatalf("tenant %+v", b.Tenants)
 	}
-	if len(b.Months) != 12 || b.Months[11].Month != month || b.Months[11].Income != b.Income || b.Months[11].Costs != b.Costs {
+	if len(b.Months) != 12 || b.Months[11].Month != month || b.Months[11].Income != b.Income || b.Months[11].Costs != b.Costs || b.Months[11].Traffic != b.Traffic {
 		t.Fatalf("months %+v", b.Months)
 	}
 
@@ -169,5 +169,30 @@ func TestBooks(t *testing.T) {
 	}
 	if err := s.DeleteFinEntry(ctx, server); err == nil {
 		t.Fatal("deleted twice")
+	}
+}
+
+// TestBooksTrafficMonthEdges: a UTC day of usage belongs to the Persian
+// month its noon falls in, the same in the month view and the year chart.
+func TestBooksTrafficMonthEdges(t *testing.T) {
+	s, _ := newStore(t)
+	ctx := context.Background()
+	from, to, err := jMonthRange("1405-09")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, last := noonDay(from), noonDay(to-86400)
+	before, after := noonDay(from-86400), noonDay(to)
+	for _, d := range []string{before, first, last, after} {
+		if _, err := s.db.Exec(`INSERT INTO usage_daily(email,node_id,day,up,down) VALUES('a','n',?,0,1000)`, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b, err := s.BooksMonth(ctx, "1405-09")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.Traffic != 2000 || b.Months[11].Traffic != 2000 {
+		t.Fatalf("month %d, chart %d (days %s %s %s %s)", b.Traffic, b.Months[11].Traffic, before, first, last, after)
 	}
 }
