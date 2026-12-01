@@ -765,7 +765,9 @@ func (s *Store) tenantBills(ctx context.Context, from, to int64) ([]TenantBill, 
 			return p
 		}
 		tb.PerGB = price(today)
-		charge := func(b int64, day string) int64 { return int64(math.Round(float64(b) * float64(price(day)) / bytesPerGB)) }
+		charge := func(b int64, day string) int64 {
+			return int64(math.Round(float64(b) * float64(price(day)) / bytesPerGB))
+		}
 		keys := make([]string, 0, len(days))
 		for d := range days {
 			keys = append(keys, d)
