@@ -45,7 +45,7 @@ func (b *Bot) repHubHome(ctx context.Context, chat int64, rep, role string) {
 		text += fmt.Sprintf("، %s واحد نامحدود", faInt(units))
 	}
 	text += forecastText(b.Store.RepForecast(ctx, rep, credit))
-	acct, onCredit := b.repCredit(ctx, rep)
+	acct, onCredit := b.creditAccount(ctx, rep)
 	if onCredit {
 		text += debtLine(acct)
 	}

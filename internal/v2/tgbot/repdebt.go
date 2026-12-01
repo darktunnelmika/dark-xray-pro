@@ -15,8 +15,8 @@ import (
 // card with a receipt the owner approves (books_debt.go). Resellers that
 // owe more than the owner's threshold are reminded every few days.
 
-// repCredit is the reseller's account when it is on credit with a price.
-func (b *Bot) repCredit(ctx context.Context, rep string) (hubcore.RepAccount, bool) {
+// creditAccount is the reseller's account when it is on credit with a price.
+func (b *Bot) creditAccount(ctx context.Context, rep string) (hubcore.RepAccount, bool) {
 	if b.Seller != "" || b.Store.RepFinMode(ctx, rep) != "credit" {
 		return hubcore.RepAccount{}, false
 	}
@@ -40,7 +40,7 @@ func debtLine(a hubcore.RepAccount) string {
 
 // repAccount shows a credit reseller its account.
 func (b *Bot) repAccount(ctx context.Context, chat int64, rep, role string) {
-	a, ok := b.repCredit(ctx, rep)
+	a, ok := b.creditAccount(ctx, rep)
 	if !ok {
 		b.send(ctx, chat, "حساب اعتباری برای این پنل فعال نیست.", repBackKB)
 		return
@@ -48,12 +48,12 @@ func (b *Bot) repAccount(ctx context.Context, chat int64, rep, role string) {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "💳 <b>حساب شما با دارک</b> — %s\n%s", esc(a.Name), line)
 	sb.WriteString(debtLine(a))
-	fmt.Fprintf(&sb, "\n\n📊 <b>این ماه</b>\n• مصرف: %s گیگ\n• مبلغ: %s تومان\n• پرداخت: %s تومان", faGB(a.MonthBytes), faMoney(a.MonthCharged), faMoney(a.MonthPaid))
+	fmt.Fprintf(&sb, "\n\n📊 <b>این ماه</b>\n• مصرف: %s گیگ\n• مبلغ: %s تومان\n• پرداخت: %s تومان", faGBWhole(a.MonthBytes), faMoney(a.MonthCharged), faMoney(a.MonthPaid))
 	fmt.Fprintf(&sb, "\n\n🏷 قیمت هر ترابایت: <b>%s تومان</b> (هر گیگ %s)", faMoney(a.PerTB), faMoney((a.PerTB+500)/1000))
 	if len(a.Subs) > 0 {
 		sb.WriteString("\nمصرف زیرفروشنده‌های شما هم روی همین حساب است.")
 	}
-	fmt.Fprintf(&sb, "\n📅 از %s تا امروز: %s گیگ مصرف، %s تومان، پرداخت‌شده %s تومان", faDate(dayUnix(a.Prices[0].From)), faGB(a.Bytes), faMoney(a.Charged), faMoney(a.Paid))
+	fmt.Fprintf(&sb, "\n📅 از %s تا امروز: %s گیگ مصرف، %s تومان، پرداخت‌شده %s تومان", faDate(dayUnix(a.Prices[0].From)), faGBWhole(a.Bytes), faMoney(a.Charged), faMoney(a.Paid))
 	if pays := b.Store.RepPayments(ctx, rep, 3); len(pays) > 0 {
 		sb.WriteString("\n\n🧾 <b>آخرین پرداخت‌ها</b>")
 		for _, p := range pays {
@@ -77,7 +77,7 @@ func (b *Bot) repDebtPay(ctx context.Context, chat int64, rep, role, how string)
 		b.send(ctx, chat, "پرداخت بدهی فقط با خود نماینده است.", repBackKB)
 		return
 	}
-	a, ok := b.repCredit(ctx, rep)
+	a, ok := b.creditAccount(ctx, rep)
 	if !ok {
 		b.send(ctx, chat, "حساب اعتباری برای این پنل فعال نیست.", repBackKB)
 		return
@@ -188,16 +188,13 @@ func (b *Bot) remindDebts(ctx context.Context) {
 	}
 	for _, a := range b.Store.DebtsToRemind(ctx) {
 		text := fmt.Sprintf("🔔 <b>یادآوری حساب</b>\n%s\nبدهی شما به دارک: <b>%s تومان</b>\nمصرف این ماه: %s گیگ (%s تومان)\n\nلطفاً بدهی را تسویه کنید؛ می‌توانید همین‌جا کارت‌به‌کارت بپردازید و رسید را بفرستید.",
-			line, faMoney(a.Balance), faGB(a.MonthBytes), faMoney(a.MonthCharged))
-		kb := &Keyboard{Rows: [][]Button{{Text: "💳 پرداخت بدهی", Data: "R:acct", Style: "success"}}}
+			line, faMoney(a.Balance), faGBWhole(a.MonthBytes), faMoney(a.MonthCharged))
+		kb := &Keyboard{Rows: [][]Button{{{Text: "💳 پرداخت بدهی", Data: "R:acct", Style: "success"}}}}
 		for _, c := range b.Store.TgRepOwners(ctx, a.ID) {
 			b.send(ctx, c, text, kb)
 		}
 	}
 }
-
-// faGB is bytes as GB (1024 MB), whole.
-func faGB(n int64) string { return faInt((n + 1<<29) >> 30) }
 
 // dayUnix is noon UTC of a Gregorian date (2006-01-02).
 func dayUnix(day string) int64 {
@@ -207,3 +204,6 @@ func dayUnix(day string) int64 {
 	}
 	return t.Add(12 * time.Hour).Unix()
 }
+
+// faGBWhole is bytes as whole GB (1024 MB).
+func faGBWhole(n int64) string { return faMoney((n + 1<<29) >> 30) }
