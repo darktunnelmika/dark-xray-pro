@@ -289,7 +289,7 @@ func TestTenantPricePerTB(t *testing.T) {
 		t.Fatal(err)
 	}
 	today := now.UTC().Format("2006-01-02")
-	if _, err := s.db.Exec(`INSERT INTO seller_usage_daily(seller,node_id,day,bytes) VALUES('~shop','n',?,?)`, today, int64(3)<<40); err != nil {
+	if _, err := s.db.Exec(`INSERT INTO seller_usage_daily(seller,node_id,day,bytes) VALUES('~shop','n',?,?)`, today, int64(3000)<<30); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.PutTenantPrice(ctx, "shop", today, 700_000); err != nil {
