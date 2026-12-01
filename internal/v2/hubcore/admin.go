@@ -272,7 +272,9 @@ func AdminHandlerWith(s *Store, adminToken, subBase string, ui http.Handler, ext
 					out["can_sell"] = rp.ParentID == ""
 					var mp bool
 					_ = s.ro.QueryRowContext(r.Context(), `SELECT manage_products FROM reps WHERE id=?`, rp.ID).Scan(&mp)
-					out["manage_products"] = mp && rp.ParentID == ""
+					// A sub-seller (a panel its reseller sold or made) sets its own
+					// plans when its reseller allows it (subplans.go, the default).
+					out["manage_products"] = mp && rp.ParentID == "" || rp.ParentID != "" && s.subMayPlan(r.Context(), rp.ID)
 					out["sub_seller"] = rp.ParentID != ""
 					if t, err := s.RepTermOf(r.Context(), rp.ID); err == nil {
 						out["term"] = t // repterm.go: the UI warns before and after the end
