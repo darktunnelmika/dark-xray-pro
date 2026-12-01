@@ -686,8 +686,8 @@ func (s *Store) bookMonths(ctx context.Context, month string) []BookMonth {
 	return out
 }
 
-// gib is how many bytes the panel calls a GB.
-const gib = 1 << 30
+// bytesPerGB is how many bytes the panel calls a GB.
+const bytesPerGB = 1 << 30
 
 // tenantPrices is a connected shop's price list, oldest first.
 func (s *Store) tenantPrices(ctx context.Context, tenant string) []TenantPrice {
@@ -765,7 +765,7 @@ func (s *Store) tenantBills(ctx context.Context, from, to int64) ([]TenantBill, 
 			return p
 		}
 		tb.PerGB = price(today)
-		charge := func(b int64, day string) int64 { return int64(math.Round(float64(b) * float64(price(day)) / gib)) }
+		charge := func(b int64, day string) int64 { return int64(math.Round(float64(b) * float64(price(day)) / bytesPerGB)) }
 		keys := make([]string, 0, len(days))
 		for d := range days {
 			keys = append(keys, d)
