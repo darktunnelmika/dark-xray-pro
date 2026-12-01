@@ -399,6 +399,27 @@ func TestRepAccounts(t *testing.T) {
 	if err != nil || len(w.Customers) != 2 || !w.Customers[0].Test || w.Customers[0].TopUps != 1_000_000_000 || w.Tests != 1_000_000_000 || w.Total != 50_000 || w.Customers[1].Imported != 50_000 {
 		t.Fatalf("wallets %+v %v", w, err)
 	}
+	// A panel it sold (named its seller) is on its account too, unless that
+	// panel is on credit itself.
+	exec(`INSERT INTO rep_resale(rep_id,allowed) VALUES('credy',1) ON CONFLICT(rep_id) DO UPDATE SET allowed=1`)
+	if err := s.SetPanelSeller(ctx, "cashy", "credy"); err != nil {
+		t.Fatal(err)
+	}
+	b, _ = s.BooksMonth(ctx, "")
+	for _, r := range b.Reps {
+		if r.ID == "credy" && (r.Charged != 840_000 || len(r.Panels) != 1) { // + cashy's 200 GB at 700,000 a TB
+			t.Fatalf("with its sold panel %+v", r)
+		}
+	}
+	if err := s.SetRepFinMode(ctx, "cashy", "credit"); err != nil {
+		t.Fatal(err)
+	}
+	b, _ = s.BooksMonth(ctx, "")
+	for _, r := range b.Reps {
+		if r.ID == "credy" && (r.Charged != 700_000 || len(r.Panels) != 0) {
+			t.Fatalf("a credit panel billed twice %+v", r)
+		}
+	}
 	if err := s.SetRepFinMode(ctx, "credy", "cash"); err != nil {
 		t.Fatal(err)
 	}

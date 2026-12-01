@@ -16,7 +16,9 @@ import (
 // traffic and its sub-sellers', at its own price per TB from a day on,
 // against the payments recorded for it). Credit added by hand changes
 // neither: a cash reseller's account is what it bought, a credit
-// reseller's is what it used.
+// reseller's is what it used. A credit reseller's traffic includes its
+// sub-sellers' and the panels it sold (named its seller), unless such a
+// panel is on credit itself.
 //
 // Telegram accounts marked as tests are left out of the books: their
 // wallet top-ups do not count and their balances are not money owed.
@@ -49,8 +51,9 @@ type RepPurchase struct {
 type RepAccount struct {
 	ID         string   `json:"id"`
 	Name       string   `json:"name"`
-	Mode       string   `json:"mode"` // cash | credit
-	Subs       []string `json:"subs"` // sub-sellers, whose traffic is on this account
+	Mode       string   `json:"mode"`   // cash | credit
+	Subs       []string `json:"subs"`   // sub-sellers, whose traffic is on this account
+	Panels     []string `json:"panels"` // panels it sold (named its seller), on this account while it is on credit
 	Clients    int      `json:"clients"`
 	MonthBytes int64    `json:"month_bytes"`
 	TodayBytes int64    `json:"today_bytes"`
@@ -152,10 +155,15 @@ func (s *Store) repAccounts(ctx context.Context, from, to int64) ([]RepAccount, 
 	if err != nil {
 		return nil, err
 	}
-	subs := map[string][]string{}
+	subs, panels := map[string][]string{}, map[string][]string{}
 	for _, r := range all {
 		if r.ParentID != "" {
 			subs[r.ParentID] = append(subs[r.ParentID], r.ID)
+		}
+	}
+	for panel, seller := range s.PanelSellers(ctx) {
+		if s.RepFinMode(ctx, panel) != "credit" {
+			panels[seller] = append(panels[seller], panel)
 		}
 	}
 	out := []RepAccount{}
@@ -166,6 +174,11 @@ func (s *Store) repAccounts(ctx context.Context, from, to int64) ([]RepAccount, 
 		a := RepAccount{ID: r.ID, Name: firstNonEmpty(r.Name, r.ID), Mode: s.RepFinMode(ctx, r.ID), Subs: subs[r.ID], Clients: r.Clients, Orders: []RepPurchase{}}
 		if a.Subs == nil {
 			a.Subs = []string{}
+		}
+		a.Panels = panels[r.ID]
+		sort.Strings(a.Panels)
+		if a.Panels == nil {
+			a.Panels = []string{}
 		}
 		for _, sub := range a.Subs {
 			for _, x := range all {
@@ -181,7 +194,11 @@ func (s *Store) repAccounts(ctx context.Context, from, to int64) ([]RepAccount, 
 		} else {
 			a.Prices = []TenantPrice{}
 		}
-		m, err := s.meter(ctx, append([]string{r.ID}, a.Subs...), a.Prices, from, to)
+		sellers := append([]string{r.ID}, a.Subs...)
+		if a.Mode == "credit" {
+			sellers = append(sellers, a.Panels...)
+		}
+		m, err := s.meter(ctx, sellers, a.Prices, from, to)
 		if err != nil {
 			return nil, err
 		}

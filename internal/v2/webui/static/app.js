@@ -5591,6 +5591,13 @@ async function viewFinance() {
   const day = (u) => new Intl.DateTimeFormat(fa ? "fa-IR" : "en-GB", { dateStyle: "medium" }).format(new Date(u * 1000));
   const dayName = (d) => new Intl.DateTimeFormat(fa ? "fa-IR" : "en-GB", { dateStyle: "medium" }).format(new Date(`${d}T12:00:00Z`));
   const isoDay = (u) => new Date((u + 12600) * 1000).toISOString().slice(0, 10);
+  // The date fields are the browser's own (Gregorian); each shows its Persian day under it.
+  const jalaliOf = (input) => {
+    const out = h("span", {});
+    const put = () => { out.textContent = input.value ? `${fa ? "روز " : ""}${dayName(input.value)}` : ""; };
+    input.addEventListener("input", put); put();
+    return out;
+  };
   const SRC = { shop: T("فروشگاه ربات", "Bot store"), wallet: T("کیف پول مشتری‌ها", "Customers' wallets"), panel: T("خرید نماینده‌ها (کارت)", "Resellers' purchases (card)"),
     rep_wallet: T("کیف پول نماینده‌ها", "Resellers' wallets"), rep: T("پرداخت نماینده‌های اعتباری", "Credit resellers' payments"), payment: T("پرداخت ثبت‌شده (قدیمی)", "Recorded payments (old)"),
     income: T("درآمد دیگر", "Other income"), tenant: T("فروشگاه‌های متصل", "Connected shops"), cost: T("هزینه", "Cost") };
@@ -5627,7 +5634,7 @@ async function viewFinance() {
     const body = kind === "cost" ? [h("div", { class: "two" }, field(T("نوع هزینه", "Kind"), cat), field(T("سرور", "Server"), node)),
       h("div", { class: "two" }, field(T("مبلغ", "Amount"), amount), field(T("واحد", "Currency"), cur)),
       h("label", { class: "check" }, monthly, T("هر ماه تکرار شود (اجاره سرور)", "Repeats every month (server rent)")),
-      field(T("تا تاریخ (خالی = ادامه دارد)", "Until (empty = ongoing)"), until, T("هزینهٔ دلاری ماهانه با نرخ دلار همان ماه حساب می‌شود.", "A monthly dollar cost uses each month's dollar rate."))]
+      field(T("تا تاریخ (خالی = ادامه دارد)", "Until (empty = ongoing)"), until, h("span", {}, jalaliOf(until), " · ", T("هزینهٔ دلاری ماهانه با نرخ دلار همان ماه حساب می‌شود.", "A monthly dollar cost uses each month's dollar rate.")))]
       : [h("div", { class: "two" }, field(kind === "income" ? T("از طرف", "From") : kind === "tenant" ? T("فروشگاه", "Shop") : T("نماینده", "Reseller"), who), field(T("مبلغ (تومان)", "Amount (toman)"), amount))];
     const [save, err] = saveBtn(T("ثبت", "Save"), async () => {
       const x = { kind, unix: unixOf(date.value), note: note.value.trim() };
@@ -5638,7 +5645,7 @@ async function viewFinance() {
       await guarded(() => api(e.id ? "PUT" : "POST", `/api/v2/admin/finance/entries${e.id ? `/${e.id}` : ""}`, x));
     });
     const title = { cost: T("ثبت هزینه", "Add a cost"), income: T("ثبت درآمد دیگر", "Add other income"), tenant: T("ثبت پرداخت فروشگاه متصل", "A connected shop's payment"), rep: T("ثبت پرداخت نماینده", "A reseller's payment") }[kind];
-    openModal(e.id ? T("ویرایش", "Edit") : title, h("div", { class: "form" }, field(T("تاریخ", "Date"), date), ...body, field(T("توضیح", "Note"), note), err), [save]);
+    openModal(e.id ? T("ویرایش", "Edit") : title, h("div", { class: "form" }, field(T("تاریخ", "Date"), date, jalaliOf(date)), ...body, field(T("توضیح", "Note"), note), err), [save]);
   };
   // A price per TB from a day on (a credit reseller's or a connected shop's); the first starts the bill.
   const priceForm = (x, rep) => {
@@ -5662,7 +5669,7 @@ async function viewFinance() {
     openModal(T(`قیمت ${x.name}`, `${x.name}: price`), h("div", { class: "form" },
       h("p", { class: "small muted" }, x.prices.length ? T("قیمت جدید از روزی که انتخاب می‌کنید به بعد حساب می‌شود؛ روزهای قبل با قیمت خودشان می‌مانند.", "A new price counts from the day you pick; earlier days keep theirs.")
         : T(`اولین قیمت، شروع حساب است: مصرف ${rep ? "این نماینده و زیرفروشنده‌هایش" : "کاربرهای این فروشگاه"} از آن روز به بعد حساب می‌شود. هر ترابایت = ۱۰۰۰ گیگ.`, "The first price starts the bill: traffic counts from that day on. 1 TB = 1000 GB.")),
-      h("div", { class: "two" }, field(T("از روز", "From"), from), h("label", {}, h("span", {}, T("قیمت هر ترابایت (تومان)", "Price per TB (toman)")), per, hint)), list, err), [save]);
+      h("div", { class: "two" }, field(T("از روز", "From"), from, jalaliOf(from)), h("label", {}, h("span", {}, T("قیمت هر ترابایت (تومان)", "Price per TB (toman)")), per, hint)), list, err), [save]);
   };
 
   // ---- small pieces ----
@@ -5740,7 +5747,8 @@ async function viewFinance() {
         h("span", { class: "muted" }, day(o.unix)), h("span", {}, o.kind === "wallet" ? T("شارژ کیف پول", "Wallet") : o.bytes ? tb(o.bytes) : T("پنل", "Panel")),
         h("b", { class: "num" }, money(o.price)), h("span", { class: `badge ${o.card ? "good" : ""}` }, o.card ? T("کارت", "card") : T("کیف پول", "wallet"))))) : h("p", { class: "bk-note" }, T("این نماینده هنوز از ربات خریدی نکرده.", "No bot purchases yet."))],
     repDaily(x),
-    x.subs.length ? h("p", { class: "bk-note" }, T(`زیرفروشنده‌ها (مصرفشان روی همین حساب است): ${x.subs.join("، ")}`, `Sub-sellers (on this account): ${x.subs.join(", ")}`)) : null);
+    x.subs.length ? h("p", { class: "bk-note" }, T(`زیرفروشنده‌ها (مصرفشان روی همین حساب است): ${x.subs.join("، ")}`, `Sub-sellers (on this account): ${x.subs.join(", ")}`)) : null,
+    x.panels && x.panels.length ? h("p", { class: "bk-note" }, T(`پنل‌هایی که فروخته (${x.mode === "credit" ? "مصرفشان روی همین حساب است" : "اگر اعتباری شود، مصرفشان روی همین حساب می‌آید"}): ${x.panels.join("، ")}`, `Panels it sold: ${x.panels.join(", ")}`)) : null);
   const repRow = (x) => {
     const det = h("div", { class: "bk-row-more", hidden: true });
     const owe = x.mode === "credit" && x.prices.length;
