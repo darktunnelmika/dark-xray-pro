@@ -1,0 +1,173 @@
+package hubcore
+
+import (
+	"context"
+	"testing"
+)
+
+func TestJalaliMonths(t *testing.T) {
+	for _, m := range []string{"1404-12", "1405-01", "1405-06", "1405-07", "1405-09", "1406-12"} {
+		from, to, err := jMonthRange(m)
+		if err != nil || to <= from {
+			t.Fatalf("%s: %d %d %v", m, from, to, err)
+		}
+		if got := jMonthOf(from); got != m {
+			t.Fatalf("%s starts in %s", m, got)
+		}
+		if got := jMonthOf(to - 1); got != m {
+			t.Fatalf("%s ends in %s", m, got)
+		}
+		if got := jMonthOf(to); got != jMonthShift(m, 1) {
+			t.Fatalf("after %s comes %s, not %s", m, got, jMonthShift(m, 1))
+		}
+		if days := (to - from) / 86400; days < 29 || days > 31 {
+			t.Fatalf("%s has %d days", m, days)
+		}
+	}
+	if jMonthShift("1405-01", -1) != "1404-12" || jMonthShift("1404-12", 1) != "1405-01" {
+		t.Fatal("months roll over the year")
+	}
+}
+
+// TestBooks: the owner's money in a month comes from the main store's card
+// orders, wallet top-ups and panel sales, plus what is entered by hand;
+// a reseller's sales and wallet-paid orders are not the owner's new money;
+// a monthly cost repeats; a row set aside stops counting; a connected
+// shop's bought traffic is set against what its users used.
+func TestBooks(t *testing.T) {
+	s, now := newStore(t)
+	ctx := context.Background()
+	seed(t, s)
+	at := now.Unix()
+	month := jMonthOf(at)
+	exec := func(q string, args ...any) int64 {
+		t.Helper()
+		r, err := s.db.Exec(q, args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id, _ := r.LastInsertId()
+		return id
+	}
+	card := exec(`INSERT INTO pay_cards(seller,number,holder,bank) VALUES('','6037991234567890','Owner','Melli')`)
+	order := exec(`INSERT INTO orders(product_id,seller,buyer,amount,status,created_unix,done_unix,method) VALUES('p','', 'sara',100000,'fulfilled',?,?,'manual')`, at, at)
+	exec(`INSERT INTO pay_card_use(ref,seller,card_id,amount,state,unix,last4) VALUES(?, '', ?, 100000, 'paid', ?, '1111')`, OrderRef(order), card, at)
+	exec(`INSERT INTO orders(product_id,seller,amount,status,created_unix,done_unix,method) VALUES('p','',50000,'fulfilled',?,?,'wallet')`, at, at)
+	exec(`INSERT INTO orders(product_id,seller,amount,status,created_unix,done_unix,method) VALUES('p','ali',70000,'fulfilled',?,?,'manual')`, at, at)
+	exec(`INSERT INTO orders(product_id,seller,amount,status,created_unix,done_unix,method) VALUES('p','',80000,'cancelled',?,?,'manual')`, at, at)
+	topup := exec(`INSERT INTO toman_topups(seller,chat_id,amount,status,created_unix,done_unix) VALUES('',7,200000,'approved',?,?)`, at, at)
+	exec(`INSERT INTO toman_topups(seller,chat_id,amount,status,created_unix,done_unix) VALUES('ali',7,90000,'approved',?,?)`, at, at)
+	exec(`INSERT INTO rep_orders(unix,chat_id,kind,rep_id,package,gb,price,status,receipt,decided_unix,seller) VALUES(?,9,'new','bob','p',10,300000,'approved','r.jpg',?,'')`, at, at)
+	exec(`INSERT INTO rep_orders(unix,chat_id,kind,rep_id,package,gb,price,status,receipt,decided_unix,seller) VALUES(?,9,'topup','bob','p',10,40000,'approved','',?,'')`, at, at)
+
+	if err := s.SetUSDRate(ctx, 100000); err != nil {
+		t.Fatal(err)
+	}
+	server, err := s.PutFinEntry(ctx, "boss", FinEntry{Unix: at, Kind: "cost", Category: "server", NodeID: "de-1", Currency: "usd", Foreign: 10, Monthly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.PutFinEntry(ctx, "boss", FinEntry{Unix: at, Kind: "cost", Category: "domain", Amount: 500000}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.PutFinEntry(ctx, "boss", FinEntry{Kind: "cost", Category: "server", NodeID: "nowhere", Amount: 1}); err == nil {
+		t.Fatal("a cost for an unknown server")
+	}
+
+	// A connected shop: it bought 2 TB for 4,000,000 and its users used 1 TB.
+	exec(`INSERT INTO tenants(id,name,created_unix) VALUES('shop','Shop',?)`, at)
+	if err := s.PutClient(ctx, Client{Email: "t1", Enabled: true, VolumeBytes: -1, Inbounds: []string{"de-vless"}}); err != nil {
+		t.Fatal(err)
+	}
+	exec(`UPDATE clients SET rep_id='~shop' WHERE email='t1'`)
+	day := now.UTC().Format("2006-01-02")
+	exec(`INSERT INTO usage_daily(email,node_id,day,up,down) VALUES('t1','de-1',?,400000000000,600000000000)`, day)
+	if _, err := s.PutFinEntry(ctx, "boss", FinEntry{Unix: at, Kind: "tenant", Party: "nobody", Bytes: 1, Amount: 1}); err == nil {
+		t.Fatal("a purchase for an unknown shop")
+	}
+	if _, err := s.PutFinEntry(ctx, "boss", FinEntry{Unix: at, Kind: "tenant", Party: "shop", Bytes: 2_000_000_000_000, Amount: 4_000_000}); err != nil {
+		t.Fatal(err)
+	}
+
+	b, err := s.BooksMonth(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.Month != month || b.Current != month {
+		t.Fatalf("month %s current %s want %s", b.Month, b.Current, month)
+	}
+	want := map[string]int64{"shop": 100000, "wallet": 200000, "panel": 300000, "tenant": 4_000_000}
+	for k, v := range want {
+		if b.BySource[k] != v {
+			t.Fatalf("%s: %d want %d (%v)", k, b.BySource[k], v, b.BySource)
+		}
+	}
+	if b.Income != 4_600_000 || b.Costs != 1_500_000 || b.Profit != 3_100_000 {
+		t.Fatalf("income %d costs %d profit %d", b.Income, b.Costs, b.Profit)
+	}
+	if b.ByCat["server"] != 1_000_000 || b.ByCat["domain"] != 500_000 {
+		t.Fatalf("costs by kind %v", b.ByCat)
+	}
+	if len(b.ByCard) != 1 || b.ByCard[0].Card != "7890" || b.ByCard[0].Amount != 100000 || b.ByCard[0].Holder != "Owner" {
+		t.Fatalf("by card %+v", b.ByCard)
+	}
+	if len(b.Tenants) != 1 || b.Tenants[0].Bought != 2_000_000_000_000 || b.Tenants[0].Used != 1_000_000_000_000 ||
+		b.Tenants[0].Left != 1_000_000_000_000 || b.Tenants[0].PerTB != 2_000_000 || b.Tenants[0].MonthPaid != 4_000_000 {
+		t.Fatalf("tenant %+v", b.Tenants)
+	}
+	if len(b.Months) != 12 || b.Months[11].Month != month || b.Months[11].Income != b.Income || b.Months[11].Costs != b.Costs {
+		t.Fatalf("months %+v", b.Months)
+	}
+
+	// A receipt sent twice: set aside, it stops counting; back, it counts.
+	if err := s.SetFinVoid(ctx, "boss", TopupRef(topup), "same receipt as #3", true); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ = s.BooksMonth(ctx, ""); b.Income != 4_400_000 || b.BySource["wallet"] != 0 {
+		t.Fatalf("set aside: %d %v", b.Income, b.BySource)
+	}
+	if err := s.SetFinVoid(ctx, "boss", TopupRef(topup), "", false); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ = s.BooksMonth(ctx, ""); b.Income != 4_600_000 {
+		t.Fatalf("counted again: %d", b.Income)
+	}
+	if err := s.SetFinVoid(ctx, "boss", "x:1", "", true); err == nil {
+		t.Fatal("only automatic rows are set aside")
+	}
+
+	// Next month: only the monthly server cost, at the dollar rate of the day.
+	next := jMonthShift(month, 1)
+	if b, err = s.BooksMonth(ctx, next); err != nil || b.Income != 0 || b.Costs != 1_000_000 {
+		t.Fatalf("next month: %d %d %v", b.Income, b.Costs, err)
+	}
+	_ = s.SetUSDRate(ctx, 120000)
+	if b, _ = s.BooksMonth(ctx, next); b.Costs != 1_200_000 {
+		t.Fatalf("new dollar rate: %d", b.Costs)
+	}
+	// A rate set in a later month leaves the closed month alone.
+	saved := *now
+	*now = now.AddDate(0, 0, 40)
+	_ = s.SetUSDRate(ctx, 150000)
+	if b, _ = s.BooksMonth(ctx, month); b.Costs != 1_700_000 || b.USDRate != 120000 {
+		t.Fatalf("closed month changed: %d at %d", b.Costs, b.USDRate)
+	}
+	*now = saved
+	// Stopped before the next month: it no longer counts there.
+	e := FinEntry{ID: server, Unix: at, Kind: "cost", Category: "server", NodeID: "de-1", Currency: "usd", Foreign: 10, Monthly: true, Until: at + 1}
+	if _, err := s.PutFinEntry(ctx, "boss", e); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ = s.BooksMonth(ctx, next); b.Costs != 0 {
+		t.Fatalf("stopped cost still counts: %d", b.Costs)
+	}
+	if b, _ = s.BooksMonth(ctx, ""); b.Costs != 1_700_000 {
+		t.Fatalf("this month at the new rate: %d", b.Costs)
+	}
+	if err := s.DeleteFinEntry(ctx, server); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteFinEntry(ctx, server); err == nil {
+		t.Fatal("deleted twice")
+	}
+}

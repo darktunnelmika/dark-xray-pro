@@ -1,0 +1,761 @@
+package hubcore
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"math"
+	"net/http"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// The books (دفتر مالی): every toman the owner takes in, read from where it
+// already lands — the main store's card orders, wallet top-ups, panel and
+// credit sales to resellers, payments recorded the old way — plus what is
+// entered by hand: costs (servers, tunnels, domains; once or every month,
+// in toman or dollars), what connected shops pay for the traffic they buy,
+// and other income. A month (Persian calendar, Tehran time) sets income
+// against costs and the traffic every server carried.
+//
+// Only the owner's own money counts: a reseller's bot sells for the
+// reseller, and a purchase paid from a wallet spent money already counted
+// when the wallet was topped up. A row that is not real money (a receipt
+// sent twice) can be set aside without changing the order itself.
+
+const booksSchema = `
+CREATE TABLE IF NOT EXISTS fin_entries (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  unix INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  category TEXT NOT NULL DEFAULT '',
+  party TEXT NOT NULL DEFAULT '',
+  node_id TEXT NOT NULL DEFAULT '',
+  amount INTEGER NOT NULL DEFAULT 0,
+  currency TEXT NOT NULL DEFAULT 'toman',
+  foreign_amount REAL NOT NULL DEFAULT 0,
+  rate INTEGER NOT NULL DEFAULT 0,
+  bytes INTEGER NOT NULL DEFAULT 0,
+  monthly INTEGER NOT NULL DEFAULT 0,
+  until_unix INTEGER NOT NULL DEFAULT 0,
+  note TEXT NOT NULL DEFAULT '',
+  actor TEXT NOT NULL DEFAULT '',
+  created_unix INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS fin_entries_unix ON fin_entries(unix);
+CREATE TABLE IF NOT EXISTS fin_void (
+  ref TEXT PRIMARY KEY,
+  unix INTEGER NOT NULL,
+  actor TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT ''
+);`
+
+func (s *Store) ensureBooksSchema() error {
+	_, err := s.db.Exec(booksSchema)
+	return err
+}
+
+// FinEntry is a row entered by hand.
+type FinEntry struct {
+	ID       int64   `json:"id"`
+	Unix     int64   `json:"unix"`
+	Kind     string  `json:"kind"`     // cost | income | tenant
+	Category string  `json:"category"` // cost: server | tunnel | domain | other
+	Party    string  `json:"party"`    // tenant: its id; otherwise who paid or was paid
+	NodeID   string  `json:"node_id"`  // cost: the server it is for
+	Amount   int64   `json:"amount"`   // toman (a dollar entry: what it came to)
+	Currency string  `json:"currency"` // toman | usd
+	Foreign  float64 `json:"foreign"`  // usd: the dollar amount
+	Rate     int64   `json:"rate"`     // usd: toman per dollar used
+	Bytes    int64   `json:"bytes"`    // tenant: traffic bought
+	Monthly  bool    `json:"monthly"`  // cost: repeats every month from Unix
+	Until    int64   `json:"until"`    // monthly: last day it counts (0 = ongoing)
+	Note     string  `json:"note"`
+	Actor    string  `json:"actor"`
+}
+
+var finCostCats = map[string]bool{"server": true, "tunnel": true, "domain": true, "other": true}
+
+const finEntryCols = `id,unix,kind,category,party,node_id,amount,currency,foreign_amount,rate,bytes,monthly,until_unix,note,actor`
+
+func scanFinEntry(sc interface{ Scan(...any) error }) (FinEntry, error) {
+	var e FinEntry
+	err := sc.Scan(&e.ID, &e.Unix, &e.Kind, &e.Category, &e.Party, &e.NodeID, &e.Amount, &e.Currency, &e.Foreign, &e.Rate, &e.Bytes, &e.Monthly, &e.Until, &e.Note, &e.Actor)
+	return e, err
+}
+
+// The dollar rate is kept per Persian month: a rate applies from the month
+// it is set in onward, so a closed month keeps the rate it had.
+func (s *Store) usdRates(ctx context.Context) map[string]int64 {
+	m := map[string]int64{}
+	_ = json.Unmarshal([]byte(s.Setting(ctx, "fin_usd_rates")), &m)
+	return m
+}
+
+// USDRateFor is the dollar rate (toman) of a month; 0 = never set.
+func (s *Store) USDRateFor(ctx context.Context, month string) int64 {
+	best, rate := "", int64(0)
+	for k, v := range s.usdRates(ctx) {
+		if k <= month && k > best {
+			best, rate = k, v
+		}
+	}
+	return rate
+}
+
+// USDRate is this month's dollar rate.
+func (s *Store) USDRate(ctx context.Context) int64 {
+	return s.USDRateFor(ctx, jMonthOf(s.now().Unix()))
+}
+
+// SetUSDRate sets the dollar rate from this month on.
+func (s *Store) SetUSDRate(ctx context.Context, rate int64) error {
+	if rate < 0 || rate > 100_000_000 {
+		return ErrInvalid
+	}
+	m := s.usdRates(ctx)
+	m[jMonthOf(s.now().Unix())] = rate
+	b, _ := json.Marshal(m)
+	return s.SetSetting(ctx, "fin_usd_rates", string(b))
+}
+
+// PutFinEntry adds (ID 0) or changes a hand-made row.
+func (s *Store) PutFinEntry(ctx context.Context, actor string, e FinEntry) (int64, error) {
+	e.Note, e.Party, e.Category = strings.TrimSpace(e.Note), strings.TrimSpace(e.Party), strings.TrimSpace(e.Category)
+	if e.Unix == 0 {
+		e.Unix = s.now().Unix()
+	}
+	if len(e.Note) > 300 || len(e.Party) > 80 || e.Unix < 0 || e.Unix > s.now().AddDate(1, 0, 0).Unix() {
+		return 0, ErrInvalid
+	}
+	switch e.Kind {
+	case "cost":
+		if e.Category == "" {
+			e.Category = "other"
+		}
+		if !finCostCats[e.Category] {
+			return 0, fmt.Errorf("%w: unknown cost type", ErrInvalid)
+		}
+		if e.NodeID != "" {
+			var x int
+			if s.ro.QueryRowContext(ctx, `SELECT 1 FROM nodes WHERE id=?`, e.NodeID).Scan(&x) != nil {
+				return 0, fmt.Errorf("%w: unknown server", ErrInvalid)
+			}
+		}
+		e.Bytes = 0
+	case "tenant":
+		var x int
+		if s.ro.QueryRowContext(ctx, `SELECT 1 FROM tenants WHERE id=?`, e.Party).Scan(&x) != nil {
+			return 0, fmt.Errorf("%w: unknown connected shop", ErrInvalid)
+		}
+		if e.Bytes < 0 || e.Bytes > 1<<62/2 {
+			return 0, ErrInvalid
+		}
+		e.Monthly, e.Until, e.NodeID, e.Category = false, 0, "", ""
+	case "income":
+		e.Monthly, e.Until, e.NodeID, e.Bytes = false, 0, "", 0
+	default:
+		return 0, fmt.Errorf("%w: unknown entry kind", ErrInvalid)
+	}
+	switch e.Currency {
+	case "", "toman":
+		e.Currency, e.Foreign, e.Rate = "toman", 0, 0
+	case "usd":
+		if e.Foreign <= 0 || e.Foreign > 1e7 {
+			return 0, fmt.Errorf("%w: write the dollar amount", ErrInvalid)
+		}
+		if e.Rate <= 0 {
+			e.Rate = s.USDRate(ctx)
+		}
+		if e.Rate <= 0 {
+			return 0, fmt.Errorf("%w: set the dollar rate first", ErrInvalid)
+		}
+		e.Amount = int64(math.Round(e.Foreign * float64(e.Rate)))
+	default:
+		return 0, fmt.Errorf("%w: unknown currency", ErrInvalid)
+	}
+	if e.Amount < 0 || e.Amount > 1e13 || e.Amount == 0 && e.Kind != "tenant" {
+		return 0, fmt.Errorf("%w: write the amount", ErrInvalid)
+	}
+	if e.Kind == "tenant" && e.Amount == 0 && e.Bytes == 0 {
+		return 0, fmt.Errorf("%w: write the traffic bought or the amount paid", ErrInvalid)
+	}
+	if !e.Monthly {
+		e.Until = 0
+	} else if e.Until != 0 && e.Until < e.Unix {
+		return 0, fmt.Errorf("%w: the end is before the start", ErrInvalid)
+	}
+	if e.ID == 0 {
+		r, err := s.db.ExecContext(ctx, `INSERT INTO fin_entries(unix,kind,category,party,node_id,amount,currency,foreign_amount,rate,bytes,monthly,until_unix,note,actor,created_unix)
+VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, e.Unix, e.Kind, e.Category, e.Party, e.NodeID, e.Amount, e.Currency, e.Foreign, e.Rate, e.Bytes, e.Monthly, e.Until, e.Note, actor, s.now().Unix())
+		if err != nil {
+			return 0, err
+		}
+		return r.LastInsertId()
+	}
+	r, err := s.db.ExecContext(ctx, `UPDATE fin_entries SET unix=?,kind=?,category=?,party=?,node_id=?,amount=?,currency=?,foreign_amount=?,rate=?,bytes=?,monthly=?,until_unix=?,note=?,actor=? WHERE id=?`,
+		e.Unix, e.Kind, e.Category, e.Party, e.NodeID, e.Amount, e.Currency, e.Foreign, e.Rate, e.Bytes, e.Monthly, e.Until, e.Note, actor, e.ID)
+	if err != nil {
+		return 0, err
+	}
+	if n, _ := r.RowsAffected(); n == 0 {
+		return 0, ErrNotFound
+	}
+	return e.ID, nil
+}
+
+// DeleteFinEntry removes a hand-made row.
+func (s *Store) DeleteFinEntry(ctx context.Context, id int64) error {
+	r, err := s.db.ExecContext(ctx, `DELETE FROM fin_entries WHERE id=?`, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := r.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// SetFinVoid sets an automatic row aside (on) or counts it again (off).
+func (s *Store) SetFinVoid(ctx context.Context, actor, ref, note string, on bool) error {
+	if !finRefRE(ref) {
+		return ErrInvalid
+	}
+	if !on {
+		_, err := s.db.ExecContext(ctx, `DELETE FROM fin_void WHERE ref=?`, ref)
+		return err
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO fin_void(ref,unix,actor,note) VALUES(?,?,?,?) ON CONFLICT(ref) DO UPDATE SET note=excluded.note, actor=excluded.actor`,
+		ref, s.now().Unix(), actor, strings.TrimSpace(note))
+	return err
+}
+
+func finRefRE(ref string) bool {
+	kind, id, ok := strings.Cut(ref, ":")
+	if !ok || (kind != "o" && kind != "t" && kind != "r" && kind != "l") {
+		return false
+	}
+	n, err := strconv.ParseInt(id, 10, 64)
+	return err == nil && n > 0
+}
+
+// ---- months ----
+
+// jalaliToGregorian is the Gregorian date of a Persian calendar date.
+func jalaliToGregorian(jy, jm, jd int) (int, int, int) {
+	jy += 1595
+	days := -355668 + 365*jy + (jy/33)*8 + ((jy%33)+3)/4 + jd
+	if jm < 7 {
+		days += (jm - 1) * 31
+	} else {
+		days += (jm-7)*30 + 186
+	}
+	gy := 400 * (days / 146097)
+	days %= 146097
+	if days > 36524 {
+		days--
+		gy += 100 * (days / 36524)
+		days %= 36524
+		if days >= 365 {
+			days++
+		}
+	}
+	gy += 4 * (days / 1461)
+	days %= 1461
+	if days > 365 {
+		gy += (days - 1) / 365
+		days = (days - 1) % 365
+	}
+	gd := days + 1
+	feb := 28
+	if gy%4 == 0 && gy%100 != 0 || gy%400 == 0 {
+		feb = 29
+	}
+	months := []int{31, feb, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}
+	gm := 0
+	for gm < 12 && gd > months[gm] {
+		gd -= months[gm]
+		gm++
+	}
+	return gy, gm + 1, gd
+}
+
+// jMonth is a Persian calendar month, "1405-09".
+func jMonthOf(unix int64) string {
+	t := time.Unix(unix+tehranOffset, 0).UTC()
+	jy, jm, _ := toJalali(t.Year(), int(t.Month()), t.Day())
+	return fmt.Sprintf("%04d-%02d", jy, jm)
+}
+
+// jMonthRange is the start of a Persian month and of the next, as Unix times
+// of Tehran midnight.
+func jMonthRange(month string) (from, to int64, err error) {
+	var jy, jm int
+	if _, e := fmt.Sscanf(month, "%d-%d", &jy, &jm); e != nil || jy < 1390 || jy > 1500 || jm < 1 || jm > 12 {
+		return 0, 0, fmt.Errorf("%w: month", ErrInvalid)
+	}
+	start := func(y, m int) int64 {
+		gy, gm, gd := jalaliToGregorian(y, m, 1)
+		return time.Date(gy, time.Month(gm), gd, 0, 0, 0, 0, time.UTC).Unix() - tehranOffset
+	}
+	ny, nm := jy, jm+1
+	if nm > 12 {
+		ny, nm = jy+1, 1
+	}
+	return start(jy, jm), start(ny, nm), nil
+}
+
+func jMonthShift(month string, by int) string {
+	var jy, jm int
+	_, _ = fmt.Sscanf(month, "%d-%d", &jy, &jm)
+	n := jy*12 + (jm - 1) + by
+	return fmt.Sprintf("%04d-%02d", n/12, n%12+1)
+}
+
+// ---- the month ----
+
+// BookRow is one line of the books: money in (+) or out (−).
+type BookRow struct {
+	Ref    string    `json:"ref"`    // o:12 order, t:5 wallet top-up, r:9 panel/credit sale, l:4 old payment, e:3 by hand
+	Unix   int64     `json:"unix"`   // when it was approved
+	Source string    `json:"source"` // shop | wallet | panel | payment | income | tenant | cost
+	Amount int64     `json:"amount"`
+	Party  string    `json:"party"`
+	Detail string    `json:"detail"`
+	Card   string    `json:"card"` // last four digits of the card it was paid to
+	Bank   string    `json:"bank"`
+	Void   bool      `json:"void"`
+	Entry  *FinEntry `json:"entry,omitempty"`
+}
+
+// BookCard is what one card took in.
+type BookCard struct {
+	Card   string `json:"card"`
+	Bank   string `json:"bank"`
+	Holder string `json:"holder"`
+	Amount int64  `json:"amount"`
+	Count  int    `json:"count"`
+}
+
+// TenantBook is a connected shop's traffic account: what it bought and paid
+// against what its users used since its first recorded purchase.
+type TenantBook struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Since       int64  `json:"since"` // first purchase (0 = none recorded)
+	Bought      int64  `json:"bought"`
+	Paid        int64  `json:"paid"`
+	Used        int64  `json:"used"` // since Since (all records when none)
+	Left        int64  `json:"left"`
+	MonthUsed   int64  `json:"month_used"`
+	MonthBought int64  `json:"month_bought"`
+	MonthPaid   int64  `json:"month_paid"`
+	PerTB       int64  `json:"per_tb"`    // average price paid per TB bought
+	DailyAvg    int64  `json:"daily_avg"` // last 7 full days
+	DaysLeft    int64  `json:"days_left"` // -1 = unknown
+}
+
+// BookMonth is a month in short, for the year chart.
+type BookMonth struct {
+	Month   string `json:"month"`
+	Income  int64  `json:"income"`
+	Costs   int64  `json:"costs"`
+	Profit  int64  `json:"profit"`
+	Traffic int64  `json:"traffic"`
+}
+
+// Books is the owner's month.
+type Books struct {
+	Month     string           `json:"month"`
+	From      int64            `json:"from"`
+	To        int64            `json:"to"`
+	Income    int64            `json:"income"`
+	BySource  map[string]int64 `json:"by_source"`
+	ByCard    []BookCard       `json:"by_card"`
+	Costs     int64            `json:"costs"`
+	ByCat     map[string]int64 `json:"by_category"`
+	Profit    int64            `json:"profit"`
+	Traffic   int64            `json:"traffic"`
+	CostPerTB int64            `json:"cost_per_tb"`
+	Stars     int64            `json:"stars"` // Telegram Stars taken in the main store
+	Rows      []BookRow        `json:"rows"`
+	Tenants   []TenantBook     `json:"tenants"`
+	Prepaid   int64            `json:"prepaid"`  // customers' and resellers' wallets not spent yet
+	USDRate   int64            `json:"usd_rate"` // toman per dollar this month (monthly dollar costs)
+	Months    []BookMonth      `json:"months"`   // the last 12, oldest first
+	Current   string           `json:"current"`  // this month
+}
+
+// bookRows are the rows of [from, to): money in from where it lands, and the
+// hand-made rows (a monthly cost once per month it runs in).
+func (s *Store) bookRows(ctx context.Context, from, to int64) ([]BookRow, error) {
+	var out []BookRow
+	add := func(q string, args []any, f func(*sql.Rows) (BookRow, error)) error {
+		rows, err := s.ro.QueryContext(ctx, q, args...)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			r, err := f(rows)
+			if err != nil {
+				return err
+			}
+			out = append(out, r)
+		}
+		return rows.Err()
+	}
+	// Card orders of the main store (wallet and Stars orders are not new money).
+	if err := add(`SELECT o.id, CASE WHEN o.done_unix>0 THEN o.done_unix ELSE o.created_unix END, o.amount, o.buyer, o.client_email, o.renew, COALESCE(c.number,''), COALESCE(c.bank,'')
+FROM orders o LEFT JOIN pay_card_use u ON u.ref='o:'||o.id LEFT JOIN pay_cards c ON c.id=u.card_id
+WHERE o.seller='' AND o.status='fulfilled' AND o.method='manual' AND o.amount>0 AND (CASE WHEN o.done_unix>0 THEN o.done_unix ELSE o.created_unix END) >= ? AND (CASE WHEN o.done_unix>0 THEN o.done_unix ELSE o.created_unix END) < ?`,
+		[]any{from, to}, func(rows *sql.Rows) (BookRow, error) {
+			var r BookRow
+			var id int64
+			var buyer, email, number string
+			var renew bool
+			err := rows.Scan(&id, &r.Unix, &r.Amount, &buyer, &email, &renew, &number, &r.Bank)
+			r.Ref, r.Source, r.Party, r.Detail = "o:"+strconv.FormatInt(id, 10), "shop", firstNonEmpty(buyer, email), email
+			if renew {
+				r.Detail += " (renew)"
+			}
+			r.Card = cardTail(number)
+			return r, err
+		}); err != nil {
+		return nil, err
+	}
+	// Wallet top-ups in the main store (resellers top up here too).
+	chats := map[int]int64{} // row → customer, named after the rows are read
+	if err := add(`SELECT t.id, t.done_unix, t.amount, t.chat_id, COALESCE(c.number,''), COALESCE(c.bank,'')
+FROM toman_topups t LEFT JOIN pay_card_use u ON u.ref='t:'||t.id LEFT JOIN pay_cards c ON c.id=u.card_id
+WHERE t.seller='' AND t.status='approved' AND t.done_unix >= ? AND t.done_unix < ?`, []any{from, to}, func(rows *sql.Rows) (BookRow, error) {
+		var r BookRow
+		var id, chat int64
+		var number string
+		err := rows.Scan(&id, &r.Unix, &r.Amount, &chat, &number, &r.Bank)
+		r.Ref, r.Source, r.Party = "t:"+strconv.FormatInt(id, 10), "wallet", strconv.FormatInt(chat, 10)
+		r.Card = cardTail(number)
+		chats[len(out)] = chat
+		return r, err
+	}); err != nil {
+		return nil, err
+	}
+	for i, chat := range chats {
+		if n := s.TgName(ctx, chat); n != "" {
+			out[i].Party = n
+		}
+	}
+	// Panels, credit and reseller wallets sold from the main bot for a receipt.
+	if err := add(`SELECT id, decided_unix, price, buyer_name, rep_id, kind FROM rep_orders
+WHERE seller='' AND status='approved' AND receipt<>'' AND price>0 AND decided_unix >= ? AND decided_unix < ?`, []any{from, to}, func(rows *sql.Rows) (BookRow, error) {
+		var r BookRow
+		var id int64
+		var name, rep, kind string
+		err := rows.Scan(&id, &r.Unix, &r.Amount, &name, &rep, &kind)
+		r.Ref, r.Source, r.Party, r.Detail = "r:"+strconv.FormatInt(id, 10), "panel", firstNonEmpty(rep, name), kind
+		return r, err
+	}); err != nil {
+		return nil, err
+	}
+	// Payments recorded on the old finance page.
+	if err := add(`SELECT id, unix, amount, rep_id, note FROM credit_ledger WHERE kind='payment' AND amount>0 AND unix >= ? AND unix < ?`, []any{from, to}, func(rows *sql.Rows) (BookRow, error) {
+		var r BookRow
+		var id int64
+		err := rows.Scan(&id, &r.Unix, &r.Amount, &r.Party, &r.Detail)
+		r.Ref, r.Source = "l:"+strconv.FormatInt(id, 10), "payment"
+		return r, err
+	}); err != nil {
+		return nil, err
+	}
+	// By hand: one-off rows in the period, monthly costs once per month.
+	rows, err := s.ro.QueryContext(ctx, `SELECT `+finEntryCols+` FROM fin_entries WHERE (monthly=0 AND unix >= ? AND unix < ?) OR (monthly=1 AND unix < ? AND (until_unix=0 OR until_unix >= ?)) ORDER BY unix`, from, to, to, from)
+	if err != nil {
+		return nil, err
+	}
+	var entries []FinEntry
+	for rows.Next() {
+		e, err := scanFinEntry(rows)
+		if err != nil {
+			rows.Close()
+			return nil, err
+		}
+		entries = append(entries, e)
+	}
+	rows.Close()
+	for _, e := range entries {
+		e := e
+		if !e.Monthly {
+			out = append(out, s.entryRow(e, e.Unix, e.Amount))
+			continue
+		}
+		// A monthly cost counts in each Persian month it runs in, on the
+		// day of the month it started; dollars at that month's rate.
+		for m := jMonthOf(max(e.Unix, from)); ; m = jMonthShift(m, 1) {
+			mf, mt, err := jMonthRange(m)
+			if err != nil || mf >= to || e.Until != 0 && e.Until < mf {
+				break
+			}
+			amount := e.Amount
+			if r := s.USDRateFor(ctx, m); e.Currency == "usd" && r > 0 {
+				amount = int64(math.Round(e.Foreign * float64(r)))
+			}
+			if at := max(e.Unix, mf); at >= from && at < mt {
+				out = append(out, s.entryRow(e, at, amount))
+			}
+		}
+	}
+	voids := map[string]bool{}
+	if vr, err := s.ro.QueryContext(ctx, `SELECT ref FROM fin_void`); err == nil {
+		for vr.Next() {
+			var ref string
+			if vr.Scan(&ref) == nil {
+				voids[ref] = true
+			}
+		}
+		vr.Close()
+	}
+	for i := range out {
+		out[i].Void = voids[out[i].Ref]
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Unix > out[j].Unix })
+	return out, nil
+}
+
+func (s *Store) entryRow(e FinEntry, at, amount int64) BookRow {
+	r := BookRow{Ref: "e:" + strconv.FormatInt(e.ID, 10), Unix: at, Source: e.Kind, Amount: amount, Party: e.Party, Detail: e.Note, Entry: &e}
+	if e.Kind == "cost" {
+		r.Amount = -amount
+		r.Party = firstNonEmpty(e.NodeID, e.Party)
+	}
+	return r
+}
+
+// cardTail is the last four digits of the card money was paid to.
+func cardTail(number string) string {
+	if d := cleanCardNumber(number); len(d) >= 4 {
+		return d[len(d)-4:]
+	}
+	return ""
+}
+
+// trafficBetween is what every server carried in [from, to) (UTC days).
+func (s *Store) trafficBetween(ctx context.Context, from, to int64) int64 {
+	var b int64
+	_ = s.ro.QueryRowContext(ctx, `SELECT COALESCE(SUM(up+down),0) FROM usage_daily WHERE day >= ? AND day < ?`,
+		time.Unix(from, 0).UTC().Format("2006-01-02"), time.Unix(to, 0).UTC().Format("2006-01-02")).Scan(&b)
+	return b
+}
+
+// BooksMonth is the owner's books for a Persian month ("" = this month).
+func (s *Store) BooksMonth(ctx context.Context, month string) (Books, error) {
+	cur := jMonthOf(s.now().Unix())
+	if month == "" {
+		month = cur
+	}
+	from, to, err := jMonthRange(month)
+	if err != nil {
+		return Books{}, err
+	}
+	b := Books{Month: month, Current: cur, From: from, To: to, BySource: map[string]int64{}, ByCat: map[string]int64{}, ByCard: []BookCard{}, USDRate: s.USDRateFor(ctx, month)}
+	if b.Rows, err = s.bookRows(ctx, from, to); err != nil {
+		return b, err
+	}
+	if b.Rows == nil {
+		b.Rows = []BookRow{}
+	}
+	cards := map[string]*BookCard{}
+	for _, r := range b.Rows {
+		if r.Void {
+			continue
+		}
+		if r.Amount < 0 {
+			b.Costs += -r.Amount
+			if r.Entry != nil {
+				b.ByCat[r.Entry.Category] += -r.Amount
+			}
+			continue
+		}
+		b.Income += r.Amount
+		b.BySource[r.Source] += r.Amount
+		if r.Card != "" {
+			c := cards[r.Card]
+			if c == nil {
+				c = &BookCard{Card: r.Card, Bank: r.Bank}
+				cards[r.Card] = c
+			}
+			c.Amount += r.Amount
+			c.Count++
+		}
+	}
+	for _, c := range cards {
+		_ = s.ro.QueryRowContext(ctx, `SELECT holder FROM pay_cards WHERE seller='' AND substr(replace(number,' ',''),-4)=? LIMIT 1`, c.Card).Scan(&c.Holder)
+		b.ByCard = append(b.ByCard, *c)
+	}
+	sort.Slice(b.ByCard, func(i, j int) bool { return b.ByCard[i].Amount > b.ByCard[j].Amount })
+	b.Profit = b.Income - b.Costs
+	b.Traffic = s.trafficBetween(ctx, from, to)
+	if tb := float64(b.Traffic) / 1e12; tb >= 0.01 {
+		b.CostPerTB = int64(float64(b.Costs) / tb)
+	}
+	_ = s.ro.QueryRowContext(ctx, `SELECT COALESCE(SUM(stars),0) FROM orders WHERE seller='' AND status='fulfilled' AND method='stars' AND done_unix >= ? AND done_unix < ?`, from, to).Scan(&b.Stars)
+	var w1, w2 int64
+	_ = s.ro.QueryRowContext(ctx, `SELECT COALESCE(SUM(delta),0) FROM toman_wallet WHERE seller=''`).Scan(&w1)
+	_ = s.ro.QueryRowContext(ctx, `SELECT COALESCE(SUM(delta),0) FROM rep_wallet`).Scan(&w2)
+	b.Prepaid = max(w1, 0) + max(w2, 0)
+	if b.Tenants, err = s.tenantBooks(ctx, from, to); err != nil {
+		return b, err
+	}
+	b.Months = s.bookMonths(ctx, month)
+	return b, nil
+}
+
+// bookMonths sums the 12 months up to month.
+func (s *Store) bookMonths(ctx context.Context, month string) []BookMonth {
+	first := jMonthShift(month, -11)
+	from, _, err1 := jMonthRange(first)
+	_, to, err2 := jMonthRange(month)
+	if err1 != nil || err2 != nil {
+		return nil
+	}
+	rows, err := s.bookRows(ctx, from, to)
+	if err != nil {
+		return nil
+	}
+	out := make([]BookMonth, 12)
+	idx := map[string]int{}
+	for i := range out {
+		out[i].Month = jMonthShift(first, i)
+		idx[out[i].Month] = i
+	}
+	for _, r := range rows {
+		i, ok := idx[jMonthOf(r.Unix)]
+		if !ok || r.Void {
+			continue
+		}
+		if r.Amount < 0 {
+			out[i].Costs += -r.Amount
+		} else {
+			out[i].Income += r.Amount
+		}
+	}
+	// Traffic per UTC day, bucketed by the Persian month of its noon.
+	if tr, err := s.ro.QueryContext(ctx, `SELECT day, SUM(up+down) FROM usage_daily WHERE day >= ? AND day < ? GROUP BY day`,
+		time.Unix(from, 0).UTC().Format("2006-01-02"), time.Unix(to, 0).UTC().Format("2006-01-02")); err == nil {
+		for tr.Next() {
+			var day string
+			var bytes int64
+			if tr.Scan(&day, &bytes) != nil {
+				continue
+			}
+			if t, err := time.Parse("2006-01-02", day); err == nil {
+				if i, ok := idx[jMonthOf(t.Add(12*time.Hour).Unix())]; ok {
+					out[i].Traffic += bytes
+				}
+			}
+		}
+		tr.Close()
+	}
+	for i := range out {
+		out[i].Profit = out[i].Income - out[i].Costs
+	}
+	return out
+}
+
+// tenantBooks are the connected shops' traffic accounts.
+func (s *Store) tenantBooks(ctx context.Context, from, to int64) ([]TenantBook, error) {
+	list, err := s.Tenants(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := []TenantBook{}
+	day := func(u int64) string { return time.Unix(u, 0).UTC().Format("2006-01-02") }
+	used := func(rep string, since, until int64) int64 {
+		var b int64
+		q := `SELECT COALESCE(SUM(u.up+u.down),0) FROM usage_daily u JOIN clients c ON c.email=u.email WHERE c.rep_id=? AND u.day >= ?`
+		args := []any{rep, day(since)}
+		if until > 0 {
+			q += ` AND u.day < ?`
+			args = append(args, day(until))
+		}
+		_ = s.ro.QueryRowContext(ctx, q, args...).Scan(&b)
+		return b
+	}
+	for _, t := range list {
+		tb := TenantBook{ID: t.ID, Name: firstNonEmpty(t.Name, t.ID), DaysLeft: -1}
+		_ = s.ro.QueryRowContext(ctx, `SELECT COALESCE(MIN(unix),0), COALESCE(SUM(bytes),0), COALESCE(SUM(amount),0) FROM fin_entries WHERE kind='tenant' AND party=?`, t.ID).
+			Scan(&tb.Since, &tb.Bought, &tb.Paid)
+		_ = s.ro.QueryRowContext(ctx, `SELECT COALESCE(SUM(bytes),0), COALESCE(SUM(amount),0) FROM fin_entries WHERE kind='tenant' AND party=? AND unix >= ? AND unix < ?`, t.ID, from, to).
+			Scan(&tb.MonthBought, &tb.MonthPaid)
+		rep := tenantRep(t.ID)
+		tb.Used = used(rep, tb.Since, 0)
+		tb.MonthUsed = used(rep, from, to)
+		tb.Left = tb.Bought - tb.Used
+		if tb.Bought > 0 {
+			tb.PerTB = int64(float64(tb.Paid) / (float64(tb.Bought) / 1e12))
+		}
+		today := s.now().UTC().Truncate(24 * time.Hour)
+		tb.DailyAvg = (used(rep, today.AddDate(0, 0, -7).Unix(), today.Unix())) / 7
+		if tb.Bought > 0 && tb.DailyAvg > 0 {
+			tb.DaysLeft = max(tb.Left, 0) / tb.DailyAvg
+		}
+		out = append(out, tb)
+	}
+	return out, nil
+}
+
+// ---- HTTP (owner only: /api/v2/admin/finance is owner-only, staff.go) ----
+
+func (s *Store) booksRoutes(mux routeMux, guard func(http.HandlerFunc) http.HandlerFunc) {
+	mux.HandleFunc("GET /api/v2/admin/finance/books", guard(func(w http.ResponseWriter, r *http.Request) {
+		b, err := s.BooksMonth(r.Context(), r.URL.Query().Get("month"))
+		reply(w, b, err)
+	}))
+	save := func(w http.ResponseWriter, r *http.Request, id int64) {
+		var e FinEntry
+		if !decode(w, r, &e) {
+			return
+		}
+		e.ID = id
+		nid, err := s.PutFinEntry(r.Context(), who(r).User, e)
+		reply(w, map[string]any{"ok": err == nil, "id": nid}, err)
+	}
+	mux.HandleFunc("POST /api/v2/admin/finance/entries", guard(func(w http.ResponseWriter, r *http.Request) { save(w, r, 0) }))
+	mux.HandleFunc("PUT /api/v2/admin/finance/entries/{id}", guard(func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if err != nil || id <= 0 {
+			reply(w, nil, ErrNotFound)
+			return
+		}
+		save(w, r, id)
+	}))
+	mux.HandleFunc("DELETE /api/v2/admin/finance/entries/{id}", guard(func(w http.ResponseWriter, r *http.Request) {
+		id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		err := s.DeleteFinEntry(r.Context(), id)
+		reply(w, map[string]bool{"ok": err == nil}, err)
+	}))
+	mux.HandleFunc("PUT /api/v2/admin/finance/void", guard(func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Ref  string `json:"ref"`
+			Void bool   `json:"void"`
+			Note string `json:"note"`
+		}
+		if !decode(w, r, &in) {
+			return
+		}
+		err := s.SetFinVoid(r.Context(), who(r).User, in.Ref, in.Note, in.Void)
+		reply(w, map[string]bool{"ok": err == nil}, err)
+	}))
+	mux.HandleFunc("PUT /api/v2/admin/finance/settings", guard(func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			USDRate int64 `json:"usd_rate"`
+		}
+		if !decode(w, r, &in) {
+			return
+		}
+		err := s.SetUSDRate(r.Context(), in.USDRate)
+		reply(w, map[string]bool{"ok": err == nil}, err)
+	}))
+}

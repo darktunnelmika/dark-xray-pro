@@ -385,6 +385,7 @@ func TestClientQueriesAreReviewed(t *testing.T) {
 		"hubcore/partnerapi.go": 4, "hubcore/resapi.go": 7, "hubcore/resevents.go": 2,
 		"hubcore/repterm.go":  2, // a reseller's and its sub-sellers' clients (rep_id = a reseller id)
 		"hubcore/repusage.go": 4, // one reseller's own clients, or one client by name
+		"hubcore/books.go":    1, // one connected shop's clients (rep_id = its mark), for its traffic account
 	}
 	re := regexp.MustCompile(`(FROM|JOIN) clients\b`)
 	got := map[string]int{}

@@ -578,6 +578,7 @@ func AdminHandlerWith(s *Store, adminToken, subBase string, ui http.Handler, ext
 		})
 	s.repTermRoutes(mux.ServeMux, guard)            // reseller panel terms (repterm.go)
 	s.repUsageRoutes(mux.ServeMux, guard)           // usage-based reseller credit (repusage.go)
+	s.booksRoutes(mux.ServeMux, guard)              // the owner's books: income, costs, connected shops' traffic (books.go)
 	s.soldByRoutes(mux.ServeMux, guard)             // the seller a free-standing panel is topped up from (soldby.go)
 	s.routeMoveRoutes(mux.ServeMux, guard)          // move a node between inbounds (routemove.go)
 	s.partnerWalletAdminRoutes(mux.ServeMux, guard) // partner wallets (partnerwallet.go)
