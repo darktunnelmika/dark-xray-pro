@@ -269,8 +269,8 @@ func (b *Bot) repCardView(ctx context.Context, chat int64, id, note string) {
 		back("a:rg:" + c.Group + ":0")}})
 }
 
-// repSwitch turns a reseller on, or (after asking) off.
-func (b *Bot) repSwitch(ctx context.Context, chat int64, id string, on, sure bool) {
+// ownerRepSwitch turns a reseller on, or (after asking) off.
+func (b *Bot) ownerRepSwitch(ctx context.Context, chat int64, id string, on, sure bool) {
 	c, _, ok := b.repCardOf(ctx, chat, id)
 	if !ok {
 		return

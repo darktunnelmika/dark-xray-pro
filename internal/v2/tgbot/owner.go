@@ -195,7 +195,7 @@ func (b *Bot) ownerCallback(ctx context.Context, chat int64, data string) bool {
 	case "rv": // a reseller's card
 		b.repCardView(ctx, chat, arg(1), "")
 	case "ren", "renok": // a:ren:<rep>:<0|1> (turning off asks first)
-		b.repSwitch(ctx, chat, arg(1), arg(2) == "1", parts[0] == "renok")
+		b.ownerRepSwitch(ctx, chat, arg(1), arg(2) == "1", parts[0] == "renok")
 	case "rmv":
 		b.repMoveView(ctx, chat, arg(1))
 	case "rto": // a:rto:<rep>:<group>
