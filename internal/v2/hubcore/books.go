@@ -858,8 +858,9 @@ func (s *Store) meter(ctx context.Context, sellers []string, prices []TenantPric
 // ---- HTTP (owner only: /api/v2/admin/finance is owner-only, staff.go) ----
 
 func (s *Store) booksRoutes(mux routeMux, guard func(http.HandlerFunc) http.HandlerFunc) {
-	s.repBooksRoutes(mux, guard) // resellers, wallets, test accounts (books_reps.go)
-	s.debtRoutes(mux, guard)     // credit resellers' payments from the bot, reminders (books_debt.go)
+	s.repBooksRoutes(mux, guard)     // resellers, wallets, test accounts (books_reps.go)
+	s.monthTrafficRoutes(mux, guard) // the dashboard's month: Dark against the connected shops (monthtraffic.go)
+	s.debtRoutes(mux, guard)         // credit resellers' payments from the bot, reminders (books_debt.go)
 	mux.HandleFunc("GET /api/v2/admin/finance/books", guard(func(w http.ResponseWriter, r *http.Request) {
 		b, err := s.BooksMonth(r.Context(), r.URL.Query().Get("month"))
 		reply(w, b, err)

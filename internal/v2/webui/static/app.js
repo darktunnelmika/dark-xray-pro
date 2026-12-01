@@ -1221,6 +1221,64 @@ function nodeRow(n) {
     h("div", { class: "nr-users" }, h("b", {}, fmtNum(host.online_users || 0)), " ", fa ? "آنلاین" : "online"));
 }
 
+// Persian months, for the books and the dashboard's month card.
+const JMONTHS_FA = ["فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور", "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند"];
+const JMONTHS_EN = ["Farvardin", "Ordibehesht", "Khordad", "Tir", "Mordad", "Shahrivar", "Mehr", "Aban", "Azar", "Dey", "Bahman", "Esfand"];
+
+// dashMonthCard: what the panel carried in a Persian month, Dark (the main
+// store and its resellers) against the connected shops, with a month switcher.
+function dashMonthCard() {
+  const fa = lang === "fa";
+  const T = (a, b) => (fa ? a : b);
+  const loc = fa ? "fa-IR" : "en-US";
+  const TB = 1000 * 2 ** 30;
+  const size = (v) => (v >= TB / 10 ? `${(v / TB).toLocaleString(loc, { maximumFractionDigits: 2 })} TB` : `${(v / 2 ** 30).toLocaleString(loc, { maximumFractionDigits: 1 })} ${T("گیگ", "GB")}`);
+  const mName = (k) => { const [y, m] = k.split("-").map(Number); return `${(fa ? JMONTHS_FA : JMONTHS_EN)[m - 1]} ${fa ? y.toLocaleString("fa-IR", { useGrouping: false }) : y}`; };
+  const shift = (k, by) => { const [y, m] = k.split("-").map(Number); const n = y * 12 + m - 1 + by; return `${Math.floor(n / 12)}-${String((n % 12) + 1).padStart(2, "0")}`; };
+  const title = h("b", {}, "…");
+  const prev = h("button", { type: "button", class: "ghost", "aria-label": T("ماه قبل", "Previous month") }, "‹");
+  const next = h("button", { type: "button", class: "ghost", "aria-label": T("ماه بعد", "Next month") }, "›");
+  const body = h("div", { class: "form" });
+  const fig = (label, v, before, color) => h("div", { class: "mt-fig" },
+    h("div", { class: "small muted" }, h("i", { class: "mt-dot", style: `background:${color}` }), label),
+    h("div", { class: "mt-v" }, h("span", { dir: "auto" }, size(v))),
+    h("div", { class: "small muted" }, T(`ماه قبل: ${size(before)}`, `Month before: ${size(before)}`)));
+  let shown = "";
+  const load = async (m) => {
+    const d = await api("GET", `/api/v2/admin/traffic/month${m ? `?month=${m}` : ""}`).catch((e) => ({ err: e }));
+    if (d.err) { body.replaceChildren(h("p", { class: "muted small" }, faErr(d.err.message))); return; }
+    shown = d.month;
+    title.replaceChildren(...[mName(d.month), d.month === d.current ? h("small", { class: "muted" }, T(" (ماه جاری)", " (this month)")) : null].filter(Boolean));
+    next.disabled = d.month >= d.current;
+    const total = d.dark + d.shops;
+    const pct = (v) => (total ? (100 * v) / total : 0);
+    const pc = (v) => Math.round(pct(v)).toLocaleString(loc);
+    const cDark = "var(--ion)", cShop = "var(--ember)";
+    const day = (k, l) => new Intl.DateTimeFormat(l, { dateStyle: "medium" }).format(new Date(`${k}T12:00:00Z`));
+    const sinceNote = d.partial && d.since ? h("p", { class: "small muted" }, T(`آمار از ${day(d.since, "fa-IR")} ثبت شده؛ روزهای قبل از آن در این ماه نیامده‌اند.`, `Recorded since ${day(d.since, "en-GB")}; earlier days are not counted.`)) : null;
+    body.replaceChildren(...[
+      h("div", { class: "mt-grid" },
+        fig(T("پنل دارک (بدون فروشگاه‌های متصل)", "Dark panel (without connected shops)"), d.dark, d.prev_dark, cDark),
+        fig(T("فروشگاه‌های متصل", "Connected shops"), d.shops, d.prev_shops, cShop)),
+      total ? h("div", { class: "bk-stack", title: `${pc(d.dark)}% / ${pc(d.shops)}%` },
+        d.dark ? h("i", { style: `inline-size:${pct(d.dark)}%;background:${cDark}` }) : null,
+        d.shops ? h("i", { style: `inline-size:${pct(d.shops)}%;background:${cShop}` }) : null) : null,
+      h("div", { class: "row small" },
+        h("span", {}, T(`جمع: ${size(total)}`, `Total: ${size(total)}`)),
+        total ? h("span", { class: "muted spacer" }, T(`دارک ${pc(d.dark)}٪ · فروشگاه‌ها ${pc(d.shops)}٪`, `Dark ${pc(d.dark)}% · shops ${pc(d.shops)}%`)) : null),
+      d.by_shop.length > 1 || (d.by_shop.length === 1 && d.by_shop[0].bytes !== d.shops) ? h("div", { class: "form" }, d.by_shop.map((x) => h("div", { class: "row small" }, h("span", {}, x.name), h("span", { class: "spacer", dir: "ltr" }, size(x.bytes))))) :
+        d.by_shop.length === 1 ? h("p", { class: "small muted" }, T(`همه از ${d.by_shop[0].name}`, `All from ${d.by_shop[0].name}`)) : null,
+      sinceNote].filter(Boolean));
+  };
+  prev.onclick = () => load(shift(shown, -1));
+  next.onclick = () => load(shift(shown, 1));
+  load("");
+  return h("div", { class: "card form span2" },
+    h("div", { class: "row" }, h("h2", { style: "margin:0" }, T("ترافیک ماه", "Traffic this month")),
+      h("div", { class: "bk-month spacer" }, prev, title, next)),
+    body);
+}
+
 async function viewDashboard() {
   const fa = lang === "fa";
   const [o, nodes, ins] = await Promise.all([api("GET", "/api/v2/admin/overview"), api("GET", "/api/v2/admin/nodes"), api("GET", "/api/v2/admin/insights?days=28")]);
@@ -1255,6 +1313,7 @@ async function viewDashboard() {
       h("div", { class: "nr-head" }, h("h2", { style: "margin:0" }, ux("nodesSection")), h("a", { class: "spacer small", href: "#/nodes" }, fa ? "مدیریت نودها ›" : "Manage nodes ›")),
       rowsBox) : null,
     h("div", { class: "dash2" },
+      dashMonthCard(),
       dashTrafficCard(ins),
       h("div", { class: "card form" }, h("h2", {}, t("topToday")),
         ins.top.length ? h("div", { class: "meters" }, ins.top.map((u) => meter(u.email, (100 * u.bytes) / topMax, bytes(u.bytes), true))) : h("p", { class: "muted small" }, t("noData"))),
@@ -5579,8 +5638,7 @@ async function viewFinance() {
     api("GET", "/api/v2/admin/finance/debt-pays?status=pending").catch(() => []),
     api("GET", "/api/v2/admin/finance/remind").catch(() => ({ over: 0, days: 3 })),
   ]);
-  const MF = ["فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور", "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند"];
-  const ME = ["Farvardin", "Ordibehesht", "Khordad", "Tir", "Mordad", "Shahrivar", "Mehr", "Aban", "Azar", "Dey", "Bahman", "Esfand"];
+  const MF = JMONTHS_FA, ME = JMONTHS_EN;
   const mName = (k, short) => { const [y, m] = k.split("-").map(Number); return `${(fa ? MF : ME)[m - 1]}${short ? "" : " " + (fa ? y.toLocaleString("fa-IR", { useGrouping: false }) : y)}`; };
   const shift = (k, by) => { const [y, m] = k.split("-").map(Number); const n = y * 12 + m - 1 + by; return `${Math.floor(n / 12)}-${String((n % 12) + 1).padStart(2, "0")}`; };
   const toman = (v) => `${money(v)} ${T("تومان", "toman")}`;
