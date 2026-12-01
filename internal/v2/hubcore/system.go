@@ -17,7 +17,7 @@ import (
 )
 
 // HubVersion is the panel's release; the commit comes from the build.
-const HubVersion = "v2.89.1"
+const HubVersion = "v2.89.2"
 
 var hubStarted = time.Now()
 
@@ -256,22 +256,62 @@ func humanBytes(n uint64) string {
 	return strconv.FormatFloat(f, 'f', 1, 64) + " " + u[i]
 }
 
+// OnlineWindow is how long, in seconds, a node's report keeps a client
+// online. Nodes report every ~10 s while their users move traffic and once a
+// minute when they only hold idle connections, so a shorter window drops
+// people who are still connected. Every online view uses this one window.
+const OnlineWindow = 120
+
 // OnlineClient is one client connected right now on one node.
 type OnlineClient struct {
 	Email  string   `json:"email"`
 	NodeID string   `json:"node_id"`
-	IPs    []string `json:"ips"`
+	IPs    []string `json:"ips"` // empty: through a tunnel that ends on the node
 	Seen   int64    `json:"seen"`
 	Today  int64    `json:"today"` // bytes on this node today
 	RepID  string   `json:"rep_id,omitempty"`
+	// A connected shop's client (OnlineShops): the shop's name and the
+	// client's name inside the shop.
+	Shop string `json:"shop,omitempty"`
+	Name string `json:"name,omitempty"`
 }
 
-// Online lists who is connected now (seen in the last few polls), newest first.
+// Online lists the panel's own clients (the owner's and the resellers')
+// connected now, newest first. Connected shops' clients are in OnlineShops.
 func (s *Store) Online(ctx context.Context) ([]OnlineClient, error) {
-	since := s.now().Unix() - 3*PollSeconds
+	return s.onlineRows(ctx, `substr(c.rep_id,1,1)!='~'`)
+}
+
+// OnlineShops lists connected shops' clients online now, for the panel
+// owner, from the shops whose owner_access lets the owner see their clients
+// (read or write). A shop kept to "summary" is only counted (ShopsOnline).
+func (s *Store) OnlineShops(ctx context.Context) ([]OnlineClient, error) {
+	list, err := s.onlineRows(ctx, `substr(c.rep_id,1,1)='~' AND EXISTS(SELECT 1 FROM tenants t WHERE '~'||t.id=c.rep_id AND t.owner_access!='summary')`)
+	if err != nil {
+		return nil, err
+	}
+	names := map[string]string{}
+	for i := range list {
+		id, _ := tenantOfRep(list[i].RepID)
+		if _, ok := names[id]; !ok {
+			names[id] = id
+			if t, err := s.TenantByID(ctx, id); err == nil && t.Name != "" {
+				names[id] = t.Name
+			}
+		}
+		list[i].Shop = names[id]
+		list[i].Name = tenantName(id, list[i].Email)
+	}
+	return list, nil
+}
+
+// onlineRows reads online clients; where narrows them (on clients alias c).
+func (s *Store) onlineRows(ctx context.Context, where string) ([]OnlineClient, error) {
+	since := s.now().Unix() - OnlineWindow
 	day := s.now().UTC().Format("2006-01-02")
-	rows, err := s.ro.QueryContext(ctx, `SELECT o.email,o.node_id,o.ips,o.seen_unix,COALESCE(u.up+u.down,0) FROM online o
-LEFT JOIN usage_daily u ON u.email=o.email AND u.node_id=o.node_id AND u.day=? WHERE o.seen_unix>=? AND o.email NOT IN (SELECT email FROM clients WHERE substr(rep_id,1,1)='~') ORDER BY o.seen_unix DESC, o.email`, day, since)
+	rows, err := s.ro.QueryContext(ctx, `SELECT o.email,o.node_id,o.ips,o.seen_unix,COALESCE(u.up+u.down,0),c.rep_id FROM online o
+JOIN clients c ON c.email=o.email
+LEFT JOIN usage_daily u ON u.email=o.email AND u.node_id=o.node_id AND u.day=? WHERE o.seen_unix>=? AND `+where+` ORDER BY o.seen_unix DESC, o.email`, day, since)
 	if err != nil {
 		return nil, err
 	}
@@ -280,7 +320,7 @@ LEFT JOIN usage_daily u ON u.email=o.email AND u.node_id=o.node_id AND u.day=? W
 	for rows.Next() {
 		var o OnlineClient
 		var ips string
-		if err := rows.Scan(&o.Email, &o.NodeID, &ips, &o.Seen, &o.Today); err != nil {
+		if err := rows.Scan(&o.Email, &o.NodeID, &ips, &o.Seen, &o.Today, &o.RepID); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal([]byte(ips), &o.IPs)
@@ -288,6 +328,33 @@ LEFT JOIN usage_daily u ON u.email=o.email AND u.node_id=o.node_id AND u.day=? W
 			o.IPs = []string{}
 		}
 		out = append(out, o)
+	}
+	return out, rows.Err()
+}
+
+// ShopOnline is how many of one connected shop's clients are online now.
+type ShopOnline struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Online int    `json:"online"`
+}
+
+// ShopsOnline counts every connected shop's online clients (a summary, so
+// whatever the shop's owner_access).
+func (s *Store) ShopsOnline(ctx context.Context) ([]ShopOnline, error) {
+	rows, err := s.ro.QueryContext(ctx, `SELECT t.id,t.name,COUNT(DISTINCT o.email) FROM online o JOIN clients c ON c.email=o.email
+JOIN tenants t ON '~'||t.id=c.rep_id WHERE o.seen_unix>=? GROUP BY t.id ORDER BY t.name`, s.now().Unix()-OnlineWindow)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []ShopOnline{}
+	for rows.Next() {
+		var x ShopOnline
+		if err := rows.Scan(&x.ID, &x.Name, &x.Online); err != nil {
+			return nil, err
+		}
+		out = append(out, x)
 	}
 	return out, rows.Err()
 }

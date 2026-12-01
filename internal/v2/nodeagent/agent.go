@@ -18,7 +18,7 @@ import (
 )
 
 // Version is reported to the HUB.
-var Version = "v2.13.7"
+var Version = "v2.13.8"
 
 // Applier is the part of Supervisor the agent uses.
 type Applier interface {
@@ -245,6 +245,19 @@ func (a *Agent) Collect(ctx context.Context) {
 			online = map[string][]string{}
 		}
 		online[e] = append(online[e], ips...)
+	}
+	// Whoever moved traffic since the last round is connected, even when no
+	// address was seen (a long-lived connection, or a tunnel that ends here).
+	for _, t := range traffic {
+		if t.Up+t.Down <= 0 {
+			continue
+		}
+		if online == nil {
+			online = map[string][]string{}
+		}
+		if _, ok := online[t.Email]; !ok {
+			online[t.Email] = []string{}
+		}
 	}
 	a.mu.Lock()
 	a.onlineCount = len(online)

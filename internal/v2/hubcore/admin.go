@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -241,6 +242,20 @@ func AdminHandlerWith(s *Store, adminToken, subBase string, ui http.Handler, ext
 				}
 			}
 			list = kept
+		}
+		if err == nil && who(r).Role == "owner" {
+			// Connected shops' clients beside the owner's, marked with the
+			// shop, for shops that let the owner see their clients.
+			var shops []OnlineClient
+			if shops, err = s.OnlineShops(r.Context()); err == nil && len(shops) > 0 {
+				list = append(list, shops...)
+				sort.SliceStable(list, func(i, j int) bool {
+					if list[i].Seen != list[j].Seen {
+						return list[i].Seen > list[j].Seen
+					}
+					return list[i].Email < list[j].Email
+				})
+			}
 		}
 		reply(w, list, err)
 	}))

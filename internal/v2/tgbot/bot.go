@@ -1432,7 +1432,23 @@ func (b *Bot) statusText(ctx context.Context) string {
 		}
 	}
 	return fmt.Sprintf("📡 نودها %s/%s آنلاین\n%s\n\n👥 کلاینت فعال %s از %s — آنلاین الان %s\n📶 ترافیک امروز %s",
-		faInt(int64(o.NodesOnline)), faInt(int64(o.Nodes)), strings.Join(lines, "\n"), faInt(int64(o.ClientsActive)), faInt(int64(o.Clients)), faInt(int64(o.OnlineUsers)), gb(o.TrafficToday))
+		faInt(int64(o.NodesOnline)), faInt(int64(o.Nodes)), strings.Join(lines, "\n"), faInt(int64(o.ClientsActive)), faInt(int64(o.Clients)), onlineText(o), gb(o.TrafficToday))
+}
+
+// onlineText is everyone online now, with connected shops' share by name:
+// "۴۶۷ (tishtar ۴۳۱)".
+func onlineText(o hubcore.Overview) string {
+	out := faInt(int64(o.OnlineTotal()))
+	var parts []string
+	for _, x := range o.OnlineShops {
+		if x.Online > 0 {
+			parts = append(parts, esc(x.Name)+" "+faInt(int64(x.Online)))
+		}
+	}
+	if len(parts) > 0 {
+		out += " (" + strings.Join(parts, "، ") + ")"
+	}
+	return out
 }
 
 func (b *Bot) reportText(ctx context.Context) string {

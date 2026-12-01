@@ -27,9 +27,12 @@ import (
 //     owner) can use the same customer names. The tenant API only ever sees
 //     <name>.
 //   - Everything the owner's side lists or counts (the client list, reports,
-//     reminders, the bots, the online list, the panel webhook) leaves them
-//     out; the owner sees a summary per tenant and, only where the tenant's
-//     owner_access allows it, a client's details — each look is logged.
+//     reminders, the bots, the panel webhook) leaves them out; the owner sees
+//     a summary per tenant and, only where the tenant's owner_access allows
+//     it, a client's details — each look is logged. Online is shown beside
+//     the owner's own: a count per shop on the dashboard, and the clients
+//     themselves (marked with the shop) on the owner's online page when
+//     owner_access is read or write (Store.OnlineShops).
 //
 // Changes to a tenant's clients advance a revision (rev) through triggers,
 // so the tenant can read "everything that changed since my last cursor";
@@ -300,7 +303,7 @@ COALESCE(SUM(CASE WHEN c.enabled=1 AND (c.expires_unix=0 OR c.expires_unix>?) AN
 COALESCE(SUM(CASE WHEN c.volume_bytes>0 THEN c.volume_bytes ELSE 0 END),0), COALESCE(SUM(MAX(0,u.up+u.down-u.ext_bytes)),0), COALESCE(SUM(u.ext_bytes),0)
 FROM clients c LEFT JOIN client_usage u ON u.email=c.email WHERE c.rep_id=?`, now, rep).
 			Scan(&out[i].Clients, &out[i].Active, &out[i].Volume, &out[i].Used, &out[i].Imported)
-		_ = s.ro.QueryRowContext(ctx, `SELECT COUNT(DISTINCT o.email) FROM online o JOIN clients c ON c.email=o.email WHERE c.rep_id=? AND o.seen_unix>=?`, rep, now-120).Scan(&out[i].Online)
+		_ = s.ro.QueryRowContext(ctx, `SELECT COUNT(DISTINCT o.email) FROM online o JOIN clients c ON c.email=o.email WHERE c.rep_id=? AND o.seen_unix>=?`, rep, now-OnlineWindow).Scan(&out[i].Online)
 		_ = s.ro.QueryRowContext(ctx, `SELECT COUNT(*) FROM tenant_keys WHERE tenant_id=?`, out[i].ID).Scan(&out[i].Keys)
 	}
 	if out == nil {

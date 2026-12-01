@@ -524,3 +524,44 @@ func TestSumInboundStatsSkipsAPI(t *testing.T) {
 		t.Fatalf("merge %+v", m.Inbounds)
 	}
 }
+
+// Whoever moved traffic in a round is online, even with no address seen;
+// the node's own count follows.
+func TestTrafficMeansOnline(t *testing.T) {
+	ctx := context.Background()
+	now := time.Unix(1_800_000_000, 0)
+	hub := &fakeHub{resp: wire.SyncResponse{ConfigRevision: 1, Config: json.RawMessage(testConfig),
+		Users: limits(wire.UserLimit{Enabled: true, RemainingBytes: -1}, wire.UserLimit{Enabled: true, RemainingBytes: -1})}}
+	st := &fakeStats{online: map[string][]string{"bob": {"198.51.100.1"}}}
+	a := newTestAgent(t, t.TempDir(), hub, &fakeXray{}, st, &now)
+	a.Exchange(ctx)
+	st.mu.Lock()
+	st.traffic = []wire.UserTraffic{{Email: "alice", Up: 10, Down: 90}, {Email: "carol"}}
+	st.mu.Unlock()
+	a.Collect(ctx)
+	a.Exchange(ctx)
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
+	if len(hub.received) == 0 {
+		t.Fatal("no batch delivered")
+	}
+	got := map[string][]string{}
+	for _, o := range hub.received[len(hub.received)-1].Online {
+		got[o.Email] = o.IPs
+	}
+	if ips, ok := got["alice"]; !ok || len(ips) != 0 {
+		t.Fatalf("alice moved traffic, so she is online (no address): %v", got)
+	}
+	if _, ok := got["carol"]; ok {
+		t.Fatalf("carol moved nothing: %v", got)
+	}
+	if ips := got["bob"]; len(ips) != 1 || ips[0] != "198.51.100.1" {
+		t.Fatalf("bob %v", got)
+	}
+	a.mu.Lock()
+	n := a.onlineCount
+	a.mu.Unlock()
+	if n != 2 {
+		t.Fatalf("online count %d, want 2", n)
+	}
+}

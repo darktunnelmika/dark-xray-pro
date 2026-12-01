@@ -572,6 +572,7 @@ const S3 = {
     ramWarn: "حافظهٔ سرور هاب {p}٪ پر است.",
     online: "آنلاین", onlineHint: "کاربرهایی که همین حالا وصل‌اند (چند ثانیه یک بار تازه می‌شود). روی نام بزنید تا صفحهٔ کاربر باز شود.", onlineNone: "الان کسی وصل نیست.",
     onSearch: "جستجوی نام یا IP", onNode: "نود", onIPs: "IPها", onToday: "امروز روی این نود", onSeen: "آخرین گزارش", onTotal: "{n} کاربر روی {m} نود",
+    onAll: "همه", onMine: "خودم و نماینده‌ها", onTunnel: "از تونل", onTunnelHint: "از تونلی آمده که روی خود نود تمام می‌شود، برای همین IP خود کاربر آنجا دیده نمی‌شود.",
     ntTitle: "ترافیک هر نود", ntHint: "مجموع مصرف کاربرها روی هر نود در هر روز.", ntDays: "{n} روز", updAll: "به‌روزرسانی همهٔ عامل‌ها ({n})",
     updAllAsk: "عامل {n} نود به آخرین نسخه به‌روز شود؟ هر نود چند ثانیه Xray را دوباره بالا می‌آورد.", updStarted: "به‌روزرسانی {n} نود شروع شد" },
   en: { hubTitle: "HUB server", cpu: "CPU", ram: "Memory", disk: "Disk", db: "Database", backups: "Backups ({n})", version: "Version", up: "Up for",
@@ -579,6 +580,7 @@ const S3 = {
     ramWarn: "The HUB's memory is {p}% used.",
     online: "Online", onlineHint: "Clients connected right now (refreshes every few seconds). Tap a name to open the client.", onlineNone: "Nobody is connected right now.",
     onSearch: "Search name or IP", onNode: "Node", onIPs: "IPs", onToday: "Today on this node", onSeen: "Last report", onTotal: "{n} clients on {m} nodes",
+    onAll: "All", onMine: "Mine and resellers'", onTunnel: "via tunnel", onTunnelHint: "Came in through a tunnel that ends on the node, so the user's own address is not visible there.",
     ntTitle: "Traffic per node", ntHint: "Client traffic summed per node and day.", ntDays: "{n} days", updAll: "Update all agents ({n})",
     updAllAsk: "Update the agent on {n} nodes to the latest version? Each node restarts Xray for a few seconds.", updStarted: "Update started on {n} nodes" },
 };
@@ -654,18 +656,28 @@ async function viewOnline() {
   const sum = h("span", { class: "badge spacer" });
   const q = h("input", { type: "search", placeholder: s3("onSearch") });
   let rows = [];
+  // Connected shops' clients come marked with their shop (owner only):
+  // a chip per group filters the list.
+  let group = "";
+  const chips = h("div", { class: "chips" });
   const fmtTime = (u) => new Intl.DateTimeFormat(lang === "fa" ? "fa-IR" : "en-GB", { timeStyle: "medium" }).format(new Date(u * 1000));
   const draw = () => {
     const f = q.value.trim().toLowerCase();
-    const list = rows.filter((o) => !f || o.email.toLowerCase().includes(f) || o.ips.some((ip) => ip.includes(f)));
+    const shops = [...new Set(rows.filter((o) => o.shop).map((o) => o.shop))].sort();
+    if (group && group !== "-" && !shops.includes(group)) group = "";
+    const count = (pick) => fmtNum(new Set(rows.filter(pick).map((o) => o.email)).size);
+    const chip = (v, label, pick) => h("button", { type: "button", class: "chip", "aria-pressed": String(group === v), onclick: () => { group = v; draw(); } }, label, h("span", { class: "count" }, count(pick)));
+    fill(chips, shops.length ? [chip("", s3("onAll"), () => true), chip("-", s3("onMine"), (o) => !o.shop), shops.map((x) => chip(x, x, (o) => o.shop === x))] : null);
+    const inGroup = (o) => !group || (group === "-" ? !o.shop : o.shop === group);
+    const list = rows.filter((o) => inGroup(o) && (!f || o.email.toLowerCase().includes(f) || (o.name || "").toLowerCase().includes(f) || o.ips.some((ip) => ip.includes(f))));
     const people = new Set(rows.map((o) => o.email)), nodes = new Set(rows.map((o) => o.node_id));
     sum.textContent = s3("onTotal", { n: fmtNum(people.size), m: fmtNum(nodes.size) });
     fill(box, list.length ? h("div", { class: "table-wrap card" }, h("table", { class: "dtable" },
       h("thead", {}, h("tr", {}, h("th", {}, t("clients")), h("th", {}, s3("onNode")), h("th", {}, s3("onIPs")), h("th", {}, s3("onToday")), h("th", {}, s3("onSeen")))),
       h("tbody", {}, list.map((o) => h("tr", {},
-        h("td", {}, h("span", { class: "dot on" }), " ", h("a", { href: `#/client?e=${encodeURIComponent(o.email)}` }, o.email)),
+        h("td", {}, h("span", { class: "dot on" }), " ", h("a", { href: `#/client?e=${encodeURIComponent(o.email)}` }, o.name || o.email), o.shop ? [" ", h("span", { class: "badge" }, o.shop)] : null),
         h("td", { "data-label": s3("onNode") }, h("span", { class: "badge" }, o.node_id)),
-        h("td", { "data-label": s3("onIPs"), class: "small" }, o.ips.length ? h("span", { class: "row", style: "gap:4px" }, o.ips.map((ip) => ipView(ip, ""))) : "—"),
+        h("td", { "data-label": s3("onIPs"), class: "small" }, o.ips.length ? h("span", { class: "row", style: "gap:4px" }, o.ips.map((ip) => ipView(ip, ""))) : h("span", { class: "muted", title: s3("onTunnelHint") }, s3("onTunnel"))),
         h("td", { "data-label": s3("onToday") }, bytes(o.today)), h("td", { "data-label": s3("onSeen"), class: "small muted" }, fmtTime(o.seen))))))) : h("p", { class: "muted" }, rows.length ? t("empty") : s3("onlineNone")));
   };
   q.addEventListener("input", draw);
@@ -676,7 +688,7 @@ async function viewOnline() {
     setTimeout(load, 8000);
   };
   await load();
-  return h("div", { class: "form" }, h("div", { class: "row" }, h("h1", {}, s3("online")), sum), h("p", { class: "small muted" }, s3("onlineHint")), q, box);
+  return h("div", { class: "form" }, h("div", { class: "row" }, h("h1", {}, s3("online")), sum), h("p", { class: "small muted" }, s3("onlineHint")), chips, q, box);
 }
 
 // ---------- Charts: one kit for every chart in the panel ----------
@@ -1218,7 +1230,13 @@ async function viewDashboard() {
   const strip = si ? hubStrip(si) : null;
   const map = (nodes || []).length ? netMap(nodes, si) : null;
   const rowsBox = h("div", {}, (nodes || []).map(nodeRow));
-  const onlineK = h("span", {}, fmtNum(o.OnlineUsers));
+  // Everyone online: the panel's own clients plus each connected shop's, named.
+  const onlineVal = (ov) => {
+    const shops = (ov.OnlineShops || []).filter((x) => x.online > 0);
+    const total = (ov.OnlineUsers || 0) + shops.reduce((a, x) => a + x.online, 0);
+    return [fmtNum(total), shops.length ? h("small", {}, ` (${shops.map((x) => `${x.name} ${fmtNum(x.online)}`).join(fa ? "، " : ", ")})`) : null];
+  };
+  const onlineK = h("span", {}, onlineVal(o));
   const nodesK = h("span", {}, frac(o.NodesOnline, o.Nodes));
   const view = h("div", {},
     h("h1", {}, t("dashboard")),
@@ -1252,7 +1270,7 @@ async function viewDashboard() {
       if (strip) strip.update(x);
       if (map) map.update(ns, x);
       rowsBox.replaceChildren(...(ns || []).map(nodeRow));
-      onlineK.textContent = fmtNum(ov.OnlineUsers);
+      fill(onlineK, onlineVal(ov));
       nodesK.replaceChildren(frac(ov.NodesOnline, ov.Nodes));
     } catch {}
   }, 5000);

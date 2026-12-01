@@ -386,7 +386,8 @@ func (s *Store) CreatePreset(ctx context.Context, p PresetRequest) error {
 type Overview struct {
 	Nodes, NodesOnline         int
 	Clients, ClientsActive     int
-	OnlineUsers                int
+	OnlineUsers                int          // the panel's own clients (owner's and resellers')
+	OnlineShops                []ShopOnline // connected shops' clients, counted per shop
 	TrafficToday, TrafficTotal int64
 }
 
@@ -417,9 +418,22 @@ func (s *Store) Overview(ctx context.Context) (Overview, error) {
 		}
 		o.TrafficTotal += c.Usage.Up + c.Usage.Down
 	}
+	if o.OnlineShops, err = s.ShopsOnline(ctx); err != nil {
+		return o, err
+	}
 	day := now.UTC().Format("2006-01-02")
 	err = s.ro.QueryRowContext(ctx, `SELECT COALESCE(SUM(up+down),0) FROM usage_daily WHERE day=?`, day).Scan(&o.TrafficToday)
 	return o, err
+}
+
+// OnlineTotal is everyone online now: the panel's own clients and every
+// connected shop's.
+func (o Overview) OnlineTotal() int {
+	n := o.OnlineUsers
+	for _, x := range o.OnlineShops {
+		n += x.Online
+	}
+	return n
 }
 
 // InboundView is an inbound without its private key.

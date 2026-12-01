@@ -75,7 +75,7 @@ func (b *Bot) ownerHome(ctx context.Context, chat int64) {
 	b.send(ctx, chat, fmt.Sprintf("🛡 <b>پنل مدیریت Dark VPN</b>\n%s\n📡 نودها   <code>%s</code> %s/%s\n👥 فعال    <code>%s</code> %s/%s\n🟢 آنلاین الان: <b>%s</b>\n📶 ترافیک امروز: <b>%s</b>%s%s\n\n<i>%s</i>",
 		line, bar(share(o.NodesOnline, o.Nodes)), faInt(int64(o.NodesOnline)), faInt(int64(o.Nodes)),
 		bar(share(o.ClientsActive, o.Clients)), faInt(int64(o.ClientsActive)), faInt(int64(o.Clients)),
-		faInt(int64(o.OnlineUsers)), size(o.TrafficToday), orders, alert, faTime(b.now().Unix())), b.ownerMenuKB(len(pending)))
+		onlineText(o), size(o.TrafficToday), orders, alert, faTime(b.now().Unix())), b.ownerMenuKB(len(pending)))
 }
 
 func back(data string) []Button { return []Button{{Text: "« بازگشت", Data: data}} }

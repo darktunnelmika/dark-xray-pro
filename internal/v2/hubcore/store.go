@@ -812,7 +812,7 @@ EXISTS(SELECT 1 FROM online o WHERE o.email=c.email AND o.seen_unix>=?),CASE WHE
 EXISTS(SELECT 1 FROM legacy_clients l WHERE l.email=c.email),c.gift_bytes,c.daily_cap_bytes,
 CASE WHEN c.daily_cap_bytes>0 THEN COALESCE((SELECT SUM(d.up+d.down) FROM usage_daily d WHERE d.email=c.email AND d.day=?),0) ELSE 0 END
 FROM clients c LEFT JOIN client_usage u ON u.email=c.email`
-	qargs := []any{s.now().Unix() - 120, s.usageDay()}
+	qargs := []any{s.now().Unix() - OnlineWindow, s.usageDay()}
 	if where != "" {
 		q += " WHERE " + where
 		qargs = append(qargs, args...)

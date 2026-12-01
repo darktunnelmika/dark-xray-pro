@@ -300,6 +300,9 @@ ON CONFLICT(email,ip,node_id) DO UPDATE SET last_unix=MAX(last_unix,excluded.las
 			if to, ok := renamed[o.Email]; ok {
 				o.Email = to
 			}
+			if o.IPs == nil {
+				o.IPs = []string{} // online through a tunnel that ends on the node: no address of its own
+			}
 			ips, _ := json.Marshal(o.IPs)
 			if _, err := stOnline.ExecContext(ctx, o.Email, nodeID, string(ips), ts); err != nil {
 				return 0, false, err

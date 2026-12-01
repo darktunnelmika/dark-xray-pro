@@ -222,7 +222,7 @@ type ClientIP struct {
 // ClientIPs lists addresses seen in the last 30 days, online ones first.
 func (s *Store) ClientIPs(ctx context.Context, email string) ([]ClientIP, error) {
 	online := map[string]bool{}
-	rows, err := s.ro.QueryContext(ctx, `SELECT node_id,ips FROM online WHERE email=? AND seen_unix>=?`, email, s.now().Unix()-120)
+	rows, err := s.ro.QueryContext(ctx, `SELECT node_id,ips FROM online WHERE email=? AND seen_unix>=?`, email, s.now().Unix()-OnlineWindow)
 	if err != nil {
 		return nil, err
 	}

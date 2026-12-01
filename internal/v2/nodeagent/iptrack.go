@@ -3,6 +3,7 @@ package nodeagent
 import (
 	"bytes"
 	"context"
+	"net/netip"
 	"regexp"
 	"sort"
 	"strings"
@@ -15,9 +16,15 @@ import (
 // ... email: alice"). Xray's own online list only holds an address for a
 // moment after a connection opens, so sampling it misses most users; the
 // access log sees every connection.
+//
+// A connection from this machine itself (127.0.0.1, ::1) is a tunnel that
+// ends here and hands its users to Xray locally (BackPack, Backhaul, FRP…):
+// the user is online, but the address is the tunnel's, not theirs. Such a
+// user is listed with no address, so they count as online while the IP
+// limit and the address list never see the tunnel.
 type IPTracker struct {
 	mu     sync.Mutex
-	seen   map[string]map[string]time.Time // email -> ip -> last seen
+	seen   map[string]map[string]time.Time // email -> ip -> last seen ("" = through a local tunnel)
 	buf    []byte
 	now    func() time.Time
 	Window time.Duration // how long an address counts as online (default 40s)
@@ -58,8 +65,8 @@ func (t *IPTracker) line(b []byte) {
 	}
 	ip := strings.Trim(string(m[1]), "[]")
 	email := string(m[2])
-	if ip == "127.0.0.1" || ip == "::1" {
-		return
+	if isLocalAddr(ip) {
+		ip = ""
 	}
 	u := t.seen[email]
 	if u == nil {
@@ -82,7 +89,12 @@ func (t *IPTracker) Online() map[string][]string {
 				continue
 			}
 			if now.Sub(at) <= t.Window {
-				out[email] = append(out[email], ip)
+				if out[email] == nil {
+					out[email] = []string{}
+				}
+				if ip != "" {
+					out[email] = append(out[email], ip)
+				}
 			}
 		}
 		if len(ips) == 0 {
@@ -108,8 +120,11 @@ func (s *TrackedStats) OnlineIPs(ctx context.Context) (map[string][]string, erro
 			for _, ip := range out[email] {
 				have[ip] = true
 			}
+			if out[email] == nil {
+				out[email] = []string{}
+			}
 			for _, ip := range ips {
-				if !have[ip] && ip != "127.0.0.1" {
+				if !have[ip] && !isLocalAddr(ip) {
 					out[email] = append(out[email], ip)
 				}
 			}
@@ -117,4 +132,10 @@ func (s *TrackedStats) OnlineIPs(ctx context.Context) (map[string][]string, erro
 		}
 	}
 	return out, nil
+}
+
+// isLocalAddr is an address of this machine's loopback: a tunnel ending here.
+func isLocalAddr(ip string) bool {
+	a, err := netip.ParseAddr(strings.Trim(ip, "[]"))
+	return err == nil && a.Unmap().IsLoopback()
 }
