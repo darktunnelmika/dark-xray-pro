@@ -62,7 +62,7 @@ CREATE TABLE IF NOT EXISTS fin_void (
 );`
 
 func (s *Store) ensureBooksSchema() error {
-	if _, err := s.db.Exec(booksSchema); err != nil {
+	if _, err := s.db.Exec(booksSchema + repBooksSchema); err != nil {
 		return err
 	}
 	// v2.89.1: prices are kept per TB (exact), per GB only for show.
@@ -73,7 +73,7 @@ func (s *Store) ensureBooksSchema() error {
 type FinEntry struct {
 	ID       int64   `json:"id"`
 	Unix     int64   `json:"unix"`
-	Kind     string  `json:"kind"`     // cost | income | tenant
+	Kind     string  `json:"kind"`     // cost | income | tenant | rep (a payment from a credit reseller)
 	Category string  `json:"category"` // cost: server | tunnel | domain | other
 	Party    string  `json:"party"`    // tenant: its id (a payment from it); otherwise who paid or was paid
 	NodeID   string  `json:"node_id"`  // cost: the server it is for
@@ -161,6 +161,11 @@ func (s *Store) PutFinEntry(ctx context.Context, actor string, e FinEntry) (int6
 		var x int
 		if s.ro.QueryRowContext(ctx, `SELECT 1 FROM tenants WHERE id=?`, e.Party).Scan(&x) != nil {
 			return 0, fmt.Errorf("%w: unknown connected shop", ErrInvalid)
+		}
+		e.Monthly, e.Until, e.NodeID, e.Category, e.Bytes = false, 0, "", "", 0
+	case "rep":
+		if !s.topRep(ctx, e.Party) {
+			return 0, fmt.Errorf("%w: unknown reseller", ErrInvalid)
 		}
 		e.Monthly, e.Until, e.NodeID, e.Category, e.Bytes = false, 0, "", "", 0
 	case "income":
@@ -333,6 +338,7 @@ type BookRow struct {
 	Card   string    `json:"card"` // last four digits of the card it was paid to
 	Bank   string    `json:"bank"`
 	Void   bool      `json:"void"`
+	Test   bool      `json:"test"` // a top-up of an account marked as a test (not counted)
 	Entry  *FinEntry `json:"entry,omitempty"`
 }
 
@@ -404,7 +410,10 @@ type Books struct {
 	Stars     int64            `json:"stars"` // Telegram Stars taken in the main store
 	Rows      []BookRow        `json:"rows"`
 	Tenants   []TenantBill     `json:"tenants"`
-	Owed      int64            `json:"owed"`     // what connected shops owe now
+	Owed      int64            `json:"owed"`       // what connected shops and credit resellers owe now
+	OwedShops int64            `json:"owed_shops"` // of it, connected shops
+	OwedReps  int64            `json:"owed_reps"`  // of it, credit resellers
+	Reps      []RepAccount     `json:"reps"`
 	Prepaid   int64            `json:"prepaid"`  // customers' and resellers' wallets not spent yet
 	USDRate   int64            `json:"usd_rate"` // toman per dollar this month (monthly dollar costs)
 	Months    []BookMonth      `json:"months"`   // the last 12, oldest first
@@ -542,6 +551,17 @@ WHERE seller='' AND status='approved' AND receipt<>'' AND price>0 AND decided_un
 	for i := range out {
 		out[i].Void = voids[out[i].Ref]
 	}
+	// Wallet top-ups: a reseller's are its money, not the store's; a test
+	// account's are not money at all.
+	tests, owners := s.testChats(ctx), s.repChats(ctx)
+	for i, chat := range chats {
+		if rep := owners[chat]; rep != "" {
+			out[i].Source, out[i].Detail = "rep_wallet", rep
+		}
+		if tests[chat] {
+			out[i].Test, out[i].Void = true, true
+		}
+	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Unix > out[j].Unix })
 	return out, nil
 }
@@ -627,15 +647,24 @@ func (s *Store) BooksMonth(ctx context.Context, month string) (Books, error) {
 	}
 	_ = s.ro.QueryRowContext(ctx, `SELECT COALESCE(SUM(stars),0) FROM orders WHERE seller='' AND status='fulfilled' AND method='stars' AND done_unix >= ? AND done_unix < ?`, from, to).Scan(&b.Stars)
 	var w1, w2 int64
-	_ = s.ro.QueryRowContext(ctx, `SELECT COALESCE(SUM(delta),0) FROM toman_wallet WHERE seller=''`).Scan(&w1)
+	_ = s.ro.QueryRowContext(ctx, `SELECT COALESCE(SUM(delta),0) FROM toman_wallet WHERE seller='' AND chat_id NOT IN (SELECT chat_id FROM fin_test)`).Scan(&w1)
 	_ = s.ro.QueryRowContext(ctx, `SELECT COALESCE(SUM(delta),0) FROM rep_wallet`).Scan(&w2)
 	b.Prepaid = max(w1, 0) + max(w2, 0)
 	if b.Tenants, err = s.tenantBills(ctx, from, to); err != nil {
 		return b, err
 	}
 	for _, t := range b.Tenants {
-		b.Owed += max(t.Balance, 0)
+		b.OwedShops += max(t.Balance, 0)
 	}
+	if b.Reps, err = s.repAccounts(ctx, from, to); err != nil {
+		return b, err
+	}
+	for _, r := range b.Reps {
+		if r.Mode == "credit" {
+			b.OwedReps += max(r.Balance, 0)
+		}
+	}
+	b.Owed = b.OwedShops + b.OwedReps
 	b.Months = s.bookMonths(ctx, month)
 	return b, nil
 }
@@ -746,66 +775,90 @@ func (s *Store) tenantBills(ctx context.Context, from, to int64) ([]TenantBill, 
 		return nil, err
 	}
 	out := []TenantBill{}
-	now := s.now().Unix()
-	today := noonDay(now - (now+tehranOffset)%86400) // today's Persian day, as its Gregorian date
-	monthFrom, monthTo := noonDay(from), noonDay(to)
-	last30 := time.Unix(now, 0).UTC().AddDate(0, 0, -29).Format("2006-01-02")
 	for _, t := range list {
-		tb := TenantBill{ID: t.ID, Name: firstNonEmpty(t.Name, t.ID), Created: t.CreatedUnix, Prices: s.tenantPrices(ctx, t.ID), Daily: []TenantDay{}}
+		tb := TenantBill{ID: t.ID, Name: firstNonEmpty(t.Name, t.ID), Created: t.CreatedUnix, Prices: s.tenantPrices(ctx, t.ID)}
 		_ = s.ro.QueryRowContext(ctx, `SELECT COALESCE(SUM(amount),0) FROM fin_entries WHERE kind='tenant' AND party=?`, t.ID).Scan(&tb.Paid)
 		_ = s.ro.QueryRowContext(ctx, `SELECT COALESCE(SUM(amount),0) FROM fin_entries WHERE kind='tenant' AND party=? AND unix >= ? AND unix < ?`, t.ID, from, to).Scan(&tb.MonthPaid)
-		start := last30
-		if len(tb.Prices) > 0 && tb.Prices[0].From < start {
-			start = tb.Prices[0].From
-		}
-		days, err := s.sellerBytes(ctx, tenantRep(t.ID), start)
+		m, err := s.meter(ctx, []string{tenantRep(t.ID)}, tb.Prices, from, to)
 		if err != nil {
 			return nil, err
 		}
-		price := func(day string) int64 { // the price that day (0 before the first)
-			p := int64(0)
-			for _, x := range tb.Prices {
-				if x.From <= day {
-					p = x.PerTB
-				}
-			}
-			return p
-		}
-		tb.PerTB = price(today)
-		charge := func(b int64, day string) int64 {
-			return int64(math.Round(float64(b) * float64(price(day)) / bytesPerTB))
-		}
-		keys := make([]string, 0, len(days))
-		for d := range days {
-			keys = append(keys, d)
-		}
-		sort.Strings(keys)
-		for _, d := range keys {
-			b, c := days[d], charge(days[d], d)
-			if len(tb.Prices) > 0 && d >= tb.Prices[0].From {
-				tb.Charged += c
-				tb.Bytes += b
-			}
-			if d >= monthFrom && d < monthTo {
-				tb.MonthBytes += b
-				tb.MonthCharged += c
-			}
-			if d == today {
-				tb.TodayBytes, tb.TodayCharged = b, c
-			}
-			if d >= last30 {
-				tb.Daily = append(tb.Daily, TenantDay{Day: d, Bytes: b, Charge: c})
-			}
-		}
+		tb.PerTB, tb.Charged, tb.Bytes, tb.MonthBytes, tb.MonthCharged, tb.TodayBytes, tb.TodayCharged, tb.Daily =
+			m.PerTB, m.Charged, m.Bytes, m.MonthBytes, m.MonthCharged, m.TodayBytes, m.TodayCharged, m.Daily
 		tb.Balance = tb.Charged - tb.Paid
 		out = append(out, tb)
 	}
 	return out, nil
 }
 
+// metered is traffic priced per day: what the sellers' clients used, and
+// at the prices given (from the first price on) what it came to.
+type metered struct {
+	PerTB, Charged, Bytes, MonthBytes, MonthCharged, TodayBytes, TodayCharged int64
+	Daily                                                                     []TenantDay // the last 30 days
+}
+
+// meter prices the traffic of sellers; from, to frame the month.
+func (s *Store) meter(ctx context.Context, sellers []string, prices []TenantPrice, from, to int64) (metered, error) {
+	m := metered{Daily: []TenantDay{}}
+	now := s.now().Unix()
+	today := noonDay(now - (now+tehranOffset)%86400) // today's Persian day, as its Gregorian date
+	monthFrom, monthTo := noonDay(from), noonDay(to)
+	last30 := time.Unix(now, 0).UTC().AddDate(0, 0, -29).Format("2006-01-02")
+	start := min(last30, monthFrom)
+	if len(prices) > 0 && prices[0].From < start {
+		start = prices[0].From
+	}
+	days := map[string]int64{}
+	for _, seller := range sellers {
+		d, err := s.sellerBytes(ctx, seller, start)
+		if err != nil {
+			return m, err
+		}
+		for k, v := range d {
+			days[k] += v
+		}
+	}
+	price := func(day string) int64 { // the price that day (0 before the first)
+		p := int64(0)
+		for _, x := range prices {
+			if x.From <= day {
+				p = x.PerTB
+			}
+		}
+		return p
+	}
+	m.PerTB = price(today)
+	keys := make([]string, 0, len(days))
+	for d := range days {
+		keys = append(keys, d)
+	}
+	sort.Strings(keys)
+	for _, d := range keys {
+		b := days[d]
+		c := int64(math.Round(float64(b) * float64(price(d)) / bytesPerTB))
+		if len(prices) > 0 && d >= prices[0].From {
+			m.Charged += c
+			m.Bytes += b
+		}
+		if d >= monthFrom && d < monthTo {
+			m.MonthBytes += b
+			m.MonthCharged += c
+		}
+		if d == today {
+			m.TodayBytes, m.TodayCharged = b, c
+		}
+		if d >= last30 {
+			m.Daily = append(m.Daily, TenantDay{Day: d, Bytes: b, Charge: c})
+		}
+	}
+	return m, nil
+}
+
 // ---- HTTP (owner only: /api/v2/admin/finance is owner-only, staff.go) ----
 
 func (s *Store) booksRoutes(mux routeMux, guard func(http.HandlerFunc) http.HandlerFunc) {
+	s.repBooksRoutes(mux, guard) // resellers, wallets, test accounts (books_reps.go)
 	mux.HandleFunc("GET /api/v2/admin/finance/books", guard(func(w http.ResponseWriter, r *http.Request) {
 		b, err := s.BooksMonth(r.Context(), r.URL.Query().Get("month"))
 		reply(w, b, err)

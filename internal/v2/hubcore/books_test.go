@@ -303,3 +303,105 @@ func TestTenantPricePerTB(t *testing.T) {
 		t.Fatalf("%+v", x)
 	}
 }
+
+// TestRepAccounts: a cash reseller's account is what it bought in the hub
+// bot; a credit reseller's is its and its sub-sellers' traffic at its price
+// from the first price on, against its payments. A reseller's wallet
+// top-up is its money, not the store's; a test account's is not money.
+func TestRepAccounts(t *testing.T) {
+	s, now := newStore(t)
+	ctx := context.Background()
+	seed(t, s)
+	at := now.Unix()
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := s.db.Exec(q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, id := range []string{"cashy", "credy"} {
+		if err := s.PutRep(ctx, Rep{ID: id, Name: id, Enabled: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.PutSeller(ctx, "credy", Rep{ID: "kid", Name: "Kid", Enabled: true}, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	exec(`UPDATE reps SET tg_chat=55 WHERE id='cashy'`)
+	exec(`INSERT INTO rep_orders(unix,chat_id,kind,rep_id,package,gb,price,status,receipt,decided_unix,seller) VALUES(?,55,'topup','cashy','p',1024,700000,'approved','r.jpg',?,'')`, at, at)
+	exec(`INSERT INTO rep_orders(unix,chat_id,kind,rep_id,package,gb,price,status,receipt,decided_unix,seller) VALUES(?,55,'topup','cashy','p',1024,650000,'approved','',?,'')`, at, at)
+	exec(`INSERT INTO rep_orders(unix,chat_id,kind,rep_id,package,gb,price,status,receipt,decided_unix,seller) VALUES(?,55,'topup','cashy','p',1024,999,'cancelled','r.jpg',?,'')`, at, at)
+	exec(`INSERT INTO toman_topups(seller,chat_id,amount,status,created_unix,done_unix) VALUES('',55,300000,'approved',?,?)`, at, at)
+	exec(`INSERT INTO toman_topups(seller,chat_id,amount,status,created_unix,done_unix) VALUES('',77,1000000000,'approved',?,?)`, at, at)
+	exec(`INSERT INTO toman_wallet(seller,chat_id,unix,delta,kind) VALUES('',77,?,1000000000,'topup')`, at)
+	exec(`INSERT INTO toman_wallet(seller,chat_id,unix,delta,kind) VALUES('',78,?,50000,'import')`, at)
+
+	g := int64(1 << 30)
+	day := func(back int) string { return now.UTC().AddDate(0, 0, -back).Format("2006-01-02") }
+	for _, r := range []struct {
+		seller, day string
+		bytes       int64
+	}{{"credy", day(2), 1000 * g}, {"credy", day(0), 500 * g}, {"kid", day(0), 500 * g}, {"cashy", day(0), 200 * g}} {
+		exec(`INSERT INTO seller_usage_daily(seller,node_id,day,bytes) VALUES(?,'de-1',?,?)`, r.seller, r.day, r.bytes)
+	}
+	if err := s.SetRepFinMode(ctx, "kid", "credit"); err == nil {
+		t.Fatal("a sub-seller is on its reseller's account")
+	}
+	if err := s.SetRepFinMode(ctx, "credy", "credit"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutRepPrice(ctx, "credy", day(1), 700_000); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.PutFinEntry(ctx, "boss", FinEntry{Unix: at, Kind: "rep", Party: "credy", Amount: 200_000}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.PutFinEntry(ctx, "boss", FinEntry{Unix: at, Kind: "rep", Party: "kid", Amount: 1}); err == nil {
+		t.Fatal("a payment for a sub-seller")
+	}
+	b, err := s.BooksMonth(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	acc := map[string]RepAccount{}
+	for _, r := range b.Reps {
+		acc[r.ID] = r
+	}
+	if c := acc["cashy"]; c.Mode != "cash" || c.MonthSpent != 1_350_000 || c.MonthBought != 2048*g || len(c.Orders) != 2 || c.TodayBytes != 200*g || c.Balance != 0 {
+		t.Fatalf("cash %+v", c)
+	}
+	// 1 TB today (its own and its sub-seller's) at 700,000; the day before the price is free.
+	if c := acc["credy"]; c.Mode != "credit" || c.Charged != 700_000 || c.Paid != 200_000 || c.Balance != 500_000 || c.MonthBytes != 2000*g || len(c.Subs) != 1 {
+		t.Fatalf("credit %+v", c)
+	}
+	if _, ok := acc["kid"]; ok {
+		t.Fatal("a sub-seller listed on its own")
+	}
+	if b.OwedReps != 500_000 || b.Owed != 500_000 {
+		t.Fatalf("owed %d %d", b.OwedReps, b.Owed)
+	}
+	// Money in: the card order (700,000), the reseller's top-up as its own,
+	// the payment, and the big top-up until it is marked as a test.
+	if b.BySource["panel"] != 700_000 || b.BySource["rep_wallet"] != 300_000 || b.BySource["rep"] != 200_000 || b.BySource["wallet"] != 1_000_000_000 {
+		t.Fatalf("by source %v", b.BySource)
+	}
+	if b.Prepaid != 1_000_050_000 {
+		t.Fatalf("prepaid %d", b.Prepaid)
+	}
+	if err := s.SetFinTest(ctx, "boss", 77, "my own test", true); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ = s.BooksMonth(ctx, ""); b.BySource["wallet"] != 0 || b.Prepaid != 50_000 {
+		t.Fatalf("test left out: %v prepaid %d", b.BySource, b.Prepaid)
+	}
+	w, err := s.FinWallets(ctx)
+	if err != nil || len(w.Customers) != 2 || !w.Customers[0].Test || w.Customers[0].TopUps != 1_000_000_000 || w.Tests != 1_000_000_000 || w.Total != 50_000 || w.Customers[1].Imported != 50_000 {
+		t.Fatalf("wallets %+v %v", w, err)
+	}
+	if err := s.SetRepFinMode(ctx, "credy", "cash"); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ = s.BooksMonth(ctx, ""); b.OwedReps != 0 {
+		t.Fatalf("back to cash still owes %d", b.OwedReps)
+	}
+}
