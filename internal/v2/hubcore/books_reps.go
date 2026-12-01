@@ -232,8 +232,8 @@ WHERE seller='' AND status='approved' AND rep_id=? ORDER BY decided_unix DESC`, 
 
 // ---- wallets and test accounts ----
 
-// WalletRow is a Telegram account's toman wallet in the main store.
-type WalletRow struct {
+// FinWallet is a Telegram account's toman wallet in the main store.
+type FinWallet struct {
 	Chat     int64  `json:"chat"`
 	Name     string `json:"name"`
 	Balance  int64  `json:"balance"`
@@ -246,18 +246,18 @@ type WalletRow struct {
 	Test     bool   `json:"test"`
 }
 
-// RepWalletRow is a reseller's wallet (panel sale).
-type RepWalletRow struct {
+// FinRepWallet is a reseller's wallet (panel sale).
+type FinRepWallet struct {
 	Rep     string `json:"rep"`
 	Name    string `json:"name"`
 	Balance int64  `json:"balance"`
 	Last    int64  `json:"last"`
 }
 
-// Wallets is every wallet with money in it (or marked as a test).
-type Wallets struct {
-	Customers []WalletRow    `json:"customers"`
-	Reps      []RepWalletRow `json:"reps"`
+// FinWalletList is every wallet with money in it (or marked as a test).
+type FinWalletList struct {
+	Customers []FinWallet    `json:"customers"`
+	Reps      []FinRepWallet `json:"reps"`
 	Total     int64          `json:"total"` // owed as service: balances of accounts that are not tests
 	Tests     int64          `json:"tests"` // balances of test accounts
 }
@@ -312,8 +312,8 @@ func (s *Store) SetFinTest(ctx context.Context, actor string, chat int64, note s
 }
 
 // FinWallets lists the wallets with money in them.
-func (s *Store) FinWallets(ctx context.Context) (Wallets, error) {
-	w := Wallets{Customers: []WalletRow{}, Reps: []RepWalletRow{}}
+func (s *Store) FinWallets(ctx context.Context) (FinWalletList, error) {
+	w := FinWalletList{Customers: []FinWallet{}, Reps: []FinRepWallet{}}
 	tests, owners := s.testChats(ctx), s.repChats(ctx)
 	rows, err := s.ro.QueryContext(ctx, `SELECT chat_id, SUM(delta),
 COALESCE(SUM(CASE WHEN kind='topup' THEN delta END),0), COALESCE(SUM(CASE WHEN kind='import' THEN delta END),0),
@@ -323,7 +323,7 @@ FROM toman_wallet WHERE seller='' GROUP BY chat_id`)
 		return w, err
 	}
 	for rows.Next() {
-		var x WalletRow
+		var x FinWallet
 		if err := rows.Scan(&x.Chat, &x.Balance, &x.TopUps, &x.Imported, &x.Gifts, &x.Spent, &x.Last); err != nil {
 			rows.Close()
 			return w, err
@@ -350,7 +350,7 @@ FROM toman_wallet WHERE seller='' GROUP BY chat_id`)
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var x RepWalletRow
+		var x FinRepWallet
 		if err := rows.Scan(&x.Rep, &x.Name, &x.Balance, &x.Last); err != nil {
 			return w, err
 		}
