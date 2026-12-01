@@ -19,7 +19,8 @@ import (
 // entered by hand: costs (servers, tunnels, domains; once or every month,
 // in toman or dollars), payments from connected shops, and other income.
 // A connected shop pays for the traffic its users use: its bill grows each
-// day by that day's traffic at its price per GB (1 GB = 1024 MB). A month (Persian calendar, Tehran time) sets income
+// day by that day's traffic at its price per TB (1 TB = 1000 GB; a GB is
+// 1024 MB, as everywhere in the panel). A month (Persian calendar, Tehran time) sets income
 // against costs and the traffic every server carried.
 //
 // Only the owner's own money counts: a reseller's bot sells for the
@@ -61,8 +62,11 @@ CREATE TABLE IF NOT EXISTS fin_void (
 );`
 
 func (s *Store) ensureBooksSchema() error {
-	_, err := s.db.Exec(booksSchema)
-	return err
+	if _, err := s.db.Exec(booksSchema); err != nil {
+		return err
+	}
+	// v2.89.1: prices are kept per TB (exact), per GB only for show.
+	return s.addColumn("tenant_prices", "per_tb", "INTEGER NOT NULL DEFAULT 0")
 }
 
 // FinEntry is a row entered by hand.
@@ -341,10 +345,11 @@ type BookCard struct {
 	Count  int    `json:"count"`
 }
 
-// TenantPrice is a connected shop's price per GB from a day on.
+// TenantPrice is a connected shop's price from a day on.
 type TenantPrice struct {
-	From  string `json:"from"` // the Gregorian date of the Persian day it starts
-	PerGB int64  `json:"per_gb"`
+	From  string `json:"from"`   // the Gregorian date of the Persian day it starts
+	PerTB int64  `json:"per_tb"` // toman per TB
+	PerGB int64  `json:"per_gb"` // the same per GB (a thousandth), rounded
 }
 
 // TenantDay is a day of a connected shop's bill.
@@ -361,7 +366,7 @@ type TenantBill struct {
 	Name         string        `json:"name"`
 	Created      int64         `json:"created"`
 	Prices       []TenantPrice `json:"prices"` // oldest first; none = not billed yet
-	PerGB        int64         `json:"per_gb"` // today's price
+	PerTB        int64         `json:"per_tb"` // today's price per TB
 	Charged      int64         `json:"charged"`
 	Paid         int64         `json:"paid"`
 	Balance      int64         `json:"balance"` // owed (charged − paid); negative = paid ahead
@@ -617,7 +622,7 @@ func (s *Store) BooksMonth(ctx context.Context, month string) (Books, error) {
 	sort.Slice(b.ByCard, func(i, j int) bool { return b.ByCard[i].Amount > b.ByCard[j].Amount })
 	b.Profit = b.Income - b.Costs
 	b.Traffic = s.trafficBetween(ctx, from, to)
-	if tb := float64(b.Traffic) / 1e12; tb >= 0.01 {
+	if tb := float64(b.Traffic) / bytesPerTB; tb >= 0.01 {
 		b.CostPerTB = int64(float64(b.Costs) / tb)
 	}
 	_ = s.ro.QueryRowContext(ctx, `SELECT COALESCE(SUM(stars),0) FROM orders WHERE seller='' AND status='fulfilled' AND method='stars' AND done_unix >= ? AND done_unix < ?`, from, to).Scan(&b.Stars)
@@ -686,29 +691,30 @@ func (s *Store) bookMonths(ctx context.Context, month string) []BookMonth {
 	return out
 }
 
-// bytesPerGB is how many bytes the panel calls a GB.
-const bytesPerGB = 1 << 30
+// bytesPerTB is a TB of traffic: 1000 of the panel's GB (1024 MB each).
+const bytesPerTB = 1000 << 30
 
 // tenantPrices is a connected shop's price list, oldest first.
 func (s *Store) tenantPrices(ctx context.Context, tenant string) []TenantPrice {
 	out := []TenantPrice{}
-	rows, err := s.ro.QueryContext(ctx, `SELECT from_day, per_gb FROM tenant_prices WHERE tenant=? ORDER BY from_day`, tenant)
+	rows, err := s.ro.QueryContext(ctx, `SELECT from_day, CASE WHEN per_tb>0 THEN per_tb ELSE per_gb*1000 END FROM tenant_prices WHERE tenant=? ORDER BY from_day`, tenant)
 	if err != nil {
 		return out
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var p TenantPrice
-		if rows.Scan(&p.From, &p.PerGB) == nil {
+		if rows.Scan(&p.From, &p.PerTB) == nil {
+			p.PerGB = int64(math.Round(float64(p.PerTB) / 1000))
 			out = append(out, p)
 		}
 	}
 	return out
 }
 
-// PutTenantPrice sets a connected shop's price per GB from a day on (its
-// first price is the day its bill starts); per_gb < 0 removes that day's.
-func (s *Store) PutTenantPrice(ctx context.Context, tenant, from string, perGB int64) error {
+// PutTenantPrice sets a connected shop's price per TB from a day on (its
+// first price is the day its bill starts); a price < 0 removes that day's.
+func (s *Store) PutTenantPrice(ctx context.Context, tenant, from string, perTB int64) error {
 	if _, err := time.Parse("2006-01-02", from); err != nil {
 		return fmt.Errorf("%w: pick the day", ErrInvalid)
 	}
@@ -716,7 +722,7 @@ func (s *Store) PutTenantPrice(ctx context.Context, tenant, from string, perGB i
 	if s.ro.QueryRowContext(ctx, `SELECT 1 FROM tenants WHERE id=?`, tenant).Scan(&x) != nil {
 		return fmt.Errorf("%w: unknown connected shop", ErrInvalid)
 	}
-	if perGB < 0 {
+	if perTB < 0 {
 		r, err := s.db.ExecContext(ctx, `DELETE FROM tenant_prices WHERE tenant=? AND from_day=?`, tenant, from)
 		if err == nil {
 			if n, _ := r.RowsAffected(); n == 0 {
@@ -725,10 +731,11 @@ func (s *Store) PutTenantPrice(ctx context.Context, tenant, from string, perGB i
 		}
 		return err
 	}
-	if perGB > 100_000_000 {
+	if perTB > 100_000_000_000 {
 		return fmt.Errorf("%w: check the price", ErrInvalid)
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO tenant_prices(tenant,from_day,per_gb) VALUES(?,?,?) ON CONFLICT(tenant,from_day) DO UPDATE SET per_gb=excluded.per_gb`, tenant, from, perGB)
+	_, err := s.db.ExecContext(ctx, `INSERT INTO tenant_prices(tenant,from_day,per_gb,per_tb) VALUES(?,?,?,?)
+ON CONFLICT(tenant,from_day) DO UPDATE SET per_gb=excluded.per_gb, per_tb=excluded.per_tb`, tenant, from, int64(math.Round(float64(perTB)/1000)), perTB)
 	return err
 }
 
@@ -759,14 +766,14 @@ func (s *Store) tenantBills(ctx context.Context, from, to int64) ([]TenantBill, 
 			p := int64(0)
 			for _, x := range tb.Prices {
 				if x.From <= day {
-					p = x.PerGB
+					p = x.PerTB
 				}
 			}
 			return p
 		}
-		tb.PerGB = price(today)
+		tb.PerTB = price(today)
 		charge := func(b int64, day string) int64 {
-			return int64(math.Round(float64(b) * float64(price(day)) / bytesPerGB))
+			return int64(math.Round(float64(b) * float64(price(day)) / bytesPerTB))
 		}
 		keys := make([]string, 0, len(days))
 		for d := range days {
@@ -830,12 +837,19 @@ func (s *Store) booksRoutes(mux routeMux, guard func(http.HandlerFunc) http.Hand
 		var in struct {
 			Tenant string `json:"tenant"`
 			From   string `json:"from"`
-			PerGB  int64  `json:"per_gb"`
+			PerTB  int64  `json:"per_tb"`
+			PerGB  *int64 `json:"per_gb"` // the v2.89.0 form
 		}
 		if !decode(w, r, &in) {
 			return
 		}
-		err := s.PutTenantPrice(r.Context(), in.Tenant, in.From, in.PerGB)
+		if in.PerGB != nil && in.PerTB == 0 {
+			in.PerTB = *in.PerGB
+			if in.PerTB > 0 {
+				in.PerTB *= 1000
+			}
+		}
+		err := s.PutTenantPrice(r.Context(), in.Tenant, in.From, in.PerTB)
 		reply(w, map[string]bool{"ok": err == nil}, err)
 	}))
 	mux.HandleFunc("PUT /api/v2/admin/finance/void", guard(func(w http.ResponseWriter, r *http.Request) {

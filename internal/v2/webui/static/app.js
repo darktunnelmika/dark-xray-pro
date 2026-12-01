@@ -5557,7 +5557,7 @@ async function viewFinance() {
   const ME = ["Farvardin", "Ordibehesht", "Khordad", "Tir", "Mordad", "Shahrivar", "Mehr", "Aban", "Azar", "Dey", "Bahman", "Esfand"];
   const mName = (k, short) => { const [y, m] = k.split("-").map(Number); return `${(fa ? MF : ME)[m - 1]}${short ? "" : " " + (fa ? y.toLocaleString("fa-IR", { useGrouping: false }) : y)}`; };
   const toman = (v) => `${money(v)} ${T("تومان", "toman")}`;
-  const tb = (v) => `${(v / 1e12).toLocaleString(fa ? "fa-IR" : "en-US", { maximumFractionDigits: 2 })} TB`;
+  const tb = (v) => `${(v / (1000 * 2 ** 30)).toLocaleString(fa ? "fa-IR" : "en-US", { maximumFractionDigits: 2 })} TB`; // 1 TB = 1000 GB
   const day = (u) => new Intl.DateTimeFormat(fa ? "fa-IR" : "en-GB", { dateStyle: "medium" }).format(new Date(u * 1000));
   const SRC = { shop: T("فروشگاه (کارت)", "Store (card)"), wallet: T("شارژ کیف پول", "Wallet top-ups"), panel: T("فروش پنل و اعتبار", "Panel and credit sales"),
     payment: T("پرداخت ثبت‌شده", "Recorded payments"), income: T("درآمد دیگر", "Other income"), tenant: T("فروشگاه‌های متصل", "Connected shops"), cost: T("هزینه", "Cost") };
@@ -5641,31 +5641,31 @@ async function viewFinance() {
   const gb = (v) => `${(v / 2 ** 30).toLocaleString(fa ? "fa-IR" : "en-US", { maximumFractionDigits: 1 })} ${T("گیگ", "GB")}`;
   const isoDay = (u) => new Date((u + 12600) * 1000).toISOString().slice(0, 10);
   const dayName = (d) => new Intl.DateTimeFormat(fa ? "fa-IR" : "en-GB", { dateStyle: "medium" }).format(new Date(`${d}T12:00:00Z`));
-  // A connected shop's price per GB from a day on; its first price starts the bill.
+  // A connected shop's price per TB from a day on; its first price starts the bill.
   const priceForm = (x) => {
     const from = h("input", { type: "date", required: true, value: x.prices.length ? isoDay(Date.now() / 1000) : isoDay(x.created || Date.now() / 1000) });
-    const per = h("input", { type: "number", min: "0", required: true, value: x.per_gb || "", dir: "ltr", inputmode: "numeric" });
+    const per = h("input", { type: "number", min: "0", required: true, value: x.per_tb || "", dir: "ltr", inputmode: "numeric" });
     const err = h("div", { class: "error" });
     const list = x.prices.length ? h("div", { class: "table-wrap" }, h("table", { class: "table" }, h("tbody", {}, x.prices.slice().reverse().map((p) => h("tr", {},
-      h("td", {}, T(`از ${dayName(p.from)}`, `from ${dayName(p.from)}`)), h("td", {}, h("b", {}, `${money(p.per_gb)} ${T("تومان", "toman")}`)),
+      h("td", {}, T(`از ${dayName(p.from)}`, `from ${dayName(p.from)}`)), h("td", {}, h("b", {}, T(`هر ترابایت ${money(p.per_tb)} تومان`, `${money(p.per_tb)} toman/TB`)), h("div", { class: "small muted" }, T(`حدود ${money(p.per_gb)} برای هر گیگ`, `about ${money(p.per_gb)} per GB`))),
       h("td", {}, h("button", { type: "button", class: "ghost danger", onclick: async () => {
         if (!(await confirmAction(T("این قیمت حذف شود؟ روزهایش با قیمت قبلی حساب می‌شوند.", "Remove this price? Its days are billed at the price before it.")))) return;
-        try { await api("PUT", "/api/v2/admin/finance/tenant-price", { tenant: x.id, from: p.from, per_gb: -1 }); reload(); } catch (e2) { toast(e2.message); }
+        try { await api("PUT", "/api/v2/admin/finance/tenant-price", { tenant: x.id, from: p.from, per_tb: -1 }); reload(); } catch (e2) { toast(e2.message); }
       } }, T("حذف", "Remove")))))))) : null;
     const save = h("button", { class: "primary", value: "save", onclick: async (ev) => {
       ev.preventDefault(); err.textContent = "";
       if (!from.reportValidity() || !per.reportValidity()) return;
-      try { await guarded(() => api("PUT", "/api/v2/admin/finance/tenant-price", { tenant: x.id, from: from.value, per_gb: Math.round(+per.value || 0) })); document.getElementById("modal").close("save"); toast(T("ذخیره شد", "Saved")); reload(); }
+      try { await guarded(() => api("PUT", "/api/v2/admin/finance/tenant-price", { tenant: x.id, from: from.value, per_tb: Math.round(+per.value || 0) })); document.getElementById("modal").close("save"); toast(T("ذخیره شد", "Saved")); reload(); }
       catch (e2) { err.textContent = e2.message; }
     } }, T("ذخیره", "Save"));
-    openModal(T(`قیمت هر گیگ ${x.name}`, `${x.name}: price per GB`), h("div", { class: "form" },
+    openModal(T(`قیمت ترافیک ${x.name}`, `${x.name}: traffic price`), h("div", { class: "form" },
       h("p", { class: "small muted" }, x.prices.length ? T("قیمت جدید از روزی که انتخاب می‌کنید به بعد حساب می‌شود؛ روزهای قبل با قیمت خودشان می‌مانند.", "A new price counts from the day you pick; earlier days keep theirs.")
-        : T("اولین قیمت، شروع حساب است: مصرف از همان روز به بعد حساب می‌شود (هر گیگ = ۱۰۲۴ مگ).", "The first price starts the bill: traffic counts from that day on (1 GB = 1024 MB).")),
-      h("div", { class: "two" }, h("label", {}, h("span", {}, T("از روز", "From")), from), h("label", {}, h("span", {}, T("قیمت هر گیگ (تومان)", "Price per GB (toman)")), per)), list, err), [save]);
+        : T("اولین قیمت، شروع حساب است: مصرف از همان روز به بعد حساب می‌شود (هر ترابایت = ۱۰۰۰ گیگ).", "The first price starts the bill: traffic counts from that day on (1 TB = 1000 GB).")),
+      h("div", { class: "two" }, h("label", {}, h("span", {}, T("از روز", "From")), from), h("label", {}, h("span", {}, T("قیمت هر ترابایت (تومان)", "Price per TB (toman)")), per)), list, err), [save]);
   };
   const shops = b.tenants.map((x) => h("div", { class: "card" },
     h("div", { class: "row" }, h("h3", {}, x.name), h("span", { class: "spacer" }),
-      h("button", { class: "ghost", onclick: () => priceForm(x) }, x.per_gb ? T(`هر گیگ ${money(x.per_gb)} تومان`, `${money(x.per_gb)} toman/GB`) : T("تعیین قیمت هر گیگ", "Set the price per GB")),
+      h("button", { class: "ghost", onclick: () => priceForm(x) }, x.per_tb ? T(`هر ترابایت ${money(x.per_tb)} تومان`, `${money(x.per_tb)} toman/TB`) : T("تعیین قیمت هر ترابایت", "Set the price per TB")),
       h("button", { class: "primary", onclick: () => entryForm("tenant", { party: x.id }) }, T("ثبت پرداخت", "Record a payment"))),
     x.prices.length ? [
       h("div", { class: "grid" },
@@ -5679,8 +5679,8 @@ async function viewFinance() {
         series: [{ id: "c", name: T("مبلغ", "Bill"), color: "var(--ion)", values: x.daily.map((d) => d.charge) }],
         tipExtra: (i) => h("div", { class: "ct-row tot" }, h("span", {}, T("مصرف", "Traffic")), h("span", { class: "v" }, gb(x.daily[i].bytes))),
         fmt: (v) => toman(v), axis: (v) => fmtNum(Math.round(v / 1e3)), partial: x.daily.length - 1 }) : null]
-      : h("p", { class: "muted small" }, T(`هنوز قیمتی تعیین نشده. با تعیین قیمت هر گیگ و روز شروع، مصرف کاربرهای این فروشگاه هر روز به حسابش اضافه می‌شود. مصرف ۳۰ روز اخیر: ${gb(x.daily.reduce((a, d) => a + d.bytes, 0))}`,
-        `No price yet. Set the price per GB and the day the bill starts; each day's traffic is then added to its account. Last 30 days: ${gb(x.daily.reduce((a, d) => a + d.bytes, 0))}`))));
+      : h("p", { class: "muted small" }, T(`هنوز قیمتی تعیین نشده. با تعیین قیمت هر ترابایت و روز شروع، مصرف کاربرهای این فروشگاه هر روز به حسابش اضافه می‌شود. مصرف ۳۰ روز اخیر: ${gb(x.daily.reduce((a, d) => a + d.bytes, 0))}`,
+        `No price yet. Set the price per TB and the day the bill starts; each day's traffic is then added to its account. Last 30 days: ${gb(x.daily.reduce((a, d) => a + d.bytes, 0))}`))));
 
   const rate = h("input", { type: "number", min: "0", value: b.usd_rate || "", placeholder: T("مثلاً ۱۰۰۰۰۰", "e.g. 100000"), dir: "ltr", "aria-label": T("نرخ دلار", "Dollar rate") });
   const rateBox = h("div", { class: "row" }, h("span", { class: "small" }, T(`نرخ دلار ${b.month === b.current ? "این ماه" : mName(b.month)} (تومان):`, "Dollar rate this month (toman):")), rate,

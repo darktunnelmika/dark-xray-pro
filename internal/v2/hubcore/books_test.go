@@ -216,10 +216,10 @@ func TestTenantBill(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := s.PutTenantPrice(ctx, "nobody", day(2), 100); err == nil {
+	if err := s.PutTenantPrice(ctx, "nobody", day(2), 100*1000); err == nil {
 		t.Fatal("a price for an unknown shop")
 	}
-	if err := s.PutTenantPrice(ctx, "shop", "1405/09/05", 100); err == nil {
+	if err := s.PutTenantPrice(ctx, "shop", "1405/09/05", 100*1000); err == nil {
 		t.Fatal("a day that is not a date")
 	}
 	bill := func() TenantBill {
@@ -230,13 +230,13 @@ func TestTenantBill(t *testing.T) {
 		}
 		return b.Tenants[0]
 	}
-	if x := bill(); x.Charged != 0 || x.PerGB != 0 || len(x.Daily) != 4 {
+	if x := bill(); x.Charged != 0 || x.PerTB != 0 || len(x.Daily) != 4 {
 		t.Fatalf("no price yet: %+v", x)
 	}
-	if err := s.PutTenantPrice(ctx, "shop", day(2), 100); err != nil {
+	if err := s.PutTenantPrice(ctx, "shop", day(2), 100*1000); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.PutTenantPrice(ctx, "shop", day(0), 200); err != nil {
+	if err := s.PutTenantPrice(ctx, "shop", day(0), 200*1000); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.PutFinEntry(ctx, "boss", FinEntry{Unix: now.Unix(), Kind: "tenant", Party: "shop", Amount: 500}); err != nil {
@@ -244,7 +244,7 @@ func TestTenantBill(t *testing.T) {
 	}
 	x := bill()
 	// day(3) is before the first price; 2 GB + 1 GB at 100, 3 GB at 200.
-	if x.Charged != 900 || x.Bytes != 6*g || x.PerGB != 200 || x.Paid != 500 || x.Balance != 400 || x.TodayBytes != 3*g || x.TodayCharged != 600 {
+	if x.Charged != 900 || x.Bytes != 6*g || x.PerTB != 200*1000 || x.Prices[1].PerGB != 200 || x.Paid != 500 || x.Balance != 400 || x.TodayBytes != 3*g || x.TodayCharged != 600 {
 		t.Fatalf("bill %+v", x)
 	}
 	if b, _ := s.BooksMonth(ctx, ""); b.Owed != 400 {
@@ -253,7 +253,7 @@ func TestTenantBill(t *testing.T) {
 	if err := s.PutTenantPrice(ctx, "shop", day(0), -1); err != nil {
 		t.Fatal(err)
 	}
-	if x = bill(); x.Charged != 600 || x.PerGB != 100 {
+	if x = bill(); x.Charged != 600 || x.PerTB != 100*1000 {
 		t.Fatalf("price taken back: %+v", x)
 	}
 
@@ -278,5 +278,28 @@ func TestTenantBill(t *testing.T) {
 	_ = s.db.QueryRow(`SELECT COALESCE(SUM(bytes),0) FROM seller_usage_daily WHERE seller=''`).Scan(&main)
 	if main != 15 {
 		t.Fatalf("the main store's day: %d", main)
+	}
+}
+
+// TestTenantPricePerTB: a TB is 1000 of the panel's GB; 3 TB at 700,000.
+func TestTenantPricePerTB(t *testing.T) {
+	s, now := newStore(t)
+	ctx := context.Background()
+	if _, err := s.db.Exec(`INSERT INTO tenants(id,name,created_unix) VALUES('shop','Shop',?)`, now.Unix()); err != nil {
+		t.Fatal(err)
+	}
+	today := now.UTC().Format("2006-01-02")
+	if _, err := s.db.Exec(`INSERT INTO seller_usage_daily(seller,node_id,day,bytes) VALUES('~shop','n',?,?)`, today, int64(3)<<40); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutTenantPrice(ctx, "shop", today, 700_000); err != nil {
+		t.Fatal(err)
+	}
+	b, err := s.BooksMonth(ctx, "")
+	if err != nil || len(b.Tenants) != 1 {
+		t.Fatal(err)
+	}
+	if x := b.Tenants[0]; x.Charged != 2_100_000 || x.PerTB != 700_000 || x.Prices[0].PerGB != 700 {
+		t.Fatalf("%+v", x)
 	}
 }
