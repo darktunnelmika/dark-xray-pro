@@ -17,8 +17,9 @@ import (
 // already lands — the main store's card orders, wallet top-ups, panel and
 // credit sales to resellers, payments recorded the old way — plus what is
 // entered by hand: costs (servers, tunnels, domains; once or every month,
-// in toman or dollars), what connected shops pay for the traffic they buy,
-// and other income. A month (Persian calendar, Tehran time) sets income
+// in toman or dollars), payments from connected shops, and other income.
+// A connected shop pays for the traffic its users use: its bill grows each
+// day by that day's traffic at its price per GB (1 GB = 1024 MB). A month (Persian calendar, Tehran time) sets income
 // against costs and the traffic every server carried.
 //
 // Only the owner's own money counts: a reseller's bot sells for the
@@ -46,6 +47,12 @@ CREATE TABLE IF NOT EXISTS fin_entries (
   created_unix INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS fin_entries_unix ON fin_entries(unix);
+CREATE TABLE IF NOT EXISTS tenant_prices (
+  tenant TEXT NOT NULL,
+  from_day TEXT NOT NULL,
+  per_gb INTEGER NOT NULL,
+  PRIMARY KEY(tenant, from_day)
+);
 CREATE TABLE IF NOT EXISTS fin_void (
   ref TEXT PRIMARY KEY,
   unix INTEGER NOT NULL,
@@ -64,13 +71,13 @@ type FinEntry struct {
 	Unix     int64   `json:"unix"`
 	Kind     string  `json:"kind"`     // cost | income | tenant
 	Category string  `json:"category"` // cost: server | tunnel | domain | other
-	Party    string  `json:"party"`    // tenant: its id; otherwise who paid or was paid
+	Party    string  `json:"party"`    // tenant: its id (a payment from it); otherwise who paid or was paid
 	NodeID   string  `json:"node_id"`  // cost: the server it is for
 	Amount   int64   `json:"amount"`   // toman (a dollar entry: what it came to)
 	Currency string  `json:"currency"` // toman | usd
 	Foreign  float64 `json:"foreign"`  // usd: the dollar amount
 	Rate     int64   `json:"rate"`     // usd: toman per dollar used
-	Bytes    int64   `json:"bytes"`    // tenant: traffic bought
+	Bytes    int64   `json:"bytes"`    // unused (kept for rows of v2.88.0)
 	Monthly  bool    `json:"monthly"`  // cost: repeats every month from Unix
 	Until    int64   `json:"until"`    // monthly: last day it counts (0 = ongoing)
 	Note     string  `json:"note"`
@@ -151,10 +158,7 @@ func (s *Store) PutFinEntry(ctx context.Context, actor string, e FinEntry) (int6
 		if s.ro.QueryRowContext(ctx, `SELECT 1 FROM tenants WHERE id=?`, e.Party).Scan(&x) != nil {
 			return 0, fmt.Errorf("%w: unknown connected shop", ErrInvalid)
 		}
-		if e.Bytes < 0 || e.Bytes > 1<<62/2 {
-			return 0, ErrInvalid
-		}
-		e.Monthly, e.Until, e.NodeID, e.Category = false, 0, "", ""
+		e.Monthly, e.Until, e.NodeID, e.Category, e.Bytes = false, 0, "", "", 0
 	case "income":
 		e.Monthly, e.Until, e.NodeID, e.Bytes = false, 0, "", 0
 	default:
@@ -177,11 +181,8 @@ func (s *Store) PutFinEntry(ctx context.Context, actor string, e FinEntry) (int6
 	default:
 		return 0, fmt.Errorf("%w: unknown currency", ErrInvalid)
 	}
-	if e.Amount < 0 || e.Amount > 1e13 || e.Amount == 0 && e.Kind != "tenant" {
+	if e.Amount <= 0 || e.Amount > 1e13 {
 		return 0, fmt.Errorf("%w: write the amount", ErrInvalid)
-	}
-	if e.Kind == "tenant" && e.Amount == 0 && e.Bytes == 0 {
-		return 0, fmt.Errorf("%w: write the traffic bought or the amount paid", ErrInvalid)
 	}
 	if !e.Monthly {
 		e.Until = 0
@@ -340,22 +341,37 @@ type BookCard struct {
 	Count  int    `json:"count"`
 }
 
-// TenantBook is a connected shop's traffic account: what it bought and paid
-// against what its users used since its first recorded purchase.
-type TenantBook struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Since       int64  `json:"since"` // first purchase (0 = none recorded)
-	Bought      int64  `json:"bought"`
-	Paid        int64  `json:"paid"`
-	Used        int64  `json:"used"` // since Since (all records when none)
-	Left        int64  `json:"left"`
-	MonthUsed   int64  `json:"month_used"`
-	MonthBought int64  `json:"month_bought"`
-	MonthPaid   int64  `json:"month_paid"`
-	PerTB       int64  `json:"per_tb"`    // average price paid per TB bought
-	DailyAvg    int64  `json:"daily_avg"` // last 7 full days
-	DaysLeft    int64  `json:"days_left"` // -1 = unknown
+// TenantPrice is a connected shop's price per GB from a day on.
+type TenantPrice struct {
+	From  string `json:"from"` // the Gregorian date of the Persian day it starts
+	PerGB int64  `json:"per_gb"`
+}
+
+// TenantDay is a day of a connected shop's bill.
+type TenantDay struct {
+	Day    string `json:"day"`
+	Bytes  int64  `json:"bytes"`
+	Charge int64  `json:"charge"`
+}
+
+// TenantBill is a connected shop's account: its traffic at its price
+// since its first price, against what it paid.
+type TenantBill struct {
+	ID           string        `json:"id"`
+	Name         string        `json:"name"`
+	Created      int64         `json:"created"`
+	Prices       []TenantPrice `json:"prices"` // oldest first; none = not billed yet
+	PerGB        int64         `json:"per_gb"` // today's price
+	Charged      int64         `json:"charged"`
+	Paid         int64         `json:"paid"`
+	Balance      int64         `json:"balance"` // owed (charged − paid); negative = paid ahead
+	Bytes        int64         `json:"bytes"`   // traffic billed so far
+	MonthBytes   int64         `json:"month_bytes"`
+	MonthCharged int64         `json:"month_charged"`
+	MonthPaid    int64         `json:"month_paid"`
+	TodayBytes   int64         `json:"today_bytes"`
+	TodayCharged int64         `json:"today_charged"`
+	Daily        []TenantDay   `json:"daily"` // the last 30 days, oldest first
 }
 
 // BookMonth is a month in short, for the year chart.
@@ -382,7 +398,8 @@ type Books struct {
 	CostPerTB int64            `json:"cost_per_tb"`
 	Stars     int64            `json:"stars"` // Telegram Stars taken in the main store
 	Rows      []BookRow        `json:"rows"`
-	Tenants   []TenantBook     `json:"tenants"`
+	Tenants   []TenantBill     `json:"tenants"`
+	Owed      int64            `json:"owed"`     // what connected shops owe now
 	Prepaid   int64            `json:"prepaid"`  // customers' and resellers' wallets not spent yet
 	USDRate   int64            `json:"usd_rate"` // toman per dollar this month (monthly dollar costs)
 	Months    []BookMonth      `json:"months"`   // the last 12, oldest first
@@ -608,8 +625,11 @@ func (s *Store) BooksMonth(ctx context.Context, month string) (Books, error) {
 	_ = s.ro.QueryRowContext(ctx, `SELECT COALESCE(SUM(delta),0) FROM toman_wallet WHERE seller=''`).Scan(&w1)
 	_ = s.ro.QueryRowContext(ctx, `SELECT COALESCE(SUM(delta),0) FROM rep_wallet`).Scan(&w2)
 	b.Prepaid = max(w1, 0) + max(w2, 0)
-	if b.Tenants, err = s.tenantBooks(ctx, from, to); err != nil {
+	if b.Tenants, err = s.tenantBills(ctx, from, to); err != nil {
 		return b, err
+	}
+	for _, t := range b.Tenants {
+		b.Owed += max(t.Balance, 0)
 	}
 	b.Months = s.bookMonths(ctx, month)
 	return b, nil
@@ -666,43 +686,109 @@ func (s *Store) bookMonths(ctx context.Context, month string) []BookMonth {
 	return out
 }
 
-// tenantBooks are the connected shops' traffic accounts.
-func (s *Store) tenantBooks(ctx context.Context, from, to int64) ([]TenantBook, error) {
+// gib is how many bytes the panel calls a GB.
+const gib = 1 << 30
+
+// tenantPrices is a connected shop's price list, oldest first.
+func (s *Store) tenantPrices(ctx context.Context, tenant string) []TenantPrice {
+	out := []TenantPrice{}
+	rows, err := s.ro.QueryContext(ctx, `SELECT from_day, per_gb FROM tenant_prices WHERE tenant=? ORDER BY from_day`, tenant)
+	if err != nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var p TenantPrice
+		if rows.Scan(&p.From, &p.PerGB) == nil {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// PutTenantPrice sets a connected shop's price per GB from a day on (its
+// first price is the day its bill starts); per_gb < 0 removes that day's.
+func (s *Store) PutTenantPrice(ctx context.Context, tenant, from string, perGB int64) error {
+	if _, err := time.Parse("2006-01-02", from); err != nil {
+		return fmt.Errorf("%w: pick the day", ErrInvalid)
+	}
+	var x int
+	if s.ro.QueryRowContext(ctx, `SELECT 1 FROM tenants WHERE id=?`, tenant).Scan(&x) != nil {
+		return fmt.Errorf("%w: unknown connected shop", ErrInvalid)
+	}
+	if perGB < 0 {
+		r, err := s.db.ExecContext(ctx, `DELETE FROM tenant_prices WHERE tenant=? AND from_day=?`, tenant, from)
+		if err == nil {
+			if n, _ := r.RowsAffected(); n == 0 {
+				return ErrNotFound
+			}
+		}
+		return err
+	}
+	if perGB > 100_000_000 {
+		return fmt.Errorf("%w: check the price", ErrInvalid)
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO tenant_prices(tenant,from_day,per_gb) VALUES(?,?,?) ON CONFLICT(tenant,from_day) DO UPDATE SET per_gb=excluded.per_gb`, tenant, from, perGB)
+	return err
+}
+
+// tenantBills are the connected shops' accounts; from, to frame the month.
+func (s *Store) tenantBills(ctx context.Context, from, to int64) ([]TenantBill, error) {
 	list, err := s.Tenants(ctx)
 	if err != nil {
 		return nil, err
 	}
-	out := []TenantBook{}
-	day := func(u int64) string { return time.Unix(u, 0).UTC().Format("2006-01-02") }
-	used := func(rep string, since, until int64) int64 {
-		var b int64
-		q := `SELECT COALESCE(SUM(u.up+u.down),0) FROM usage_daily u JOIN clients c ON c.email=u.email WHERE c.rep_id=? AND u.day >= ?`
-		args := []any{rep, day(since)}
-		if until > 0 {
-			q += ` AND u.day < ?`
-			args = append(args, day(until))
-		}
-		_ = s.ro.QueryRowContext(ctx, q, args...).Scan(&b)
-		return b
-	}
+	out := []TenantBill{}
+	now := s.now().Unix()
+	today := noonDay(now - (now+tehranOffset)%86400) // today's Persian day, as its Gregorian date
+	monthFrom, monthTo := noonDay(from), noonDay(to)
+	last30 := time.Unix(now, 0).UTC().AddDate(0, 0, -29).Format("2006-01-02")
 	for _, t := range list {
-		tb := TenantBook{ID: t.ID, Name: firstNonEmpty(t.Name, t.ID), DaysLeft: -1}
-		_ = s.ro.QueryRowContext(ctx, `SELECT COALESCE(MIN(unix),0), COALESCE(SUM(bytes),0), COALESCE(SUM(amount),0) FROM fin_entries WHERE kind='tenant' AND party=?`, t.ID).
-			Scan(&tb.Since, &tb.Bought, &tb.Paid)
-		_ = s.ro.QueryRowContext(ctx, `SELECT COALESCE(SUM(bytes),0), COALESCE(SUM(amount),0) FROM fin_entries WHERE kind='tenant' AND party=? AND unix >= ? AND unix < ?`, t.ID, from, to).
-			Scan(&tb.MonthBought, &tb.MonthPaid)
-		rep := tenantRep(t.ID)
-		tb.Used = used(rep, tb.Since, 0)
-		tb.MonthUsed = used(rep, from, to)
-		tb.Left = tb.Bought - tb.Used
-		if tb.Bought > 0 {
-			tb.PerTB = int64(float64(tb.Paid) / (float64(tb.Bought) / 1e12))
+		tb := TenantBill{ID: t.ID, Name: firstNonEmpty(t.Name, t.ID), Created: t.CreatedUnix, Prices: s.tenantPrices(ctx, t.ID), Daily: []TenantDay{}}
+		_ = s.ro.QueryRowContext(ctx, `SELECT COALESCE(SUM(amount),0) FROM fin_entries WHERE kind='tenant' AND party=?`, t.ID).Scan(&tb.Paid)
+		_ = s.ro.QueryRowContext(ctx, `SELECT COALESCE(SUM(amount),0) FROM fin_entries WHERE kind='tenant' AND party=? AND unix >= ? AND unix < ?`, t.ID, from, to).Scan(&tb.MonthPaid)
+		start := last30
+		if len(tb.Prices) > 0 && tb.Prices[0].From < start {
+			start = tb.Prices[0].From
 		}
-		today := s.now().UTC().Truncate(24 * time.Hour)
-		tb.DailyAvg = (used(rep, today.AddDate(0, 0, -7).Unix(), today.Unix())) / 7
-		if tb.Bought > 0 && tb.DailyAvg > 0 {
-			tb.DaysLeft = max(tb.Left, 0) / tb.DailyAvg
+		days, err := s.sellerBytes(ctx, tenantRep(t.ID), start)
+		if err != nil {
+			return nil, err
 		}
+		price := func(day string) int64 { // the price that day (0 before the first)
+			p := int64(0)
+			for _, x := range tb.Prices {
+				if x.From <= day {
+					p = x.PerGB
+				}
+			}
+			return p
+		}
+		tb.PerGB = price(today)
+		charge := func(b int64, day string) int64 { return int64(math.Round(float64(b) * float64(price(day)) / gib)) }
+		keys := make([]string, 0, len(days))
+		for d := range days {
+			keys = append(keys, d)
+		}
+		sort.Strings(keys)
+		for _, d := range keys {
+			b, c := days[d], charge(days[d], d)
+			if len(tb.Prices) > 0 && d >= tb.Prices[0].From {
+				tb.Charged += c
+				tb.Bytes += b
+			}
+			if d >= monthFrom && d < monthTo {
+				tb.MonthBytes += b
+				tb.MonthCharged += c
+			}
+			if d == today {
+				tb.TodayBytes, tb.TodayCharged = b, c
+			}
+			if d >= last30 {
+				tb.Daily = append(tb.Daily, TenantDay{Day: d, Bytes: b, Charge: c})
+			}
+		}
+		tb.Balance = tb.Charged - tb.Paid
 		out = append(out, tb)
 	}
 	return out, nil
@@ -736,6 +822,18 @@ func (s *Store) booksRoutes(mux routeMux, guard func(http.HandlerFunc) http.Hand
 	mux.HandleFunc("DELETE /api/v2/admin/finance/entries/{id}", guard(func(w http.ResponseWriter, r *http.Request) {
 		id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 		err := s.DeleteFinEntry(r.Context(), id)
+		reply(w, map[string]bool{"ok": err == nil}, err)
+	}))
+	mux.HandleFunc("PUT /api/v2/admin/finance/tenant-price", guard(func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Tenant string `json:"tenant"`
+			From   string `json:"from"`
+			PerGB  int64  `json:"per_gb"`
+		}
+		if !decode(w, r, &in) {
+			return
+		}
+		err := s.PutTenantPrice(r.Context(), in.Tenant, in.From, in.PerGB)
 		reply(w, map[string]bool{"ok": err == nil}, err)
 	}))
 	mux.HandleFunc("PUT /api/v2/admin/finance/void", guard(func(w http.ResponseWriter, r *http.Request) {

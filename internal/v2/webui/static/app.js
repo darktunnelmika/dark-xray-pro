@@ -249,7 +249,8 @@ const FA_ERRS = [
   [/unknown connected shop/i, "فروشگاه متصل پیدا نشد"],
   [/write the dollar amount/i, "مبلغ دلاری را بنویسید"],
   [/set the dollar rate first/i, "اول نرخ دلار این ماه را در بخش هزینه‌ها ذخیره کنید"],
-  [/write the traffic bought or the amount paid/i, "ترافیک خریده‌شده یا مبلغ پرداختی را بنویسید"],
+  [/pick the day/i, "روز را انتخاب کنید"],
+  [/check the price/i, "قیمت را بررسی کنید"],
   [/write the amount/i, "مبلغ را بنویسید"],
   [/the end is before the start/i, "تاریخ پایان قبل از شروع است"],
   [/your reseller sets your plans/i, "پلن‌های شما را نماینده‌تان تعیین می‌کند"],
@@ -5579,7 +5580,6 @@ async function viewFinance() {
     const monthly = h("input", { type: "checkbox", checked: e.id ? !!e.monthly : kind === "cost" });
     const until = h("input", { type: "date", value: e.until ? new Date((e.until + 12600) * 1000).toISOString().slice(0, 10) : "" });
     const shop = h("select", {}, b.tenants.map((x) => h("option", { value: x.id, selected: x.id === e.party }, x.name)));
-    const tbs = h("input", { type: "number", min: "0", step: "any", inputmode: "decimal", value: e.bytes ? e.bytes / 1e12 : "", dir: "ltr" });
     const party = h("input", { value: e.party || "", maxlength: "80" });
     const err = h("div", { class: "error" });
     const unixOf = (v) => (v ? Date.parse(`${v}T12:00:00Z`) / 1000 : 0);
@@ -5588,13 +5588,13 @@ async function viewFinance() {
       h("div", { class: "two" }, row(T("مبلغ", "Amount"), amount), row(T("واحد", "Currency"), cur)),
       h("label", { class: "check" }, monthly, T("هر ماه تکرار شود (اجاره سرور)", "Repeats every month (server rent)")),
       row(T("تا تاریخ (خالی = ادامه دارد)", "Until (empty = ongoing)"), until, T("هزینهٔ دلاری ماهانه با نرخ دلار همان ماه حساب می‌شود.", "A monthly dollar cost uses each month's dollar rate."))]
-      : kind === "tenant" ? [row(T("فروشگاه", "Shop"), shop), h("div", { class: "two" }, row(T("ترافیک خریده‌شده (ترابایت)", "Traffic bought (TB)"), tbs), row(T("مبلغ پرداختی (تومان)", "Paid (toman)"), amount))]
+      : kind === "tenant" ? [h("div", { class: "two" }, row(T("فروشگاه", "Shop"), shop), row(T("مبلغ پرداختی (تومان)", "Paid (toman)"), amount))]
       : [h("div", { class: "two" }, row(T("مبلغ (تومان)", "Amount (toman)"), amount), row(T("از طرف", "From"), party))];
     const save = h("button", { class: "primary", value: "save", onclick: async (ev) => {
       ev.preventDefault(); err.textContent = "";
       const x = { kind, unix: unixOf(date.value), note: note.value.trim() };
       if (kind === "cost") Object.assign(x, { category: cat.value, node_id: node.value, monthly: monthly.checked, until: monthly.checked ? unixOf(until.value) : 0 });
-      if (kind === "tenant") Object.assign(x, { party: shop.value, bytes: Math.round((+tbs.value || 0) * 1e12) });
+      if (kind === "tenant") x.party = shop.value;
       if (kind === "income") x.party = party.value.trim();
       if (kind === "cost" && cur.value === "usd") Object.assign(x, { currency: "usd", foreign: +amount.value || 0, rate: e.currency === "usd" && !e.monthly ? e.rate : 0 });
       else x.amount = Math.round(+amount.value || 0);
@@ -5603,7 +5603,7 @@ async function viewFinance() {
         document.getElementById("modal").close("save"); toast(T("ثبت شد", "Saved")); reload();
       } catch (x2) { err.textContent = x2.message; }
     } }, T("ثبت", "Save"));
-    const title = { cost: T("ثبت هزینه", "Add a cost"), income: T("ثبت درآمد دیگر", "Add other income"), tenant: T("ثبت خرید ترافیک", "Record a traffic purchase") }[kind];
+    const title = { cost: T("ثبت هزینه", "Add a cost"), income: T("ثبت درآمد دیگر", "Add other income"), tenant: T("ثبت پرداخت فروشگاه متصل", "Record a payment from a connected shop") }[kind];
     openModal(e.id ? T("ویرایش", "Edit") : title, h("div", { class: "form" }, row(T("تاریخ", "Date"), date), ...body, row(T("توضیح", "Note"), note), err), [save]);
   };
 
@@ -5638,20 +5638,49 @@ async function viewFinance() {
   const cards = b.by_card.length ? table(b.by_card.map((c) => h("tr", {}, h("td", { dir: "ltr" }, `•••• ${c.card}`), h("td", {}, [c.bank, c.holder].filter(Boolean).join(" · ") || "—"),
     h("td", {}, fmtNum(c.count)), h("td", {}, h("b", {}, money(c.amount))))), [T("کارت", "Card"), T("بانک · صاحب کارت", "Bank · holder"), T("تعداد", "Count"), T("مبلغ (تومان)", "Toman")]) : null;
 
-  const shops = b.tenants.map((x) => {
-    const pct = x.bought > 0 ? Math.min(100, (x.used / x.bought) * 100) : 0;
-    const low = x.bought > 0 && x.left < x.bought * 0.15;
-    return h("div", { class: "card" },
-      h("div", { class: "row" }, h("h3", {}, x.name), h("span", { class: "spacer" }), h("button", { class: "primary", onclick: () => entryForm("tenant", { party: x.id }) }, T("ثبت خرید ترافیک", "Record a purchase"))),
-      x.bought ? [h("div", { class: "bar", title: `${Math.round(pct)}%` }, h("i", { class: x.left < 0 ? "bad" : low ? "warn" : "", style: `inline-size:${Math.max(2, pct)}%` })),
-        h("div", { class: "grid" }, kpi(tb(x.bought), T("خریده", "Bought")), kpi(tb(x.used), T("مصرف از اولین خرید", "Used since the first purchase")),
-          kpi(tb(x.left), x.left < 0 ? T("بیشتر از خرید مصرف کرده", "Used beyond what it bought") : T("مانده", "Left"), x.left < 0 ? "bad" : low ? "warn" : "",
-            x.days_left >= 0 ? T(`با مصرف هفتهٔ اخیر حدود ${fmtNum(x.days_left)} روز`, `about ${x.days_left} days at last week's pace`) : null),
-          kpi(toman(x.paid), T("کل پرداختی", "Paid in all"), "", x.per_tb ? T(`میانگین هر ترابایت ${money(x.per_tb)}`, `${money(x.per_tb)} per TB on average`) : null))]
-        : h("p", { class: "muted small" }, T("هنوز خریدی برایش ثبت نشده. با ثبت اولین خرید، مصرفش از همان روز حساب می‌شود.", "No purchase recorded yet. Usage counts from the day of the first purchase.")),
-      h("p", { class: "small muted" }, T(`این ماه: مصرف ${tb(x.month_used)} · خرید ${tb(x.month_bought)} · پرداخت ${toman(x.month_paid)} · مصرف روزانه حدود ${tb(x.daily_avg)}`,
-        `This month: used ${tb(x.month_used)} · bought ${tb(x.month_bought)} · paid ${toman(x.month_paid)} · about ${tb(x.daily_avg)} a day`)));
-  });
+  const gb = (v) => `${(v / 2 ** 30).toLocaleString(fa ? "fa-IR" : "en-US", { maximumFractionDigits: 1 })} ${T("گیگ", "GB")}`;
+  const isoDay = (u) => new Date((u + 12600) * 1000).toISOString().slice(0, 10);
+  const dayName = (d) => new Intl.DateTimeFormat(fa ? "fa-IR" : "en-GB", { dateStyle: "medium" }).format(new Date(`${d}T12:00:00Z`));
+  // A connected shop's price per GB from a day on; its first price starts the bill.
+  const priceForm = (x) => {
+    const from = h("input", { type: "date", required: true, value: x.prices.length ? isoDay(Date.now() / 1000) : isoDay(x.created || Date.now() / 1000) });
+    const per = h("input", { type: "number", min: "0", required: true, value: x.per_gb || "", dir: "ltr", inputmode: "numeric" });
+    const err = h("div", { class: "error" });
+    const list = x.prices.length ? h("div", { class: "table-wrap" }, h("table", { class: "table" }, h("tbody", {}, x.prices.slice().reverse().map((p) => h("tr", {},
+      h("td", {}, T(`از ${dayName(p.from)}`, `from ${dayName(p.from)}`)), h("td", {}, h("b", {}, `${money(p.per_gb)} ${T("تومان", "toman")}`)),
+      h("td", {}, h("button", { type: "button", class: "ghost danger", onclick: async () => {
+        if (!(await confirmAction(T("این قیمت حذف شود؟ روزهایش با قیمت قبلی حساب می‌شوند.", "Remove this price? Its days are billed at the price before it.")))) return;
+        try { await api("PUT", "/api/v2/admin/finance/tenant-price", { tenant: x.id, from: p.from, per_gb: -1 }); reload(); } catch (e2) { toast(e2.message); }
+      } }, T("حذف", "Remove")))))))) : null;
+    const save = h("button", { class: "primary", value: "save", onclick: async (ev) => {
+      ev.preventDefault(); err.textContent = "";
+      if (!from.reportValidity() || !per.reportValidity()) return;
+      try { await guarded(() => api("PUT", "/api/v2/admin/finance/tenant-price", { tenant: x.id, from: from.value, per_gb: Math.round(+per.value || 0) })); document.getElementById("modal").close("save"); toast(T("ذخیره شد", "Saved")); reload(); }
+      catch (e2) { err.textContent = e2.message; }
+    } }, T("ذخیره", "Save"));
+    openModal(T(`قیمت هر گیگ ${x.name}`, `${x.name}: price per GB`), h("div", { class: "form" },
+      h("p", { class: "small muted" }, x.prices.length ? T("قیمت جدید از روزی که انتخاب می‌کنید به بعد حساب می‌شود؛ روزهای قبل با قیمت خودشان می‌مانند.", "A new price counts from the day you pick; earlier days keep theirs.")
+        : T("اولین قیمت، شروع حساب است: مصرف از همان روز به بعد حساب می‌شود (هر گیگ = ۱۰۲۴ مگ).", "The first price starts the bill: traffic counts from that day on (1 GB = 1024 MB).")),
+      h("div", { class: "two" }, h("label", {}, h("span", {}, T("از روز", "From")), from), h("label", {}, h("span", {}, T("قیمت هر گیگ (تومان)", "Price per GB (toman)")), per)), list, err), [save]);
+  };
+  const shops = b.tenants.map((x) => h("div", { class: "card" },
+    h("div", { class: "row" }, h("h3", {}, x.name), h("span", { class: "spacer" }),
+      h("button", { class: "ghost", onclick: () => priceForm(x) }, x.per_gb ? T(`هر گیگ ${money(x.per_gb)} تومان`, `${money(x.per_gb)} toman/GB`) : T("تعیین قیمت هر گیگ", "Set the price per GB")),
+      h("button", { class: "primary", onclick: () => entryForm("tenant", { party: x.id }) }, T("ثبت پرداخت", "Record a payment"))),
+    x.prices.length ? [
+      h("div", { class: "grid" },
+        kpi(toman(Math.abs(x.balance)), x.balance > 0 ? T("بدهی فعلی", "Owes now") : T("بستانکار (پیش‌پرداخت)", "Paid ahead"), x.balance > 0 ? "warn" : ""),
+        kpi(toman(x.month_charged), T("مصرف این ماه", "This month's traffic"), "", gb(x.month_bytes)),
+        kpi(toman(x.today_charged), T("امروز", "Today"), "", gb(x.today_bytes)),
+        kpi(toman(x.month_paid), T("پرداخت این ماه", "Paid this month"))),
+      h("p", { class: "small muted" }, T(`از ${dayName(x.prices[0].from)}: ${gb(x.bytes)} مصرف، ${toman(x.charged)} حساب شده، ${toman(x.paid)} پرداخت شده.`,
+        `Since ${dayName(x.prices[0].from)}: ${gb(x.bytes)} used, ${toman(x.charged)} billed, ${toman(x.paid)} paid.`)),
+      x.daily.length ? chartKit({ xs: x.daily.map((d) => d.day), mode: "stack", bin: false, height: 170, label: T("مبلغ روزانه", "Daily bill"),
+        series: [{ id: "c", name: T("مبلغ", "Bill"), color: "var(--ion)", values: x.daily.map((d) => d.charge) }],
+        tipExtra: (i) => h("div", { class: "ct-row tot" }, h("span", {}, T("مصرف", "Traffic")), h("span", { class: "v" }, gb(x.daily[i].bytes))),
+        fmt: (v) => toman(v), axis: (v) => fmtNum(Math.round(v / 1e3)), partial: x.daily.length - 1 }) : null]
+      : h("p", { class: "muted small" }, T(`هنوز قیمتی تعیین نشده. با تعیین قیمت هر گیگ و روز شروع، مصرف کاربرهای این فروشگاه هر روز به حسابش اضافه می‌شود. مصرف ۳۰ روز اخیر: ${gb(x.daily.reduce((a, d) => a + d.bytes, 0))}`,
+        `No price yet. Set the price per GB and the day the bill starts; each day's traffic is then added to its account. Last 30 days: ${gb(x.daily.reduce((a, d) => a + d.bytes, 0))}`))));
 
   const rate = h("input", { type: "number", min: "0", value: b.usd_rate || "", placeholder: T("مثلاً ۱۰۰۰۰۰", "e.g. 100000"), dir: "ltr", "aria-label": T("نرخ دلار", "Dollar rate") });
   const rateBox = h("div", { class: "row" }, h("span", { class: "small" }, T(`نرخ دلار ${b.month === b.current ? "این ماه" : mName(b.month)} (تومان):`, "Dollar rate this month (toman):")), rate,
@@ -5669,13 +5698,14 @@ async function viewFinance() {
       kpi(toman(b.income), T("درآمد", "Income")),
       kpi(toman(b.costs), T("هزینه", "Costs")),
       kpi(toman(b.profit), T("سود", "Profit"), b.profit < 0 ? "warn" : ""),
+      b.owed > 0 ? kpi(toman(b.owed), T("طلب از فروشگاه‌های متصل", "Owed by connected shops"), "warn") : null,
       kpi(tb(b.traffic), T("ترافیک همهٔ سرورها", "Traffic, all servers"), "", b.cost_per_tb ? T(`هزینهٔ هر ترابایت ${money(b.cost_per_tb)} تومان`, `${money(b.cost_per_tb)} toman per TB`) : null)),
     b.prepaid > 0 || b.stars > 0 ? h("p", { class: "small muted" }, [b.prepaid > 0 ? T(`موجودی خرج‌نشدهٔ کیف پول مشتری‌ها و نماینده‌ها: ${toman(b.prepaid)} (پولی که گرفته‌اید و هنوز سرویسش داده نشده)`, `Unspent customer and reseller wallets: ${toman(b.prepaid)}`) : null,
       b.stars > 0 ? T(` · فروش با استارز این ماه: ${fmtNum(b.stars)}⭐`, ` · Stars this month: ${b.stars}⭐`) : null]) : null,
     h("section", { class: "card an-sec" }, h("h2", {}, T("درآمد به تفکیک منبع", "Income by source")), shares,
       h("p", { class: "small muted" }, T("فقط پول خودتان: فروش ربات نماینده‌ها مال خودشان است، و خریدی که از کیف پول پرداخت شده همان پولی است که موقع شارژ کیف پول حساب شده.", "Only your own money: resellers' bots sell for them, and a wallet purchase spends money counted when the wallet was topped up."))),
     cards ? h("section", { class: "card an-sec" }, h("h2", {}, T("واریز به کارت‌ها", "Paid to your cards")), cards) : null,
-    b.tenants.length ? h("section", { class: "an-sec" }, h("h2", {}, T("فروشگاه‌های متصل: خرید و مصرف ترافیک", "Connected shops: traffic bought and used")), shops) : null,
+    b.tenants.length ? h("section", { class: "an-sec" }, h("h2", {}, T("حساب فروشگاه‌های متصل (بر اساس مصرف)", "Connected shops' accounts (by traffic)")), shops) : null,
     h("section", { class: "card an-sec" }, h("div", { class: "row" }, h("h2", {}, T("هزینه‌ها", "Costs")), h("span", { class: "spacer" }),
       h("button", { class: "primary", onclick: () => entryForm("cost") }, T("ثبت هزینه", "Add a cost"))),
       rateBox,

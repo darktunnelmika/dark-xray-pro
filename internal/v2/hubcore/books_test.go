@@ -3,6 +3,8 @@ package hubcore
 import (
 	"context"
 	"testing"
+
+	"github.com/darktunnelmika/dark-xray-pro/internal/v2/wire"
 )
 
 func TestJalaliMonths(t *testing.T) {
@@ -74,18 +76,15 @@ func TestBooks(t *testing.T) {
 		t.Fatal("a cost for an unknown server")
 	}
 
-	// A connected shop: it bought 2 TB for 4,000,000 and its users used 1 TB.
+	// A connected shop paid 4,000,000 this month.
 	exec(`INSERT INTO tenants(id,name,created_unix) VALUES('shop','Shop',?)`, at)
-	if err := s.PutClient(ctx, Client{Email: "t1", Enabled: true, VolumeBytes: -1, Inbounds: []string{"de-vless"}}); err != nil {
-		t.Fatal(err)
+	if _, err := s.PutFinEntry(ctx, "boss", FinEntry{Unix: at, Kind: "tenant", Party: "nobody", Amount: 1}); err == nil {
+		t.Fatal("a payment from an unknown shop")
 	}
-	exec(`UPDATE clients SET rep_id='~shop' WHERE email='t1'`)
-	day := now.UTC().Format("2006-01-02")
-	exec(`INSERT INTO usage_daily(email,node_id,day,up,down) VALUES('t1','de-1',?,400000000000,600000000000)`, day)
-	if _, err := s.PutFinEntry(ctx, "boss", FinEntry{Unix: at, Kind: "tenant", Party: "nobody", Bytes: 1, Amount: 1}); err == nil {
-		t.Fatal("a purchase for an unknown shop")
+	if _, err := s.PutFinEntry(ctx, "boss", FinEntry{Unix: at, Kind: "tenant", Party: "shop"}); err == nil {
+		t.Fatal("a payment of nothing")
 	}
-	if _, err := s.PutFinEntry(ctx, "boss", FinEntry{Unix: at, Kind: "tenant", Party: "shop", Bytes: 2_000_000_000_000, Amount: 4_000_000}); err != nil {
+	if _, err := s.PutFinEntry(ctx, "boss", FinEntry{Unix: at, Kind: "tenant", Party: "shop", Amount: 4_000_000}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -111,9 +110,8 @@ func TestBooks(t *testing.T) {
 	if len(b.ByCard) != 1 || b.ByCard[0].Card != "7890" || b.ByCard[0].Amount != 100000 || b.ByCard[0].Holder != "Owner" {
 		t.Fatalf("by card %+v", b.ByCard)
 	}
-	if len(b.Tenants) != 1 || b.Tenants[0].Bought != 2_000_000_000_000 || b.Tenants[0].Used != 1_000_000_000_000 ||
-		b.Tenants[0].Left != 1_000_000_000_000 || b.Tenants[0].PerTB != 2_000_000 || b.Tenants[0].MonthPaid != 4_000_000 {
-		t.Fatalf("tenant %+v", b.Tenants)
+	if len(b.Tenants) != 1 || b.Tenants[0].Paid != 4_000_000 || b.Tenants[0].MonthPaid != 4_000_000 || b.Tenants[0].Balance != -4_000_000 || b.Owed != 0 {
+		t.Fatalf("tenant %+v owed %d", b.Tenants, b.Owed)
 	}
 	if len(b.Months) != 12 || b.Months[11].Month != month || b.Months[11].Income != b.Income || b.Months[11].Costs != b.Costs || b.Months[11].Traffic != b.Traffic {
 		t.Fatalf("months %+v", b.Months)
@@ -194,5 +192,91 @@ func TestBooksTrafficMonthEdges(t *testing.T) {
 	}
 	if b.Traffic != 2000 || b.Months[11].Traffic != 2000 {
 		t.Fatalf("month %d, chart %d (days %s %s %s %s)", b.Traffic, b.Months[11].Traffic, before, first, last, after)
+	}
+}
+
+// TestTenantBill: a connected shop's bill grows by each day's traffic at
+// that day's price per GB from its first price on; payments come off it.
+// Its traffic is counted when it arrives, so deleting a client later does
+// not take it off the bill.
+func TestTenantBill(t *testing.T) {
+	s, now := newStore(t)
+	ctx := context.Background()
+	seed(t, s)
+	if _, err := s.db.Exec(`INSERT INTO tenants(id,name,created_unix) VALUES('shop','Shop',?)`, now.Unix()); err != nil {
+		t.Fatal(err)
+	}
+	day := func(back int) string { return now.UTC().AddDate(0, 0, -back).Format("2006-01-02") }
+	const g = int64(1 << 30)
+	for _, r := range []struct {
+		node, day string
+		bytes     int64
+	}{{"de-1", day(3), g}, {"de-1", day(2), 2 * g}, {"de-1", day(1), g}, {"de-1", day(0), 2 * g}, {"fi-1", day(0), g}, {"de-1", day(0), 0}} {
+		if _, err := s.db.Exec(`INSERT INTO seller_usage_daily(seller,node_id,day,bytes) VALUES('~shop',?,?,?) ON CONFLICT(seller,node_id,day) DO UPDATE SET bytes=bytes+excluded.bytes`, r.node, r.day, r.bytes); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.PutTenantPrice(ctx, "nobody", day(2), 100); err == nil {
+		t.Fatal("a price for an unknown shop")
+	}
+	if err := s.PutTenantPrice(ctx, "shop", "1405/09/05", 100); err == nil {
+		t.Fatal("a day that is not a date")
+	}
+	bill := func() TenantBill {
+		t.Helper()
+		b, err := s.BooksMonth(ctx, "")
+		if err != nil || len(b.Tenants) != 1 {
+			t.Fatalf("%+v %v", b.Tenants, err)
+		}
+		return b.Tenants[0]
+	}
+	if x := bill(); x.Charged != 0 || x.PerGB != 0 || len(x.Daily) != 4 {
+		t.Fatalf("no price yet: %+v", x)
+	}
+	if err := s.PutTenantPrice(ctx, "shop", day(2), 100); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutTenantPrice(ctx, "shop", day(0), 200); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.PutFinEntry(ctx, "boss", FinEntry{Unix: now.Unix(), Kind: "tenant", Party: "shop", Amount: 500}); err != nil {
+		t.Fatal(err)
+	}
+	x := bill()
+	// day(3) is before the first price; 2 GB + 1 GB at 100, 3 GB at 200.
+	if x.Charged != 900 || x.Bytes != 6*g || x.PerGB != 200 || x.Paid != 500 || x.Balance != 400 || x.TodayBytes != 3*g || x.TodayCharged != 600 {
+		t.Fatalf("bill %+v", x)
+	}
+	if b, _ := s.BooksMonth(ctx, ""); b.Owed != 400 {
+		t.Fatalf("owed %d", b.Owed)
+	}
+	if err := s.PutTenantPrice(ctx, "shop", day(0), -1); err != nil {
+		t.Fatal(err)
+	}
+	if x = bill(); x.Charged != 600 || x.PerGB != 100 {
+		t.Fatalf("price taken back: %+v", x)
+	}
+
+	// Traffic arriving from a node is counted for the client's seller, and
+	// stays there after the client is deleted.
+	if err := s.PutClient(ctx, Client{Email: "t1", Enabled: true, VolumeBytes: -1, Inbounds: []string{"de-vless"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`UPDATE clients SET rep_id='~shop' WHERE email='t1'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ApplyUsage(ctx, "de-1", wire.UsageBatch{NodeID: "de-1", Seq: 1, ToUnix: now.Unix(), Traffic: []wire.UserTraffic{{Email: "t1", Up: g / 2, Down: g / 2}, {Email: "alice", Up: 10, Down: 5}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteClient(ctx, "t1"); err != nil {
+		t.Fatal(err)
+	}
+	if x = bill(); x.TodayBytes != 4*g || x.Charged != 700 {
+		t.Fatalf("after the client left: %+v", x)
+	}
+	var main int64
+	_ = s.db.QueryRow(`SELECT COALESCE(SUM(bytes),0) FROM seller_usage_daily WHERE seller=''`).Scan(&main)
+	if main != 15 {
+		t.Fatalf("the main store's day: %d", main)
 	}
 }
