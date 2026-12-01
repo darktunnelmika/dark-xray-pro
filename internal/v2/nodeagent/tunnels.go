@@ -24,7 +24,10 @@ import (
 // configuration files and interface addresses; it never changes a tunnel.
 // Found: dark-gre tunnels (/etc/dark-gre/tunnels/*/meta.conf), any other
 // interface holding a private /30 or /31 (the usual point-to-point link),
-// and Max Dark Tunnel tunnels that have no interface (from their status file).
+// Max Dark Tunnel tunnels that have no interface (from their status file),
+// BackPack tunnels (their metrics files) and BackPack Premium tunnels (its
+// own list, `bpp list --json`). Those three hand users to Xray locally and
+// have no interface to ping: their own word on being connected is used.
 type TunnelMonitor struct {
 	Logf     func(string, ...any)
 	Interval time.Duration
@@ -33,11 +36,28 @@ type TunnelMonitor struct {
 	MDTConf  string // Max Dark Tunnel tunnel files (/etc/max-dark-tunnel/tunnels)
 	SysNet   string // /sys/class/net
 	Ping     func(ctx context.Context, iface, peer string) (rttMS, loss float64, err error)
+	// BackpackDir holds BackPack's metrics files (/etc/backpack/*.metrics.json).
+	BackpackDir string
+	// BPPList runs `bpp list --json` (BackPack Premium); nil = none.
+	BPPList func(ctx context.Context) ([]byte, error)
 
-	mu    sync.Mutex
-	state map[string]*tunState
-	mdt   map[string]mdtStatus // by tunnel name, as of the last discover
+	mu       sync.Mutex
+	state    map[string]*tunState
+	mdt      map[string]mdtStatus // by tunnel name, as of the last discover
+	ext      map[string]extStatus // BackPack and BackPack Premium, by Iface, as of the last discover
+	lastPeer map[string]string    // BackPack Premium: a tunnel's far end while it is not connected
 }
+
+// extStatus is a tunnel's own word on itself (BackPack, BackPack Premium).
+type extStatus struct {
+	up  bool
+	rtt float64
+}
+
+const (
+	bpPrefix  = "bp:"  // a BackPack tunnel
+	bppPrefix = "bpp:" // a BackPack Premium tunnel
+)
 
 // mdtStatus is what Max Dark Tunnel writes about one tunnel every few
 // seconds. Its TCP and SSH tunnels have no interface to ping, so this file
@@ -59,7 +79,8 @@ type tunState struct {
 
 // NewTunnelMonitor returns a monitor using the system ping.
 func NewTunnelMonitor(logf func(string, ...any)) *TunnelMonitor {
-	return &TunnelMonitor{Logf: logf, Interval: 30 * time.Second, GREDir: "/etc/dark-gre/tunnels", MDTRun: "/run/max-dark-tunnel", MDTConf: "/etc/max-dark-tunnel/tunnels", Ping: systemPing, state: map[string]*tunState{}}
+	return &TunnelMonitor{Logf: logf, Interval: 30 * time.Second, GREDir: "/etc/dark-gre/tunnels", MDTRun: "/run/max-dark-tunnel", MDTConf: "/etc/max-dark-tunnel/tunnels",
+		BackpackDir: "/etc/backpack", BPPList: bppList, Ping: systemPing, state: map[string]*tunState{}}
 }
 
 // Run probes until ctx ends.
@@ -89,8 +110,8 @@ func (m *TunnelMonitor) Snapshot() []wire.Tunnel {
 // Probe finds the tunnels and pings each once; a tunnel counts as down
 // after two probes in a row with no answer.
 func (m *TunnelMonitor) Probe(ctx context.Context) {
-	found := m.discover()
-	mdtNow := m.mdt
+	found := m.discover(ctx)
+	mdtNow, extNow := m.mdt, m.ext
 	now := time.Now().Unix()
 	seen := map[string]bool{}
 	var wg sync.WaitGroup
@@ -108,6 +129,14 @@ func (m *TunnelMonitor) Probe(ctx context.Context) {
 			defer wg.Done()
 			pctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 			defer cancel()
+			if st, ok := extNow[t.Iface]; ok {
+				if !st.up {
+					results <- res{key, 0, 100, errors.New("not connected")}
+					return
+				}
+				results <- res{key, st.rtt, 0, nil}
+				return
+			}
 			if name, ok := strings.CutPrefix(t.Iface, mdtPrefix); ok {
 				// No interface: the tunnel's own word on whether it is connected.
 				st := mdtNow[name]
@@ -169,7 +198,7 @@ func (m *TunnelMonitor) Probe(ctx context.Context) {
 
 // discover lists the tunnels: dark-gre first (named), then other
 // point-to-point interfaces.
-func (m *TunnelMonitor) discover() []wire.Tunnel {
+func (m *TunnelMonitor) discover(ctx context.Context) []wire.Tunnel {
 	var out []wire.Tunnel
 	have := map[string]bool{}
 	metas, _ := filepath.Glob(filepath.Join(m.GREDir, "*", "meta.conf"))
@@ -217,6 +246,7 @@ func (m *TunnelMonitor) discover() []wire.Tunnel {
 		m.mdt[name] = st
 		out = append(out, wire.Tunnel{Name: name, Iface: mdtPrefix + name, Peer: st.Peer, Remote: st.Peer})
 	}
+	out = append(out, m.discoverBackpack(ctx)...)
 	ifs, _ := net.Interfaces()
 	for _, ifc := range ifs {
 		if have[ifc.Name] || ifc.Flags&net.FlagLoopback != 0 || skipIface.MatchString(ifc.Name) {
@@ -350,4 +380,133 @@ func parsePing(out string) (rttMS, loss float64, err error) {
 		rttMS, _ = strconv.ParseFloat(r[1], 64)
 	}
 	return rttMS, loss, nil
+}
+
+// discoverBackpack lists BackPack tunnels (each writes its metrics every few
+// seconds; a file no longer written is a tunnel that no longer runs) and
+// BackPack Premium tunnels (`bpp list --json`; one stopped on purpose is
+// left out). Their state goes to m.ext for Probe.
+func (m *TunnelMonitor) discoverBackpack(ctx context.Context) []wire.Tunnel {
+	var out []wire.Tunnel
+	m.ext = map[string]extStatus{}
+	if m.lastPeer == nil {
+		m.lastPeer = map[string]string{}
+	}
+	if m.BackpackDir != "" {
+		files, _ := filepath.Glob(filepath.Join(m.BackpackDir, "*.metrics.json"))
+		sort.Strings(files)
+		for _, f := range files {
+			var st struct {
+				Name      string    `json:"name"`
+				Peer      string    `json:"peer"`
+				Connected bool      `json:"connected"`
+				Taken     time.Time `json:"taken"`
+			}
+			b, err := os.ReadFile(f)
+			if err != nil || json.Unmarshal(b, &st) != nil {
+				continue
+			}
+			if st.Taken.IsZero() {
+				if fi, err := os.Stat(f); err == nil {
+					st.Taken = fi.ModTime()
+				}
+			}
+			if time.Since(st.Taken) > 3*time.Minute {
+				continue // left behind by a tunnel that no longer runs
+			}
+			name := st.Name
+			if name == "" {
+				name = strings.TrimSuffix(filepath.Base(f), ".metrics.json")
+			}
+			iface := bpPrefix + name
+			m.ext[iface] = extStatus{up: st.Connected}
+			host := hostOnly(st.Peer)
+			out = append(out, wire.Tunnel{Name: name, Iface: iface, Peer: host, Remote: host})
+		}
+	}
+	if m.BPPList != nil {
+		lctx, cancel := context.WithTimeout(ctx, 6*time.Second)
+		raw, err := m.BPPList(lctx)
+		cancel()
+		if err == nil {
+			for _, x := range parseBPP(raw) {
+				iface := bppPrefix + x.name
+				peer := x.peer
+				if peer == "" {
+					peer = m.lastPeer[iface] // keep the same far end (and the tunnel's history) while it is down
+				} else {
+					m.lastPeer[iface] = peer
+				}
+				m.ext[iface] = extStatus{up: x.up, rtt: x.rtt}
+				out = append(out, wire.Tunnel{Name: x.name, Iface: iface, Peer: peer, Remote: peer})
+			}
+		}
+	}
+	return out
+}
+
+type bppTunnel struct {
+	name, peer string
+	up         bool
+	rtt        float64
+}
+
+// parseBPP reads `bpp list --json`: a tunnel is up while it is connected
+// with at least one carrier; one that is neither running nor enabled was
+// stopped on purpose and is not listed.
+func parseBPP(raw []byte) []bppTunnel {
+	var list []struct {
+		Name    string `json:"name"`
+		Service string `json:"service"`
+		Enabled bool   `json:"enabled"`
+		Live    *struct {
+			Peer     string `json:"peer"`
+			Snapshot struct {
+				Connected bool `json:"connected"`
+				Carriers  int  `json:"carriers"`
+			} `json:"snapshot"`
+			History []struct {
+				RTT float64 `json:"rtt"`
+			} `json:"history"`
+		} `json:"live"`
+	}
+	if json.Unmarshal(raw, &list) != nil {
+		return nil
+	}
+	var out []bppTunnel
+	for _, x := range list {
+		if x.Name == "" || (!x.Enabled && x.Service != "active") {
+			continue
+		}
+		t := bppTunnel{name: x.Name}
+		if x.Live != nil {
+			t.peer = hostOnly(x.Live.Peer)
+			t.up = x.Live.Snapshot.Connected && x.Live.Snapshot.Carriers > 0
+			if n := len(x.Live.History); n > 0 && t.up {
+				t.rtt = x.Live.History[n-1].RTT
+			}
+		}
+		out = append(out, t)
+	}
+	return out
+}
+
+// bppList runs BackPack Premium's own list, when it is installed.
+func bppList(ctx context.Context) ([]byte, error) {
+	path, err := exec.LookPath("bpp")
+	if err != nil {
+		if _, serr := os.Stat("/usr/local/bin/bpp"); serr != nil {
+			return nil, err
+		}
+		path = "/usr/local/bin/bpp"
+	}
+	return exec.CommandContext(ctx, path, "list", "--json").Output()
+}
+
+// hostOnly drops the port of "host:port" ("[v6]:port" too).
+func hostOnly(a string) string {
+	if h, _, err := net.SplitHostPort(a); err == nil {
+		return h
+	}
+	return a
 }

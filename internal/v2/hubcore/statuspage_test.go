@@ -83,6 +83,21 @@ func TestCustomerStatus(t *testing.T) {
 	if got = servers(s.StatusFor(ctx, "", 99)); !got["nl-1"].Up {
 		t.Fatalf("hidden tunnel: %+v", got)
 	}
+	// The same for a tunnel without an interface (Max Dark Tunnel, BackPack).
+	report("nl-1", 5, `{"tunnels":[{"name":"tu","iface":"mdt:tu","up":false,"since":`+strconv.FormatInt(now.Unix()-statusGrace-1, 10)+`}]}`)
+	if got = servers(s.StatusFor(ctx, "", 99)); got["nl-1"].Up {
+		t.Fatalf("mdt tunnel down: %+v", got)
+	}
+	if err := s.HideTunnel(ctx, "nl-1", "mdt:tu", true); err != nil {
+		t.Fatal(err)
+	}
+	s.status.reset()
+	if got = servers(s.StatusFor(ctx, "", 99)); !got["nl-1"].Up {
+		t.Fatalf("hidden mdt tunnel: %+v", got)
+	}
+	if err := s.HideTunnel(ctx, "nl-1", "a,b", true); err == nil {
+		t.Fatal("a comma would break the list")
+	}
 
 	// A customer sees only their services' servers, and their service.
 	_, _ = s.db.Exec(`INSERT INTO online(email,node_id,ips,seen_unix) VALUES('alice','de-1','[]',?)`, now.Unix())

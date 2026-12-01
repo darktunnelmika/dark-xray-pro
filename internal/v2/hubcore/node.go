@@ -275,7 +275,9 @@ func (s *Store) hiddenTunnels(ctx context.Context) map[string]bool {
 
 // HideTunnel hides or shows one tunnel of a node.
 func (s *Store) HideTunnel(ctx context.Context, node, iface string, hide bool) error {
-	if !idRE.MatchString(node) || iface == "" || len(iface) > 32 || strings.ContainsAny(iface, ",: ") {
+	// An interface name, or "mdt:<name>", "bp:<name>", "bpp:<name>" for
+	// tunnels without one (nodeagent/tunnels.go); keys are "node:iface".
+	if !idRE.MatchString(node) || iface == "" || len(iface) > 64 || strings.ContainsAny(iface, ", ") {
 		return ErrInvalid
 	}
 	m := s.hiddenTunnels(ctx)
