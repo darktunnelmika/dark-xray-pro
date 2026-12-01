@@ -68,6 +68,9 @@ func (b *Bot) invoice(ctx context.Context, chat, id int64) {
 // onReceipt takes a photo from a buyer with an open card order.
 func (b *Bot) onReceipt(ctx context.Context, chat int64, name string, ph photoRef, await string) bool {
 	fileID := ph.ID
+	if b.onDebtReceipt(ctx, chat, name, ph, await) { // a credit reseller's debt payment (repdebt.go)
+		return true
+	}
 	if b.onTopupReceipt(ctx, chat, name, ph, await) {
 		return true
 	}

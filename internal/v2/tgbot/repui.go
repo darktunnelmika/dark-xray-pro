@@ -260,7 +260,7 @@ func (b *Bot) repCallback(ctx context.Context, chat int64, data string) bool {
 		// A panel with its own bot is run there: here only its card,
 		// switching panels and the customer side.
 		switch parts[0] {
-		case "home", "sw", "cust":
+		case "home", "sw", "cust", "acct", "dpay":
 		default:
 			b.takeAwait(chat)
 			b.repHubHome(ctx, chat, rep, role)
@@ -280,6 +280,12 @@ func (b *Bot) repCallback(ctx context.Context, chat int64, data string) bool {
 		b.repBotCallback(ctx, chat, rep, role, parts[0])
 	case "grow", "inv", "reqon", "reqoff": // invite link and requests (repgrow.go)
 		b.repGrowMenu(ctx, chat, rep, role, parts[0])
+	case "acct": // a credit reseller's account with the owner (repdebt.go)
+		b.takeAwait(chat)
+		b.repAccount(ctx, chat, rep, role)
+	case "dpay":
+		b.takeAwait(chat)
+		b.repDebtPay(ctx, chat, rep, role, arg(1))
 	case "sw":
 		b.takeAwait(chat)
 		b.repSwitch(ctx, chat, rep, arg(1))
@@ -816,6 +822,13 @@ func (b *Bot) repAdmins(ctx context.Context, chat int64, rep string) {
 
 // repInput takes typed text the reseller UI asked for.
 func (b *Bot) repInput(ctx context.Context, chat int64, rep, role, what, text string) bool {
+	if what == "r:dpamt" { // the amount of a debt payment (repdebt.go)
+		if role != "owner" {
+			return false
+		}
+		b.startDebtPay(ctx, chat, rep, parseToman(text))
+		return true
+	}
 	if what == "r:bottok" {
 		if role != "owner" {
 			return false

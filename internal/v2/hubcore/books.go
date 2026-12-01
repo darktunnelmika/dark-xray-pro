@@ -62,7 +62,7 @@ CREATE TABLE IF NOT EXISTS fin_void (
 );`
 
 func (s *Store) ensureBooksSchema() error {
-	if _, err := s.db.Exec(booksSchema + repBooksSchema); err != nil {
+	if _, err := s.db.Exec(booksSchema + repBooksSchema + debtPaySchema); err != nil {
 		return err
 	}
 	// v2.89.1: prices are kept per TB (exact), per GB only for show.
@@ -859,6 +859,7 @@ func (s *Store) meter(ctx context.Context, sellers []string, prices []TenantPric
 
 func (s *Store) booksRoutes(mux routeMux, guard func(http.HandlerFunc) http.HandlerFunc) {
 	s.repBooksRoutes(mux, guard) // resellers, wallets, test accounts (books_reps.go)
+	s.debtRoutes(mux, guard)     // credit resellers' payments from the bot, reminders (books_debt.go)
 	mux.HandleFunc("GET /api/v2/admin/finance/books", guard(func(w http.ResponseWriter, r *http.Request) {
 		b, err := s.BooksMonth(r.Context(), r.URL.Query().Get("month"))
 		reply(w, b, err)

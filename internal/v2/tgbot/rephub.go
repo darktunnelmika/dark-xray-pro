@@ -45,7 +45,14 @@ func (b *Bot) repHubHome(ctx context.Context, chat int64, rep, role string) {
 		text += fmt.Sprintf("، %s واحد نامحدود", faInt(units))
 	}
 	text += forecastText(b.Store.RepForecast(ctx, rep, credit))
+	acct, onCredit := b.repCredit(ctx, rep)
+	if onCredit {
+		text += debtLine(acct)
+	}
 	kb := &Keyboard{}
+	if onCredit && role == "owner" {
+		kb.Rows = append(kb.Rows, []Button{{Text: "💳 حساب من و پرداخت بدهی", Data: "R:acct", Style: "success"}})
+	}
 	if bot.Running && bot.Username != "" {
 		text += fmt.Sprintf("\n🤖 ربات شما: @%s\n\nهمهٔ کارهای پنل (کاربرها، پلن‌ها، سفارش‌ها و تنظیمات) داخل ربات خودتان است.", esc(bot.Username))
 		kb.Rows = append(kb.Rows, []Button{{Text: "🤖 رفتن به ربات من", URL: "https://t.me/" + bot.Username, Style: "primary"}})

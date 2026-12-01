@@ -52,6 +52,9 @@ type Bot struct {
 	schedBusy  bool
 	menuURL    string // Mini App address the menu button points at
 	menuSet    bool
+	// lastDebtCheck is when credit resellers' debts were last checked for
+	// reminders (repdebt.go).
+	lastDebtCheck time.Time
 	// SyncSchedule sends scheduled broadcasts inside Tick (tests).
 	SyncSchedule bool
 
@@ -259,6 +262,7 @@ func (b *Bot) Tick(ctx context.Context) {
 	b.scheduledDrill(ctx)
 	b.notifyClients(ctx)
 	b.repAlerts(ctx)
+	b.remindDebts(ctx)
 	b.runScheduled(ctx)
 	b.deliverTickets(ctx)
 	b.deliverReminders(ctx)
@@ -1098,6 +1102,8 @@ func (b *Bot) onCallback(ctx context.Context, q *CallbackQuery) {
 		b.startTopup(ctx, chat, rest)
 	case "tok", "tno":
 		b.decideTopup(ctx, chat, rest, verb == "tok")
+	case "dok", "dno": // a credit reseller's debt payment (repdebt.go)
+		b.decideDebtPay(ctx, chat, rest, verb == "dok")
 	case "tpay":
 		pid, email, _ := strings.Cut(rest, ":")
 		if email == "" || b.ownsClient(ctx, chat, email) {

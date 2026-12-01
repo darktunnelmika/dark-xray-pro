@@ -3,6 +3,7 @@ package hubcore
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/darktunnelmika/dark-xray-pro/internal/v2/wire"
 )
@@ -403,5 +404,89 @@ func TestRepAccounts(t *testing.T) {
 	}
 	if b, _ = s.BooksMonth(ctx, ""); b.OwedReps != 0 {
 		t.Fatalf("back to cash still owes %d", b.OwedReps)
+	}
+}
+
+// TestDebtPay: a credit reseller pays from the bot; the owner's approval
+// records it on its account; a refusal does not; a cash reseller cannot.
+// Reminders go to resellers over the threshold, every few days.
+func TestDebtPay(t *testing.T) {
+	s, now := newStore(t)
+	ctx := context.Background()
+	seed(t, s)
+	for _, id := range []string{"credy", "cashy"} {
+		if err := s.PutRep(ctx, Rep{ID: id, Name: id, Enabled: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	today := now.UTC().Format("2006-01-02")
+	if _, err := s.db.Exec(`INSERT INTO seller_usage_daily(seller,node_id,day,bytes) VALUES('credy','de-1',?,?)`, today, int64(2000)<<30); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateDebtPay(ctx, "cashy", 9, 10000); err != ErrNotCredit {
+		t.Fatalf("cash reseller: %v", err)
+	}
+	_ = s.SetRepFinMode(ctx, "credy", "credit")
+	if _, err := s.CreateDebtPay(ctx, "credy", 9, 10000); err != ErrNotCredit {
+		t.Fatalf("no price yet: %v", err)
+	}
+	_ = s.PutRepPrice(ctx, "credy", today, 700_000) // 2 TB → 1,400,000
+	if _, err := s.CreateDebtPay(ctx, "credy", 9, 10); err == nil {
+		t.Fatal("too small")
+	}
+	id, err := s.CreateDebtPay(ctx, "credy", 9, 1_000_000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.AwaitingDebtPay(ctx, 9); err != nil || got != id {
+		t.Fatalf("awaiting %d %v", got, err)
+	}
+	if _, err := s.AttachDebtReceipt(ctx, id, 10, "f"); err == nil {
+		t.Fatal("another chat's receipt")
+	}
+	if d, err := s.AttachDebtReceipt(ctx, id, 9, "f"); err != nil || d.Status != "pending" || !d.Receipt {
+		t.Fatalf("receipt %+v %v", d, err)
+	}
+	d, err := s.DecideDebtPay(ctx, id, true, "boss")
+	if err != nil || d.Status != "approved" || d.Balance != 400_000 {
+		t.Fatalf("approved %+v %v", d, err)
+	}
+	if _, err := s.DecideDebtPay(ctx, id, true, "boss"); err == nil {
+		t.Fatal("approved twice")
+	}
+	a, _ := s.RepAccountOf(ctx, "credy")
+	if a.Paid != 1_000_000 || a.Balance != 400_000 || len(s.RepPayments(ctx, "credy", 3)) != 1 {
+		t.Fatalf("account %+v", a)
+	}
+	id2, _ := s.CreateDebtPay(ctx, "credy", 9, 400_000)
+	_, _ = s.AttachDebtReceipt(ctx, id2, 9, "g")
+	if d, err := s.DecideDebtPay(ctx, id2, false, "boss"); err != nil || d.Status != "rejected" {
+		t.Fatalf("rejected %+v %v", d, err)
+	}
+	if a, _ = s.RepAccountOf(ctx, "credy"); a.Balance != 400_000 {
+		t.Fatalf("a refusal changed the balance: %d", a.Balance)
+	}
+	if list, _ := s.DebtPays(ctx, "", 10); len(list) != 2 {
+		t.Fatalf("payments %+v", list)
+	}
+
+	if len(s.DebtsToRemind(ctx)) != 0 {
+		t.Fatal("reminders while off")
+	}
+	_ = s.SetDebtRemindRule(ctx, DebtRemind{Over: 300_000, Days: 2})
+	if r := s.DebtsToRemind(ctx); len(r) != 1 || r[0].ID != "credy" {
+		t.Fatalf("remind %+v", r)
+	}
+	if len(s.DebtsToRemind(ctx)) != 0 {
+		t.Fatal("reminded again at once")
+	}
+	*now = now.Add(49 * time.Hour)
+	if len(s.DebtsToRemind(ctx)) != 1 {
+		t.Fatal("not reminded after the interval")
+	}
+	_ = s.SetDebtRemindRule(ctx, DebtRemind{Over: 5_000_000, Days: 2})
+	*now = now.Add(49 * time.Hour)
+	if len(s.DebtsToRemind(ctx)) != 0 {
+		t.Fatal("reminded under the threshold")
 	}
 }
