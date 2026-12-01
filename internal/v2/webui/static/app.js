@@ -5595,6 +5595,7 @@ async function viewFinance() {
     rep_wallet: T("کیف پول نماینده‌ها", "Resellers' wallets"), rep: T("پرداخت نماینده‌های اعتباری", "Credit resellers' payments"), payment: T("پرداخت ثبت‌شده (قدیمی)", "Recorded payments (old)"),
     income: T("درآمد دیگر", "Other income"), tenant: T("فروشگاه‌های متصل", "Connected shops"), cost: T("هزینه", "Cost") };
   const HUE = { shop: "var(--ion)", wallet: "#5ab8ff", panel: "var(--ember)", rep_wallet: "#ff9f5a", rep: "#ff7ac6", payment: "var(--muted)", income: "#7ee787", tenant: "#b36cff" };
+  const KIND = { new: T("پنل جدید", "new panel"), topup: T("خرید حجم", "volume"), wallet: T("شارژ کیف پول نمایندگی", "reseller wallet") };
   const CAT = { server: T("سرور", "Server"), tunnel: T("سرور تانل", "Tunnel server"), domain: T("دامنه", "Domain"), other: T("سایر", "Other") };
   const reload = () => route();
   const pending = Array.isArray(pays) ? pays : [];
@@ -5692,7 +5693,7 @@ async function viewFinance() {
   const sum = h("div", { class: "bk-tabpane" },
     h("div", { class: "bk-hero" },
       fig(T("درآمد", "Income"), short(b.income), { sub: delta(b.income, prevMonth && prevMonth.income) }),
-      fig(T("هزینه", "Costs"), short(b.costs), { cls: "cost", sub: b.costs ? delta(b.costs, prevMonth && prevMonth.costs) : h("span", { class: "muted" }, T("هزینه‌ای ثبت نشده", "No costs entered")) }),
+      fig(T("هزینه", "Costs"), short(b.costs), { cls: "spend", sub: b.costs ? delta(b.costs, prevMonth && prevMonth.costs) : h("span", { class: "muted" }, T("هزینه‌ای ثبت نشده", "No costs entered")) }),
       fig(T("سود", "Profit"), short(b.profit), { cls: b.profit < 0 ? "loss" : "gain", sub: b.income ? h("span", { class: "muted" }, T(`حاشیه ${fmtNum(Math.round((b.profit / b.income) * 100))}٪`, `margin ${Math.round((b.profit / b.income) * 100)}%`)) : null })),
     h("div", { class: "bk-tiles" },
       h("div", { class: `bk-tile ${b.owed > 0 ? "warn" : ""}` }, h("div", { class: "bk-tile-k" }, T("طلب شما", "Owed to you")), h("div", { class: "bk-tile-v num" }, short(b.owed)),
@@ -5829,7 +5830,7 @@ async function viewFinance() {
   const shops = h("div", { class: "bk-tabpane" }, b.tenants.length ? b.tenants.map(shopCard) : empty(T("فروشگاه متصلی ندارید.", "No connected shops.")));
 
   // ---- wallets ----
-  const walletsBox = h("div", {}, empty("…"));
+  const walletsBox = h("div", { class: "bk-col" }, empty("…"));
   const loadWallets = async () => {
     let w;
     try { w = await api("GET", "/api/v2/admin/finance/wallets"); } catch (e2) { fill(walletsBox, h("p", { class: "error" }, e2.message)); return; }
@@ -5907,7 +5908,7 @@ async function viewFinance() {
     return h("div", { class: `bk-line ${r.void ? "void" : ""}` },
       h("span", { class: "bk-dot", style: `background:${r.amount < 0 ? "var(--bad)" : HUE[r.source] || "var(--muted)"}` }),
       h("span", { class: "muted small num" }, day(r.unix)),
-      h("div", { class: "bk-row-who" }, h("b", {}, r.party || "—"), h("span", { class: "muted small" }, [r.amount < 0 && e ? CAT[e.category] : SRC[r.source] || r.source, r.detail, r.card ? `•••• ${r.card}` : null].filter(Boolean).join(" · "),
+      h("div", { class: "bk-row-who" }, h("b", {}, r.party || "—"), h("span", { class: "muted small" }, [r.amount < 0 && e ? CAT[e.category] : SRC[r.source] || r.source, (r.source === "panel" && KIND[r.detail]) || r.detail, r.card ? `•••• ${r.card}` : null].filter(Boolean).join(" · "),
         r.test ? h("span", { class: "badge warn" }, T("تستی", "test")) : r.void ? h("span", { class: "badge warn" }, T("کنار گذاشته", "set aside")) : null)),
       h("b", { class: `num ${r.void ? "muted" : r.amount < 0 ? "bad-text" : "good-text"}`, dir: "ltr" }, `${r.amount < 0 ? "−" : "+"}${money(Math.abs(r.amount))}`),
       h("div", { class: "row" }, acts));
@@ -5939,9 +5940,9 @@ async function viewFinance() {
   return h("div", { class: "books" },
     h("div", { class: "bk-head" }, h("h1", {}, t("finance")),
       h("div", { class: "bk-month" },
-        h("button", { type: "button", class: "ghost", "aria-label": T("ماه قبل", "Previous month"), onclick: () => go(shift(b.month, -1)) }, fa ? "›" : "‹"),
+        h("button", { type: "button", class: "ghost", "aria-label": T("ماه قبل", "Previous month"), onclick: () => go(shift(b.month, -1)) }, "‹"),
         h("b", {}, mName(b.month), b.month === b.current ? h("small", { class: "muted" }, T(" (ماه جاری)", " (this month)")) : null),
-        h("button", { type: "button", class: "ghost", "aria-label": T("ماه بعد", "Next month"), disabled: b.month >= b.current, onclick: () => go(shift(b.month, 1)) }, fa ? "‹" : "›"))),
+        h("button", { type: "button", class: "ghost", "aria-label": T("ماه بعد", "Next month"), disabled: b.month >= b.current, onclick: () => go(shift(b.month, 1)) }, "›"))),
     tabs, ...TABS.map(([, , el]) => el));
 }
 

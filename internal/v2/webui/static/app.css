@@ -1282,6 +1282,7 @@ fieldset.scopes legend { padding: 0 4px; font-size: 13px; }
 .bk-tab-n { font-size: 11px; min-inline-size: 18px; padding: 1px 6px; border-radius: 99px; background: var(--warn); color: #111; }
 .bk-tabpane { display: grid; gap: 16px; }
 .bk-tabpane[hidden] { display: none; }
+.bk-col { display: grid; gap: 16px; }
 
 .bk-hero { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1px solid var(--glass-line); border-radius: var(--r-xl); overflow: hidden;
   background: linear-gradient(135deg, color-mix(in oklab, var(--ion) 10%, var(--glass)), var(--glass) 60%); }
@@ -1290,13 +1291,13 @@ fieldset.scopes legend { padding: 0 4px; font-size: 13px; }
 .bk-fig-k { color: var(--muted); font-size: 13px; }
 .bk-fig-v { font-size: clamp(22px, 3.2vw, 34px); font-weight: 800; letter-spacing: -.02em; line-height: 1.1; }
 .bk-fig.gain .bk-fig-v { color: var(--good); }
-.bk-fig.loss .bk-fig-v, .bk-fig.cost .bk-fig-v { color: var(--bad); }
+.bk-fig.loss .bk-fig-v, .bk-fig.spend .bk-fig-v { color: var(--bad); }
 .bk-fig-s { font-size: 12px; }
 .bk-delta { font-weight: 700; }
 .bk-delta.up { color: var(--good); }
 .bk-delta.down { color: var(--bad); }
-.bk-fig.cost .bk-delta.up { color: var(--bad); }
-.bk-fig.cost .bk-delta.down { color: var(--good); }
+.bk-fig.spend .bk-delta.up { color: var(--bad); }
+.bk-fig.spend .bk-delta.down { color: var(--good); }
 
 .bk-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
 .bk-tile { padding: 14px 16px; border-radius: var(--r-lg); background: var(--glass); border: 1px solid var(--glass-line); display: grid; gap: 4px; position: relative; overflow: hidden; }
@@ -1401,6 +1402,8 @@ fieldset.scopes legend { padding: 0 4px; font-size: 13px; }
 .bk-dot { inline-size: 10px; block-size: 10px; border-radius: 50%; }
 
 @media (max-width: 760px) {
+  .bk-tiles { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+  .bk-kv { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
   .bk-hero { grid-template-columns: 1fr; }
   .bk-hero .bk-fig + .bk-fig { border-inline-start: 0; border-block-start: 1px solid var(--glass-line); }
   .bk-row { grid-template-columns: 1fr; }
