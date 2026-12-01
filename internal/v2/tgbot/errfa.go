@@ -28,6 +28,12 @@ var faErrs = []struct {
 	{regexp.MustCompile(`already decided`), "این مورد قبلاً بررسی شده است."},
 	{regexp.MustCompile(`the owner has no card set|set the payment card first`), "کارت پرداخت هنوز تنظیم نشده است."},
 	{regexp.MustCompile(`the amount is out of range`), "مبلغ معتبر نیست."},
+	{regexp.MustCompile(`a sub-seller becomes a panel of its own first`), "زیرفروشنده است؛ اول باید پنل مستقل شود."},
+	{regexp.MustCompile(`it still has (\d+) panels it sold`), "هنوز ${1} پنل فروخته‌شده زیر آن است؛ اول آن‌ها را جابه‌جا کنید."},
+	{regexp.MustCompile(`it has (\d+) sub-sellers of its own`), "${1} زیرفروشنده دارد؛ نمی‌تواند زیر نمایندهٔ دیگری برود."},
+	{regexp.MustCompile(`pick a special reseller`), "یک نمایندهٔ ویژه انتخاب کنید."},
+	{regexp.MustCompile(`sub-sellers cannot sell panels`), "زیرفروشنده نمی‌تواند پنل بفروشد."},
+	{regexp.MustCompile(`not a sub-seller`), "زیرفروشنده نیست."},
 	{regexp.MustCompile(`^not found$`), "پیدا نشد."},
 	{regexp.MustCompile(`^unauthorized$`), "دسترسی ندارید."},
 }

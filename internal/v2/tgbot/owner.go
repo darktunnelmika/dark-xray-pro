@@ -188,7 +188,28 @@ func (b *Bot) ownerCallback(ctx context.Context, chat int64, data string) bool {
 			b.send(ctx, chat, "انجام نشد: "+esc(faErr(err)), nil)
 			return true
 		}
-		b.repsView(ctx, chat)
+		b.repCardView(ctx, chat, arg(1), "✅ اضافه شد.")
+	case "rg": // a:rg:<group>:<page>
+		page, _ := strconv.Atoi(arg(2))
+		b.repGroupView(ctx, chat, arg(1), page)
+	case "rv": // a reseller's card
+		b.repCardView(ctx, chat, arg(1), "")
+	case "ren", "renok": // a:ren:<rep>:<0|1> (turning off asks first)
+		b.repSwitch(ctx, chat, arg(1), arg(2) == "1", parts[0] == "renok")
+	case "rmv":
+		b.repMoveView(ctx, chat, arg(1))
+	case "rto": // a:rto:<rep>:<group>
+		b.repMove(ctx, chat, arg(1), arg(2), -1)
+	case "rsb": // a:rsb:<rep>:<n>: under the n-th special reseller
+		n, err := strconv.Atoi(arg(2))
+		if err != nil {
+			n = -1
+		}
+		b.repMove(ctx, chat, arg(1), hubcore.RepGroupUnder, n)
+	case "rdt", "rdtok":
+		b.repDetach(ctx, chat, arg(1), parts[0] == "rdtok")
+	case "rfm": // a:rfm:<rep>:<cash|credit>
+		b.repFinMode(ctx, chat, arg(1), arg(2))
 	case "bc":
 		b.setAwait(chat, "broadcast")
 		b.send(ctx, chat, "📣 متن پیام همگانی را بفرستید (یا یک عکس با کپشن).\nبرای دکمهٔ لینک، آخرین خط را این‌طور بنویسید:\n<code>[متن دکمه](https://example.com)</code>\nبعد مخاطب را انتخاب می‌کنید و پیش‌نمایش می‌گیرید.", &Keyboard{Rows: [][]Button{back("a:home")}})
@@ -730,31 +751,6 @@ func (b *Bot) quickView(ctx context.Context, chat int64) {
 		msg = "محصول منتشرشده‌ای نیست. از تب «فروشگاه» در پنل محصول بسازید."
 	}
 	b.send(ctx, chat, msg, kb)
-}
-
-func (b *Bot) repsView(ctx context.Context, chat int64) {
-	reps, _ := b.Store.Reps(ctx)
-	newRep := []Button{{Text: "➕ نمایندهٔ جدید", Data: "a:repnew"}}
-	if len(reps) == 0 {
-		b.send(ctx, chat, "نماینده‌ای نیست.", &Keyboard{Rows: [][]Button{newRep, back("a:home")}})
-		return
-	}
-	var lines []string
-	kb := &Keyboard{}
-	for _, r := range reps {
-		state := "✅"
-		if !r.Enabled {
-			state = "⏸"
-		}
-		mode := ""
-		if r.UsageBilling {
-			mode = " (مصرفی)"
-		}
-		lines = append(lines, fmt.Sprintf("%s <b>%s</b> — اعتبار%s %s · %s واحد · %s کلاینت", state, esc(r.Name), mode, gb(r.VolumeCredit), faInt(r.UnlimitedUnits), faInt(int64(r.Clients))))
-		kb.Rows = append(kb.Rows, []Button{{Text: r.Name + " +۵۰گ", Data: "a:rc:" + r.ID + ":50:0"}, {Text: "+۱ واحد", Data: "a:rc:" + r.ID + ":0:1"}})
-	}
-	kb.Rows = append(kb.Rows, newRep, back("a:home"))
-	b.send(ctx, chat, "💼 <b>نماینده‌ها</b>\n\n"+strings.Join(lines, "\n"), kb)
 }
 
 // repNewAsk shows the packages a new reseller can start with.
