@@ -518,11 +518,20 @@ func (b *Bot) onMessage(ctx context.Context, m *Message) {
 			return
 		}
 	}
+	// A visitor from the owner's website (site.go): counted before anything
+	// else, even if they stop at the channel to join.
+	webArg, fromSite := strings.CutPrefix(text, "/start ")
+	fromSite = fromSite && isSiteStart(webArg)
+	if fromSite && b.Seller == "" && !b.Owners[chat] {
+		b.Store.RecordSiteStart(ctx, chat, webArg)
+	}
 	// Required channels: everything but the customer's own services and
 	// support waits until they have joined.
 	if act := keyboardAction(text); act != "support" && act != "mine" && b.peekAwait(chat) != "support" &&
 		!strings.HasPrefix(text, "/support") && !strings.HasPrefix(text, "/my") && b.joinPrompt(ctx, chat) {
 		switch {
+		case fromSite:
+			b.wantAfterJoin(chat, "web:"+webArg)
 		case text == "/start trial":
 			b.wantAfterJoin(chat, "trial")
 		case act == "shop" || text == "/buy":
@@ -540,6 +549,11 @@ func (b *Bot) onMessage(ctx context.Context, m *Message) {
 	cmd = strings.SplitN(cmd, "@", 2)[0]
 	switch cmd {
 	case "/start", "/menu":
+		if isSiteStart(arg) { // from the website: straight to what they picked
+			b.siteLink(ctx, chat, name, arg)
+			b.ensureKeyboard(ctx, chat)
+			return
+		}
 		if arg == "trial" { // deep link for a channel post: straight to the free trial
 			b.trial(ctx, chat)
 			b.ensureKeyboard(ctx, chat)
@@ -949,7 +963,7 @@ func (b *Bot) onCallback(ctx context.Context, q *CallbackQuery) {
 		b.mu.Unlock()
 		if !b.joinPrompt(ctx, chat) {
 			// Go on with what they came for, not back to the start.
-			switch b.takeWant(chat) {
+			switch want := b.takeWant(chat); want {
 			case "trial":
 				b.trial(ctx, chat)
 			case "shop":
@@ -957,7 +971,11 @@ func (b *Bot) onCallback(ctx context.Context, q *CallbackQuery) {
 			case "P:buy":
 				b.repSaleList(ctx, chat)
 			default:
-				b.menu(ctx, chat)
+				if w, ok := strings.CutPrefix(want, "web:"); ok {
+					b.siteLink(ctx, chat, userName(&q.From), w)
+				} else {
+					b.menu(ctx, chat)
+				}
 			}
 			b.ensureKeyboard(ctx, chat)
 		}

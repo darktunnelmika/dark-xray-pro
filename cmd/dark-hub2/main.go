@@ -145,6 +145,7 @@ func main() {
 		go s.RunInboundLimits(ctx)
 		hubcore.SetHubIPs(*hosts)
 		go s.RunLegacy(ctx, cert)
+		go s.RunSite(ctx, cert) // the sales website's own HTTPS port, when one is set
 		var cliOwners []int64
 		for _, f := range strings.Split(*tgOwners, ",") {
 			if n, err := strconv.ParseInt(strings.TrimSpace(f), 10, 64); err == nil {

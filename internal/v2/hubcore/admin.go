@@ -83,6 +83,7 @@ func AdminHandlerWith(s *Store, adminToken, subBase string, ui http.Handler, ext
 	}
 	tenantRoutes(s, mux, subBase)    // connected shops' own API (tenantapi.go)
 	tenantAdminRoutes(s, mux, guard) // the owner's side of connected shops
+	siteAdminRoutes(s, mux, guard)   // the public sales website (site.go)
 	mux.HandleFunc("POST /api/v2/auth/login", func(w http.ResponseWriter, r *http.Request) {
 		var in struct{ Username, Password, Code string }
 		if !decode(w, r, &in) {
@@ -2359,7 +2360,7 @@ func AdminHandlerWith(s *Store, adminToken, subBase string, ui http.Handler, ext
 	mux.HandleFunc("GET /api/v2/admin/docs", member(func(w http.ResponseWriter, r *http.Request) {
 		reply(w, routes, nil)
 	}))
-	return gzipJSON(s.panelGate(mux.ServeMux))
+	return gzipJSON(s.siteGate(s.panelGate(mux.ServeMux)))
 }
 
 func b64(s string) string { return sub.Base64([]string{s}) }

@@ -8408,6 +8408,154 @@ function hubAddrSection() {
     h("div", { class: "row" }, url, btn), out);
 }
 
+// ---------- the public sales website (hubcore/site.go) ----------
+const SITE_SECTIONS = { plans: ["پلن‌ها", "Plans"], trial: ["تست رایگان", "Free trial"], connect: ["آموزش اتصال", "How to connect"], reseller: ["پنل نمایندگی", "Reseller panel"],
+  status: ["وضعیت سرورها", "Server status"], faq: ["سؤال‌ها", "Questions"], blog: ["مقاله‌ها", "Articles"], en: ["نسخهٔ انگلیسی", "English version"] };
+
+function siteCards() {
+  const fa = lang === "fa";
+  const T = (a, b) => (fa ? a : b);
+  const out = h("div", { class: "form" }, h("p", { class: "muted small" }, "…"));
+  const card = h("div", { class: "card form" }, h("h2", {}, T("سایت فروش", "Sales website")),
+    h("p", { class: "small muted" }, T("سایت روی خود پنل اجرا می‌شود و با پنل آپدیت می‌شود. پلن‌ها، قیمت‌ها، بسته‌های نمایندگی، تست رایگان و وضعیت سرورها خودکار از پنل می‌آیند. سایت چیزی نمی‌فروشد: هر دکمهٔ خرید، ربات را روی همان پلن باز می‌کند.",
+      "The site runs on the panel itself and updates with it. Plans, prices, reseller packages, the free trial and server status come from the panel by themselves. The site sells nothing itself: every buy button opens the bot on that plan.")), out);
+  const statsBox = h("div", { class: "card form" }, h("h2", {}, T("آمار ۳۰ روز اخیر", "Last 30 days")), h("p", { class: "muted small" }, "…"));
+  const artBox = h("div", { class: "card form" });
+  (async () => {
+    let v;
+    try { v = await api("GET", "/api/v2/admin/site"); } catch (e) { fill(out, h("p", { class: "error" }, e.message)); return; }
+    const on = h("input", { type: "checkbox", checked: !!v.enabled });
+    const domains = h("input", { dir: "ltr", value: (v.domains || []).join(", "), placeholder: "example.com" });
+    const port = h("input", { type: "number", min: "0", max: "65535", dir: "ltr", value: String(v.port || 0) });
+    const brand = h("input", { value: v.brand || "", placeholder: T("خالی = عنوان اشتراک", "empty = subscription title") });
+    const brandEN = h("input", { dir: "ltr", value: v.brand_en || "", placeholder: "Dark" });
+    const bot = h("input", { dir: "ltr", value: v.bot || "", placeholder: v.bot_used ? "@" + v.bot_used : "@your_bot" });
+    const channel = h("input", { dir: "ltr", value: v.channel || "", placeholder: v.channel_used || "@your_channel" });
+    const support = h("input", { dir: "ltr", value: v.support || "", placeholder: "@support" });
+    const featured = h("select", {}, h("option", { value: "" }, T("خودکار (پلن وسط)", "Automatic (the middle plan)")),
+      (v.plans || []).map((p) => h("option", { value: p.id, selected: p.id === v.featured }, `${p.name} — ${fmtNum(p.price)}`)));
+    const hide = new Set(v.hide || []);
+    const secs = (v.sections || Object.keys(SITE_SECTIONS)).map((k) => {
+      const c = h("input", { type: "checkbox", checked: !hide.has(k) });
+      c.addEventListener("change", () => { if (c.checked) hide.delete(k); else hide.add(k); });
+      return h("label", { class: "check" }, c, h("span", {}, (SITE_SECTIONS[k] || [k, k])[fa ? 0 : 1]));
+    });
+    const txt = (val, ph, rows) => rows ? h("textarea", { rows, placeholder: ph }, val || "") : h("input", { value: val || "", placeholder: ph });
+    const headline = txt(v.headline, T("خالی = «خرید کانفیگ V2Ray با … سرور در … کشور»", "empty = built-in"));
+    const lead = txt(v.lead, T("خالی = متن پیش‌فرض", "empty = built-in"), 2);
+    const title = txt(v.title, T("خالی = عنوان پیش‌فرض برای گوگل", "empty = built-in"));
+    const desc = txt(v.description, T("خالی = توضیح پیش‌فرض برای گوگل", "empty = built-in"), 2);
+    const android = h("input", { dir: "ltr", value: v.android_url || "", placeholder: "https://play.google.com/…" });
+    const ios = h("input", { dir: "ltr", value: v.ios_url || "", placeholder: "https://apps.apple.com/…" });
+    const desktop = h("input", { dir: "ltr", value: v.desktop_url || "", placeholder: "https://github.com/hiddify/…" });
+    const verify = h("input", { dir: "ltr", value: v.verify || "", placeholder: '<meta name="google-site-verification" content="…">' });
+    // Questions: empty keeps the built-in list.
+    let faq = (v.faq || []).map((q) => ({ ...q }));
+    const faqBox = h("div", { class: "form" });
+    const drawFAQ = () => fill(faqBox,
+      faq.length ? null : h("p", { class: "small muted" }, T("سؤال‌های پیش‌فرض نشان داده می‌شوند. اگر سؤال خودتان را اضافه کنید، فقط سؤال‌های شما می‌آیند.", "The built-in questions are shown. Once you add your own, only yours appear.")),
+      faq.map((q, i) => h("div", { class: "form", style: "border-block-start:1px solid var(--line);padding-block-start:8px" },
+        h("input", { value: q.q, placeholder: T("سؤال", "Question"), oninput: (e) => { q.q = e.target.value; } }),
+        h("textarea", { rows: 2, placeholder: T("جواب", "Answer"), oninput: (e) => { q.a = e.target.value; } }, q.a),
+        h("div", { class: "row" }, h("button", { class: "danger", onclick: () => { faq.splice(i, 1); drawFAQ(); } }, T("حذف", "Remove"))))),
+      h("div", { class: "row" }, h("button", { onclick: () => { faq.push({ q: "", a: "" }); drawFAQ(); } }, T("+ سؤال", "+ Question"))));
+    drawFAQ();
+    const err = h("div", { class: "error" });
+    const info = h("div", {});
+    const showInfo = (x) => fill(info,
+      x.main_url ? h("p", { class: "small" }, h("a", { href: x.main_url, target: "_blank", rel: "noopener", dir: "ltr" }, x.main_url), " ",
+        x.cert_id ? h("span", { class: "badge good" }, T(`گواهی تا ${fmtNum(x.days_left)} روز`, `certificate, ${fmtNum(x.days_left)} days`)) : h("span", { class: "badge warn" }, T("گواهی روی پنل ندارد", "no certificate in the panel"))) : null,
+      h("p", { class: "small muted" }, T("دامنه را با رکورد A به IP همین سرور بزنید (در کلودفلر Proxy خاموش). اگر پنل پشت nginx است، «پورت» را ۰ بگذارید و دامنه را به آدرس داخلی پنل پروکسی کنید. وگرنه پورت ۴۴۳ را بدهید و برای دامنه در بخش گواهی‌ها یک گواهی بگیرید.",
+        "Point the domain's A record at this server (Cloudflare proxy off). Behind nginx, keep port 0 and proxy the domain to the panel's local address; otherwise set port 443 and issue a certificate for the domain under Certificates.")),
+      x.port ? h("p", { class: "small muted" }, x.running === x.port ? T(`سایت روی پورت ${x.port} در حال اجراست.`, `Running on port ${x.port}.`) : T(`پورت ${x.port} هنوز باز نشده (تا ۲۰ ثانیه صبر کنید؛ اگر نشد، پورت دست برنامهٔ دیگری است).`, `Port ${x.port} is not open yet (wait 20 seconds; if it stays so, another program holds it).`)) : null);
+    showInfo(v);
+    const lab = (label, el, hint) => h("label", {}, h("span", {}, label), el, hint ? h("small", { class: "muted" }, hint) : null);
+    const save = async () => {
+      err.textContent = "";
+      const body = {
+        enabled: on.checked, domains: domains.value.split(/[\s,]+/).filter(Boolean), port: +port.value || 0,
+        brand: brand.value, brand_en: brandEN.value, bot: bot.value, channel: channel.value, support: support.value,
+        featured: featured.value, hide: [...hide], headline: headline.value, lead: lead.value, title: title.value, description: desc.value,
+        faq: faq.filter((q) => q.q.trim() && q.a.trim()), android_url: android.value, ios_url: ios.value, desktop_url: desktop.value, verify: verify.value,
+      };
+      try { const x = await api("PUT", "/api/v2/admin/site", body); showInfo(x); toast(t("saved")); } catch (x) { err.textContent = x.message; }
+    };
+    fill(out,
+      h("label", { class: "check" }, on, h("span", {}, T("سایت روشن باشد", "Site is on"))),
+      h("div", { class: "two" }, lab(T("دامنه‌ها", "Domains"), domains, T("اولی دامنهٔ اصلی است؛ www خودش به آن می‌رود", "the first is the main one; www goes to it")), lab(T("پورت HTTPS خود سایت", "Site's own HTTPS port"), port, T("۰ = از طریق آدرس پنل یا nginx", "0 = through the panel or nginx"))),
+      info,
+      h("h3", {}, T("برند و تلگرام", "Brand and Telegram")),
+      h("div", { class: "two" }, lab(T("اسم برند", "Brand name"), brand), lab(T("اسم برند در نسخهٔ انگلیسی", "Brand in English"), brandEN)),
+      h("div", { class: "two" }, lab(T("ربات خرید", "Sales bot"), bot, T("خالی = ربات اصلی پنل", "empty = the panel's main bot")), lab(T("کانال", "Channel"), channel, T("خالی = کانال عضویت اجباری", "empty = the required channel"))),
+      h("div", { class: "two" }, lab(T("آیدی پشتیبانی (اختیاری)", "Support username (optional)"), support), lab(T("پلنی که اول انتخاب شده", "Plan picked first"), featured)),
+      h("h3", {}, T("بخش‌های سایت", "Sections")), h("div", { class: "row", style: "flex-wrap:wrap" }, secs),
+      h("h3", {}, T("متن‌های صفحهٔ اول (فارسی)", "Home page texts (Persian)")),
+      lab(T("تیتر اصلی", "Headline"), headline), lab(T("متن زیر تیتر", "Lead"), lead),
+      lab(T("عنوان در گوگل", "Title in Google"), title), lab(T("توضیح در گوگل", "Description in Google"), desc),
+      h("h3", {}, T("سؤال‌های رایج", "Questions")), faqBox,
+      h("h3", {}, T("لینک برنامه‌ها", "App links")),
+      h("div", { class: "two" }, lab("Happ (Android)", android), lab("V2Box (iPhone)", ios)), lab("Hiddify (Windows / Mac)", desktop),
+      h("h3", {}, "Google Search Console"),
+      lab(T("کد تأیید مالکیت (اختیاری)", "Verification code (optional)"), verify, T("تگ meta یا فقط مقدار content را بچسبانید.", "Paste the meta tag or just its content value.")),
+      err,
+      h("div", { class: "row" }, h("button", { class: "primary", onclick: save }, t("save")),
+        v.main_url ? h("a", { class: "btn", href: v.main_url, target: "_blank", rel: "noopener" }, T("باز کردن سایت", "Open the site")) : null));
+    // Stats.
+    api("GET", "/api/v2/admin/site/stats?days=30").then((st) => fill(statsBox, h("h2", {}, T("آمار ۳۰ روز اخیر", "Last 30 days")),
+      h("div", { class: "kpis" },
+        [[T("بازدید صفحه", "Page views"), fmtNum(st.views)], [T("ورود به ربات از سایت", "Opened the bot from the site"), fmtNum(st.visitors)],
+          [T("خرید اشتراک", "Plans bought"), `${fmtNum(st.orders)} · ${fmtNum(st.amount)}`], [T("خرید/شارژ پنل نمایندگی", "Reseller panels"), `${fmtNum(st.panels)} · ${fmtNum(st.panels_amt)}`]]
+          .map(([k, val]) => h("div", { class: "kpi card" }, h("div", { class: "k" }, k), h("div", { class: "v" }, val)))),
+      h("p", { class: "small muted" }, T("خریدها مال کسانی است که با لینک سایت وارد ربات شده‌اند (مبلغ به تومان).", "Purchases by people who opened the bot from the site (toman).")))).catch(() => {});
+  })();
+  // Articles.
+  const drawArticles = async () => {
+    let list = [];
+    try { list = await api("GET", "/api/v2/admin/site/articles"); } catch (e) { fill(artBox, h("p", { class: "error" }, e.message)); return; }
+    const editor = (a) => {
+      const isNew = !a;
+      a = a || { slug: "", lang: "fa", title: "", description: "", body: "", published: true };
+      const slug = h("input", { dir: "ltr", value: a.slug, placeholder: "how-to-connect" });
+      const title = h("input", { value: a.title });
+      const desc = h("textarea", { rows: 2 }, a.description || "");
+      const body = h("textarea", { rows: 16, style: "font-family:inherit" }, a.body || "");
+      const lng = h("select", {}, h("option", { value: "fa", selected: a.lang !== "en" }, "فارسی"), h("option", { value: "en", selected: a.lang === "en" }, "English"));
+      const pub = h("input", { type: "checkbox", checked: !!a.published });
+      const e2 = h("div", { class: "error" });
+      fill(artBox, h("h2", {}, isNew ? T("مقالهٔ تازه", "New article") : T("ویرایش مقاله", "Edit article")),
+        h("div", { class: "two" }, h("label", {}, h("span", {}, T("آدرس (انگلیسی، با خط تیره)", "Address (English, dashes)")), slug), h("label", {}, h("span", {}, T("زبان", "Language")), lng)),
+        h("label", {}, h("span", {}, T("عنوان", "Title")), title),
+        h("label", {}, h("span", {}, T("خلاصه (برای گوگل و فهرست مقاله‌ها)", "Summary (for Google and the list)")), desc),
+        h("label", {}, h("span", {}, T("متن", "Text")), body,
+          h("small", { class: "muted" }, T("## تیتر، ### زیرتیتر، - فهرست، 1. فهرست شماره‌دار، **پررنگ**، [متن لینک](https://…). {brand} و {bot} خودکار پر می‌شوند.", "## heading, ### subheading, - list, 1. numbered, **bold**, [link text](https://…). {brand} and {bot} are filled in."))),
+        h("label", { class: "check" }, pub, h("span", {}, T("منتشر شود", "Published"))), e2,
+        h("div", { class: "row" },
+          h("button", { class: "primary", onclick: async () => {
+            e2.textContent = "";
+            const inb = { slug: slug.value.trim(), lang: lng.value, title: title.value, description: desc.value, body: body.value, published: pub.checked };
+            try {
+              await api(isNew ? "POST" : "PUT", isNew ? "/api/v2/admin/site/articles" : `/api/v2/admin/site/articles/${encodeURIComponent(a.slug)}`, inb);
+              toast(t("saved")); drawArticles();
+            } catch (x) { e2.textContent = x.message; }
+          } }, t("save")),
+          h("button", { onclick: () => drawArticles() }, T("انصراف", "Cancel"))));
+    };
+    fill(artBox, h("h2", {}, T("مقاله‌ها", "Articles")),
+      h("p", { class: "small muted" }, T("مقاله‌ها برای گوگل مهم‌اند: هر مقاله یک صفحهٔ جدا با آدرس خودش است. چند مقالهٔ آماده با روشن کردن سایت اضافه شده‌اند؛ ویرایش یا حذفشان کنید.", "Articles help with Google: each is its own page. A few starter articles were added when the site was switched on; edit or delete them.")),
+      list.length ? h("div", { class: "form" }, list.map((a) => h("div", { class: "row", style: "border-block-start:1px solid var(--line);padding-block:6px" },
+        h("div", { style: "flex:1" }, h("b", {}, a.title), h("div", { class: "small muted", dir: "ltr" }, `/${a.lang === "en" ? "en/" : ""}blog/${a.slug}/`)),
+        a.published ? h("span", { class: "badge good" }, T("منتشر شده", "published")) : h("span", { class: "badge" }, T("پیش‌نویس", "draft")),
+        h("button", { onclick: () => editor(a) }, t("edit")),
+        h("button", { class: "danger", onclick: async () => {
+          if (!await confirmAction(T(`مقالهٔ «${a.title}» حذف شود؟`, `Delete “${a.title}”?`), T("حذف", "Delete"))) return;
+          try { await api("DELETE", `/api/v2/admin/site/articles/${encodeURIComponent(a.slug)}`); drawArticles(); } catch (x) { toast(x.message); }
+        } }, T("حذف", "Delete"))))) : h("p", { class: "muted small" }, T("هنوز مقاله‌ای نیست.", "No articles yet.")),
+      h("div", { class: "row" }, h("button", { class: "primary", onclick: () => editor(null) }, T("+ مقالهٔ تازه", "+ New article"))));
+  };
+  drawArticles();
+  return [card, statsBox, artBox];
+}
+
 function viewSettings() {
   const langSel = h("select", { onchange: (e) => { lang = e.target.value; safeSet("lang", lang); applyLang(); route(); } },
     h("option", { value: "en", selected: lang === "en" }, "English"), h("option", { value: "fa", selected: lang === "fa" }, "فارسی"));
@@ -8457,6 +8605,7 @@ function viewSettings() {
   // Settings are grouped; one group shows at a time so the page stays short.
   const groups = [
     owner && ["sub", "link", fa ? "اشتراک مشتری" : "Customer subscription", fa ? "عنوان، نام کانفیگ‌ها و صفحهٔ مشتری" : "Title, config names, customer page", () => [subSettingsCard(), subDomainsCard()]],
+    owner && ["site", "globe", fa ? "سایت فروش" : "Sales website", fa ? "دامنه، متن‌ها، مقاله‌ها و آمار" : "Domain, texts, articles and stats", () => siteCards()],
     (owner || fullOwner()) && ["panel", "globe", fa ? "آدرس و دسترسی پنل" : "Panel address and access", fa ? "HTTPS، مسیر مخفی، IPهای مجاز" : "HTTPS, secret path, trusted IPs", () => [fullOwner() ? panelNameCard() : null, fullOwner() ? panelHTTPSCard() : null, fullOwner() ? panelPathCard() : null, owner ? trustedCard() : null]],
     me.role === "rep" && ["repsub", "link", fa ? "صفحهٔ اشتراک من" : "My subscription page", fa ? "برند، لوگو و آدرس اختصاصی" : "Brand, logo and own address", () => [repBrandCard("/api/v2/rep/brand")]],
     me.role === "rep" && ["repapi", "link", fa ? "API فروش من" : "My sales API", fa ? "کلید برای ربات و سایت خودتان" : "Keys for your own bot and site", () => [resKeysCard("/api/v2/rep/apikeys")]],

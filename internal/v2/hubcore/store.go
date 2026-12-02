@@ -134,6 +134,7 @@ type Store struct {
 	distMod time.Time
 
 	status statusCache // customers' live server status (statuspage.go)
+	site   siteState   // the public sales website (site.go)
 }
 
 // tmpDir is next to the database, so snapshots stay on the same disk.
@@ -403,6 +404,10 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	if err := st.ensureSubFetchSchema(); err != nil {
+		st.Close()
+		return nil, err
+	}
+	if err := st.ensureSiteSchema(); err != nil {
 		st.Close()
 		return nil, err
 	}

@@ -81,6 +81,7 @@ DXP_YES=1 DXP_DOMAIN=panel.example.com DXP_CERT=1 DXP_ADMIN=admin DXP_PASS='a-lo
 - Shop, free trial, wallet, card-to-card receipts and Telegram Stars
 - Invite links with a discount for the friend and a volume gift for the inviter
 - Mini App, expiry and volume reminders, a menu you arrange and colour from the panel
+- A sales website on the panel itself, on your own domain: plans, reseller packages, the free trial and live server status come from the panel; every buy button opens the bot on that plan; articles, FAQ and an English version for search engines
 
 **Integrations and security**
 - PasarGuard-compatible API: connect Mirza or any PasarGuard sales bot, for the owner or per reseller
