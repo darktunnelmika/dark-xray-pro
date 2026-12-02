@@ -2,6 +2,7 @@ package nodeagent
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -12,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/darktunnelmika/dark-xray-pro/internal/v2/wire"
@@ -31,7 +33,12 @@ type HTTPHub struct {
 	NodeID  string
 	Token   string
 	Client  *http.Client
+	// gzipOK: the HUB said it reads gzip bodies (wire.HeaderGzip).
+	gzipOK atomic.Bool
 }
+
+// gzipMin: smaller bodies go as they are; compressing them saves nothing.
+const gzipMin = 1024
 
 // NewHTTPHub builds a client that trusts only caFile (if given).
 func NewHTTPHub(baseURL, nodeID, token, caFile, serverName string) (*HTTPHub, error) {
@@ -64,11 +71,25 @@ func (h *HTTPHub) post(ctx context.Context, path string, in, out any) error {
 	if err != nil {
 		return err
 	}
+	// Replies come gzipped by themselves (Go's client asks for gzip and
+	// unpacks it); the body is compressed only once the HUB has said it
+	// reads gzip, so an older HUB never gets one.
+	zipped := false
+	if h.gzipOK.Load() && len(body) >= gzipMin {
+		var buf bytes.Buffer
+		zw, _ := gzip.NewWriterLevel(&buf, gzip.BestSpeed)
+		if _, err := zw.Write(body); err == nil && zw.Close() == nil {
+			body, zipped = buf.Bytes(), true
+		}
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, h.BaseURL+path, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if zipped {
+		req.Header.Set("Content-Encoding", "gzip")
+	}
 	req.Header.Set("Authorization", "Bearer "+h.Token)
 	req.Header.Set(wire.HeaderNodeID, h.NodeID)
 	resp, err := h.Client.Do(req)
@@ -77,6 +98,14 @@ func (h *HTTPHub) post(ctx context.Context, path string, in, out any) error {
 		return err
 	}
 	defer resp.Body.Close()
+	switch {
+	case resp.Header.Get(wire.HeaderGzip) == "1":
+		h.gzipOK.Store(true)
+	case zipped && (resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusUnsupportedMediaType):
+		// The HUB behind this address no longer reads gzip (a downgrade or
+		// another HUB): send plain JSON from the next request on.
+		h.gzipOK.Store(false)
+	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
 	if err != nil {
 		h.dropConnections()

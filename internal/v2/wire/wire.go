@@ -20,6 +20,11 @@ const (
 
 	// HeaderNodeID and HeaderAuthorization authenticate every Node request.
 	HeaderNodeID = "X-Dark-Node"
+	// HeaderGzip ("1") on a HUB reply means the HUB reads gzip request
+	// bodies (Content-Encoding: gzip); a Node only compresses what it sends
+	// once it has seen it, so a Node never sends gzip to an older HUB.
+	// Replies are gzipped whenever the Node's Accept-Encoding allows it.
+	HeaderGzip = "X-Dark-Gzip"
 )
 
 // SyncRequest is sent by the Node on every poll.

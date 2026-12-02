@@ -28,7 +28,7 @@ func NodeHandler(s *Store) http.Handler {
 		}
 		s.NodeAddress(r.Context(), id, r.RemoteAddr)
 		resp, err := s.Sync(r.Context(), id, req)
-		reply(w, resp, err)
+		nodeReply(w, r, resp, err)
 	})
 	mux.HandleFunc("POST "+wire.PathUsage, func(w http.ResponseWriter, r *http.Request) {
 		id, ok := authNode(s, w, r)
@@ -40,7 +40,7 @@ func NodeHandler(s *Store) http.Handler {
 			return
 		}
 		ack, err := s.ApplyUsage(r.Context(), id, b)
-		reply(w, ack, err)
+		nodeReply(w, r, ack, err)
 	})
 	mux.HandleFunc("GET "+wire.PathDist+"{file}", func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := authNode(s, w, r); !ok {
@@ -69,7 +69,61 @@ func NodeHandler(s *Store) http.Handler {
 		}
 		http.ServeFile(w, r, p)
 	})
-	return mux
+	return nodeGzipBodies(mux)
+}
+
+// nodeGzipBodies tells every Node that this HUB reads gzip request bodies
+// (wire.HeaderGzip) and unpacks the ones that come compressed. decode still
+// caps what the body grows to once unpacked.
+func nodeGzipBodies(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(wire.HeaderGzip, "1")
+		if strings.EqualFold(strings.TrimSpace(r.Header.Get("Content-Encoding")), "gzip") {
+			zr, err := gzip.NewReader(http.MaxBytesReader(w, r.Body, 32<<20))
+			if err != nil {
+				http.Error(w, "bad request", http.StatusBadRequest)
+				return
+			}
+			defer zr.Close()
+			r.Body = io.NopCloser(zr)
+			r.Header.Del("Content-Encoding")
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// nodeReply is reply for the Node API, gzipped when the Node accepts it.
+// A sync carries every user's limits and, after any change, the whole Xray
+// config: a few megabytes of JSON that shrink about 3–4×. Nodes on a slow
+// path could not take them in before the agent gave up on the sync (20 s),
+// so the HUB kept seeing them come and go and their config fell behind.
+// Go's HTTP client asks for gzip and undoes it by itself, so agents that
+// predate this need no update.
+func nodeReply(w http.ResponseWriter, r *http.Request, v any, err error) {
+	if err != nil || !acceptsGzip(r.Header.Get("Accept-Encoding")) {
+		reply(w, v, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Encoding", "gzip")
+	w.Header().Add("Vary", "Accept-Encoding")
+	gz, _ := gzip.NewWriterLevel(w, gzip.BestSpeed)
+	_ = json.NewEncoder(gz).Encode(v)
+	_ = gz.Close()
+}
+
+// acceptsGzip reads an Accept-Encoding header: gzip listed and not refused
+// with q=0.
+func acceptsGzip(h string) bool {
+	for _, part := range strings.Split(h, ",") {
+		name, params, _ := strings.Cut(strings.TrimSpace(part), ";")
+		if !strings.EqualFold(strings.TrimSpace(name), "gzip") {
+			continue
+		}
+		q := strings.ReplaceAll(strings.ToLower(params), " ", "")
+		return q != "q=0" && q != "q=0.0" && q != "q=0.00" && q != "q=0.000"
+	}
+	return false
 }
 
 func authNode(s *Store, w http.ResponseWriter, r *http.Request) (string, bool) {
