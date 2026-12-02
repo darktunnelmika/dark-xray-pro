@@ -6,6 +6,9 @@ const tg = window.Telegram && window.Telegram.WebApp;
 const initData = (tg && tg.initData) || new URLSearchParams(location.hash.slice(1)).get("tgWebAppData") || "";
 if (tg) {
   try { tg.ready(); tg.expand(); } catch {}
+  // Pinch zoom: iOS ignores user-scalable=no, so stop its gestures here (double tap: touch-action in app.css).
+  for (const ev of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
+  document.addEventListener("touchmove", (e) => { if (e.scale !== undefined && e.scale !== 1) e.preventDefault(); }, { passive: false });
   if (tg.colorScheme === "light") document.documentElement.classList.add("light");
   try {
     const bg = tg.colorScheme === "light" ? "#eef1f8" : "#070a12";

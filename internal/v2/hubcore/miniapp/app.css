@@ -45,6 +45,9 @@
 html, body { margin: 0; background: var(--bg); color: var(--text); overflow-x: hidden; overflow-x: clip; overscroll-behavior: none; max-inline-size: 100vw; }
 body { min-block-size: var(--tg-viewport-stable-height, 100vh); padding: 14px 14px calc(92px + env(safe-area-inset-bottom)); -webkit-tap-highlight-color: transparent; }
 button, input { font: inherit; color: inherit; }
+/* No zoom inside Telegram: iOS zooms into any field under 16px, and a double tap zooms the page. */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; touch-action: manipulation; }
+input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=range]), select, textarea { font-size: max(16px, 1em) !important; }
 .ltr { direction: ltr; unicode-bidi: isolate; display: inline-block; }
 .muted { color: var(--muted); } .small { font-size: 12.5px; } .center { text-align: center; }
 svg { inline-size: 18px; block-size: 18px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; flex: none; }
