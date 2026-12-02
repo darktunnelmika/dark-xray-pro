@@ -200,7 +200,7 @@ func siteMapSVG(servers []StatusServer, lang, title string) string {
 		maxX, maxY = math.Max(maxX, n.x), math.Max(maxY, n.y)
 	}
 	// The frame: every point with room for labels, at a steady shape.
-	pad := 70.0
+	pad := 110.0
 	minX, minY, maxX, maxY = minX-pad, minY-pad, maxX+pad, maxY+pad
 	w, h := maxX-minX, maxY-minY
 	const aspect = 1.37

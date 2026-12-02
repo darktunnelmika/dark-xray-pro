@@ -73,7 +73,7 @@ header .btn { min-block-size: 40px; padding-inline: 16px; font-size: 15px; }
 
 /* the map */
 .mapbox { position: relative; }
-.map { display: block; inline-size: 100%; block-size: auto; mask-image: radial-gradient(closest-side, #000 72%, transparent); mask-size: 118% 128%; mask-position: center; mask-repeat: no-repeat; }
+.map { display: block; inline-size: 100%; block-size: auto; mask-image: radial-gradient(closest-side, #000 80%, transparent); mask-size: 124% 136%; mask-position: center; mask-repeat: no-repeat; }
 .land { fill: none; stroke: var(--grid); stroke-width: var(--dot, 5.4); stroke-linecap: round; }
 .land.lit { stroke: color-mix(in oklab, var(--mint) 30%, var(--grid)); }
 .land.home { stroke: color-mix(in oklab, var(--mint) 70%, var(--grid)); }
