@@ -13,11 +13,15 @@
 <link rel="alternate" hreflang="x-default" href="{{.FAURL}}">
 {{end}}<meta property="og:type" content="{{if eq .Page "article"}}article{{else}}website{{end}}">
 <meta property="og:locale" content="{{if eq .Lang "fa"}}fa_IR{{else}}en_US{{end}}">
-<meta property="og:site_name" content="{{.Brand}}">
+<meta property="og:site_name" content="{{.TitleBrand}}">
 <meta property="og:title" content="{{.Title}}">
 <meta property="og:description" content="{{.Description}}">
 <meta property="og:url" content="{{.URL}}">
-<meta name="twitter:card" content="summary">
+{{if .Main}}<meta property="og:image" content="{{.Main}}/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="{{.Main}}/og.png">{{end}}
 {{if .Verify}}<meta name="google-site-verification" content="{{.Verify}}">
 {{end}}<link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="preload" href="{{.Asset}}{{if eq .Lang "fa"}}kufi.woff{{else}}inter-400.woff{{end}}" as="font" type="font/woff" crossorigin>
@@ -31,8 +35,7 @@
   <div class="wrap">
     <a class="logo" href="{{if eq .Lang "en"}}/en/{{else}}/{{end}}" aria-label="{{.Brand}}، {{.T.home_aria}}"><img src="/icon.svg" alt="" width="32" height="32"><span>{{.Brand}}</span></a>
     <nav class="main" aria-label="{{.T.home_aria}}">
-      {{$h := ""}}{{if ne .Page "home"}}{{$h = "/"}}{{end}}
-      {{if not .Hide.plans}}<a href="{{$h}}#plans">{{.T.nav_plans}}</a>{{end}}
+      {{if not .Hide.plans}}<a href="{{if eq .Page "home"}}#plans{{else if eq .Lang "fa"}}/v2ray-config/{{else}}/en/#plans{{end}}"{{if eq .Page "config"}} aria-current="page"{{end}}>{{.T.nav_plans}}</a>{{end}}
       {{if not .Hide.connect}}<a href="{{if eq .Lang "fa"}}/apps/{{else}}#connect{{end}}"{{if eq .Page "apps"}} aria-current="page"{{end}}>{{.T.nav_connect}}</a>{{end}}
       {{if and (not .Hide.reseller) (eq .Lang "fa")}}<a href="/reseller-panel/"{{if eq .Page "reseller"}} aria-current="page"{{end}}>{{.T.nav_reseller}}</a>{{end}}
       {{if eq .Lang "fa"}}<a href="/status/"{{if eq .Page "status"}} aria-current="page"{{end}}>{{.T.nav_status}}</a>{{end}}
@@ -110,6 +113,7 @@
       </div>
     </div>
     {{if .MorePlans}}<p class="more"><a href="{{.PlansURL}}">{{.T.more_plans}}</a></p>{{end}}
+    {{if and (eq .Page "home") (eq .Lang "fa")}}<p class="more"><a href="/v2ray-config/">{{.T.plans_more}}</a></p>{{end}}
     {{template "trialbox" .}}
   </div>
 </section>{{end}}{{end}}
@@ -200,7 +204,7 @@
     <h2 id="rs-h">{{.T.rs_h}}</h2>
     <p class="intro">{{.T.rs_intro}}</p>
     {{template "rsbox" .}}
-    {{if eq .Lang "fa"}}<p class="more"><a href="/reseller-panel/">{{.T.rs_more}}</a></p>{{end}}
+    {{if eq .Lang "fa"}}<p class="more"><a href="/reseller-panel/">{{.T.rs_more}}</a>&emsp;<a href="/telegram-sales-bot/">{{.T.bot_more}}</a></p>{{end}}
   </div>
 </section>{{end}}
 {{template "faq" .}}
@@ -247,9 +251,9 @@
 <section class="block" style="border:0">
   <div class="wrap">
     <div class="devices">
-      <section id="android"><h2>{{.T.android_h}}</h2><p>{{.T.android_p}}</p><a class="btn ghost" href="{{.Apps.Android}}" rel="noopener">{{fillApp .T.download "Happ"}}</a></section>
-      <section id="ios"><h2>{{.T.ios_h}}</h2><p>{{.T.ios_p}}</p><a class="btn ghost" href="{{.Apps.IOS}}" rel="noopener">{{fillApp .T.download "V2Box"}}</a></section>
-      <section id="desktop"><h2>{{.T.desktop_h}}</h2><p>{{.T.desktop_p}}</p><a class="btn ghost" href="{{.Apps.Desktop}}" rel="noopener">{{fillApp .T.download "Hiddify"}}</a></section>
+      <section id="android"><h2>{{.T.android_h}}</h2><p>{{.T.android_p}}</p><a class="btn ghost" href="{{.Apps.Android}}" rel="noopener">{{fillApp .T.download "Happ"}}</a>{{range index .Guides "android"}}<p class="more"><a href="/blog/{{.Slug}}/">{{.Title}}</a></p>{{end}}</section>
+      <section id="ios"><h2>{{.T.ios_h}}</h2><p>{{.T.ios_p}}</p><a class="btn ghost" href="{{.Apps.IOS}}" rel="noopener">{{fillApp .T.download "V2Box"}}</a>{{range index .Guides "ios"}}<p class="more"><a href="/blog/{{.Slug}}/">{{.Title}}</a></p>{{end}}</section>
+      <section id="desktop"><h2>{{.T.desktop_h}}</h2><p>{{.T.desktop_p}}</p><a class="btn ghost" href="{{.Apps.Desktop}}" rel="noopener">{{fillApp .T.download "Hiddify"}}</a>{{range index .Guides "desktop"}}<p class="more"><a href="/blog/{{.Slug}}/">{{.Title}}</a></p>{{end}}</section>
     </div>
     <p class="tip">{{.T.tip_update}}</p>
     {{template "trialbox" .}}
@@ -299,4 +303,67 @@
   <p>{{.T.nf_p}}</p>
   <a class="btn primary" href="/">{{.T.nf_home}}</a>
 </div></div>
+{{template "foot" .}}{{end}}
+
+{{define "config"}}{{template "head" .}}
+<div class="page-head"><div class="wrap">
+  {{template "crumbs" .}}
+  <h1>{{.T.cfg_h}}</h1>
+  <p class="lead">{{.T.cfg_lead}}</p>
+  {{if and .Trial (not .Hide.trial)}}<p class="trial-line">{{.T.trial_line}} <a href="{{.TrialURL}}">{{.TrialLink}}</a></p>{{end}}
+</div></div>
+{{template "plans" .}}
+<section class="block" aria-labelledby="why-h">
+  <div class="wrap">
+    <div class="rs">
+      <div>
+        <h2 id="why-h">{{.T.why_h}}</h2>
+        <ul class="facts" style="border:0;margin-block-start:16px;font-size:16px">{{range .Why}}<li>{{.}}</li>{{end}}</ul>
+      </div>
+      {{if .Ops}}<div>
+        <h2>{{.T.ops_h}}</h2>
+        <p class="intro" style="color:var(--soft);margin-block-end:0">{{.T.ops_a}}</p>
+      </div>{{end}}
+    </div>
+  </div>
+</section>
+{{if not .Hide.status}}<section class="block" aria-labelledby="st-h"><div class="wrap" style="max-width:860px"><h2 id="st-h" style="margin-block-end:16px">{{.T.status_h}}</h2>{{template "statusbox" .}}</div></section>{{end}}
+{{template "connect" .}}
+{{template "faq" .}}
+{{template "final" .}}
+{{template "foot" .}}{{end}}
+
+{{define "bot"}}{{template "head" .}}
+<div class="page-head"><div class="wrap">
+  {{template "crumbs" .}}
+  <h1>{{.T.bot_h}}</h1>
+  <p class="lead">{{.T.bot_lead}}</p>
+</div></div>
+<section class="block" style="border:0" aria-labelledby="bf-h">
+  <div class="wrap">
+    <h2 id="bf-h" class="sr">{{.T.bot_h}}</h2>
+    <div class="rs">
+      <ul class="feat">
+        <li><b>{{.T.bot_f1_h}}</b><span>{{.T.bot_f1_p}}</span></li>
+        <li><b>{{.T.bot_f2_h}}</b><span>{{.T.bot_f2_p}}</span></li>
+        <li><b>{{.T.bot_f3_h}}</b><span>{{.T.bot_f3_p}}</span></li>
+        <li><b>{{.T.bot_f4_h}}</b><span>{{.T.bot_f4_p}}</span></li>
+        <li><b>{{.T.bot_f5_h}}</b><span>{{.T.bot_f5_p}}</span></li>
+        <li><b>{{.T.bot_f6_h}}</b><span>{{.T.bot_f6_p}}</span></li>
+      </ul>
+      <div class="ledger">
+        <table>
+          <caption>{{.T.rs_caption}}</caption>
+          <tbody>{{range .Packs}}<tr><th scope="row">{{.Size}}</th><td>{{.Price}} {{$.T.toman}}</td><td><a href="{{.Link}}">{{$.T.rs_buy_one}}</a></td></tr>{{end}}</tbody>
+        </table>
+        <div class="foot">
+          <ol><li>{{.T.rs_s1}}</li><li>{{.T.rs_s2}}</li><li>{{.T.rs_s3}}</li></ol>
+          <a class="btn violet tg" href="{{.RSURL}}">{{.T.rs_btn}}</a>
+        </div>
+      </div>
+    </div>
+    <p class="more"><a href="/reseller-panel/">{{.T.rs_more}}</a></p>
+  </div>
+</section>
+{{template "final" .}}
 {{template "foot" .}}{{end}}

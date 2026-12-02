@@ -89,6 +89,19 @@ func (s *Store) serveSitePath(w http.ResponseWriter, r *http.Request, path strin
 	case "/icon.svg", "/favicon.ico", "/favicon.svg":
 		s.siteAsset(w, r, "icon.svg")
 		return
+	case "/og.png": // the link preview image: the live map
+		b := s.siteOGImage(ctx)
+		if b == nil {
+			http.NotFound(w, r)
+			return
+		}
+		h.Set("Content-Type", "image/png")
+		h.Set("Cache-Control", "public, max-age=3600")
+		h.Set("Content-Length", strconv.Itoa(len(b)))
+		if r.Method != http.MethodHead {
+			_, _ = w.Write(b)
+		}
+		return
 	case "/status.json":
 		h.Set("Content-Type", "application/json")
 		h.Set("Cache-Control", "no-cache")
@@ -225,9 +238,53 @@ func (s *Store) renderSitePath(ctx context.Context, v SiteSettings, path, asset 
 		d.FAQ = s.siteFAQ(d, v)
 		d.setLD(d.orgLD(), d.crumbLD())
 		return page("reseller", d)
+	case p == "/v2ray-config/" && lang == "fa" && !siteHiddenIn(v, "plans"):
+		d := s.sitePageBase(ctx, v, lang, "config", path, asset)
+		s.fillShop(ctx, d, v)
+		if len(d.Plans) == 0 {
+			break
+		}
+		t := d.T
+		servers, countries := siteNum(int64(len(d.Servers)), lang), siteNum(int64(siteCountryCount(d.Servers)), lang)
+		ops, unl := "", ""
+		if d.Ops {
+			ops = t["cfg_ops"]
+		}
+		if len(d.Facts) > 0 && d.Facts[0] == t["fact_unl"] {
+			unl = t["cfg_desc_unl"]
+		}
+		d.Title = tr(t["cfg_title"], "ops", ops)
+		d.Description = tr(t["cfg_desc"], "from", d.FromPrice, "servers", servers, "countries", countries, "unl", unl)
+		d.Why = []string{tr(t["why_servers"], "servers", servers, "countries", countries)}
+		if unl != "" {
+			d.Why = append(d.Why, t["fact_unl"])
+		}
+		d.Why = append(d.Why, t["why_outage"], t["why_status"], t["fact_renew"], t["why_support"])
+		d.Crumbs = []struct{ Name, URL string }{{t["crumb_home"], d.Main + "/"}, {t["cfg_h"], d.URL}}
+		d.FAQ = s.siteFAQ(d, v)
+		ld := []map[string]any{d.orgLD(), d.crumbLD()}
+		if o := s.offerLD(ctx, d); o != nil {
+			ld = append(ld, o)
+		}
+		if len(d.FAQ) > 0 {
+			ld = append(ld, d.faqLD())
+		}
+		d.setLD(ld...)
+		return page("config", d)
+	case p == "/telegram-sales-bot/" && lang == "fa" && !siteHiddenIn(v, "reseller"):
+		d := s.sitePageBase(ctx, v, lang, "bot", path, asset)
+		s.fillShop(ctx, d, v)
+		if len(d.Packs) == 0 {
+			break
+		}
+		d.Title, d.Description = d.T["bot_title"], tr(d.T["bot_desc"], "from", d.PackFrom)
+		d.Crumbs = []struct{ Name, URL string }{{d.T["crumb_home"], d.Main + "/"}, {d.T["bot_h"], d.URL}}
+		d.setLD(d.orgLD(), d.crumbLD())
+		return page("bot", d)
 	case p == "/apps/" && lang == "fa":
 		d := s.sitePageBase(ctx, v, lang, "apps", path, asset)
 		d.Title, d.Description = d.T["apps_title"], d.T["apps_desc"]
+		d.Guides = s.siteGuides(ctx, v)
 		d.Crumbs = []struct{ Name, URL string }{{d.T["crumb_home"], d.Main + "/"}, {d.T["footer_apps"], d.URL}}
 		s.fillTrial(ctx, d)
 		d.setLD(d.orgLD(), d.crumbLD())
@@ -255,7 +312,7 @@ func (s *Store) renderSitePath(ctx context.Context, v SiteSettings, path, asset 
 		d := s.sitePageBase(ctx, v, lang, "article", path, asset)
 		c := articleCard(a)
 		d.Article = &c
-		d.Title, d.Description = a.Title+" | "+d.Brand, a.Description
+		d.Title, d.Description = a.Title+" | "+d.TitleBrand, a.Description
 		d.Body = template.HTML(renderArticle(a.Body, map[string]string{"brand": htmlEsc(d.Brand), "bot": d.Bot}))
 		d.Articles = nil
 		for _, o := range s.siteCards(ctx, lang, 4) {
@@ -272,7 +329,7 @@ func (s *Store) renderSitePath(ctx context.Context, v SiteSettings, path, asset 
 		return page("article", d)
 	}
 	d := s.sitePageBase(ctx, v, lang, "notfound", path, asset)
-	d.Title = d.T["nf_title"] + " | " + d.Brand
+	d.Title = d.T["nf_title"] + " | " + d.TitleBrand
 	b, err := renderSite("notfound", d)
 	if err != nil {
 		return sitePage{}, err
@@ -371,8 +428,12 @@ func (s *Store) siteSitemap(ctx context.Context, v SiteSettings) []byte {
 	if !siteHiddenIn(v, "en") {
 		add("/en/", "")
 	}
+	if !siteHiddenIn(v, "plans") && len(s.sitePlans(ctx)) > 0 {
+		add("/v2ray-config/", "")
+	}
 	if !siteHiddenIn(v, "reseller") && s.RepSale(ctx).Enabled {
 		add("/reseller-panel/", "")
+		add("/telegram-sales-bot/", "")
 	}
 	add("/apps/", "")
 	add("/status/", "")
@@ -459,6 +520,9 @@ func (s *Store) RunSite(ctx context.Context, fallback tls.Certificate) {
 		siteRunMu.Unlock()
 		port = 0
 	}
+	if v := s.SiteSettings(ctx); v.Enabled { // articles a newer panel ships
+		s.seedSiteArticles(ctx)
+	}
 	tick := time.NewTicker(20 * time.Second)
 	defer tick.Stop()
 	for {
@@ -499,4 +563,21 @@ func (s *Store) RunSite(ctx context.Context, fallback tls.Certificate) {
 		case <-tick.C:
 		}
 	}
+}
+
+// siteGuides finds the published app guides among the articles, by device.
+func (s *Store) siteGuides(ctx context.Context, v SiteSettings) map[string][]siteCard {
+	if siteHiddenIn(v, "blog") {
+		return nil
+	}
+	devices := map[string][]string{"android": {"happ-guide", "v2rayng-guide"}, "ios": {"v2box-guide", "happ-guide"}, "desktop": {"hiddify-guide"}}
+	out := map[string][]siteCard{}
+	for dev, slugs := range devices {
+		for _, sl := range slugs {
+			if a, err := s.SiteArticle(ctx, sl); err == nil && a.Published && a.Lang == "fa" {
+				out[dev] = append(out[dev], articleCard(a))
+			}
+		}
+	}
+	return out
 }

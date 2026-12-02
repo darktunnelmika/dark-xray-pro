@@ -161,11 +161,19 @@ func (a labelBox) hits(b labelBox) bool {
 	return a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1
 }
 
-// siteMapSVG draws the map for these servers ("" when none can be placed).
-func siteMapSVG(servers []StatusServer, lang, title string) string {
+// siteLayout places the servers on the right map and frames them with Iran.
+type siteLayout struct {
+	m                *siteMapData
+	nodes            []*siteMapNode
+	served           map[string]bool // country codes with servers
+	hx, hy           float64         // Iran
+	minX, minY, w, h float64         // the frame, in map units
+}
+
+func newSiteLayout(servers []StatusServer, lang string, pad, aspect, minW float64) *siteLayout {
 	maps := loadSiteMaps()
 	home := siteCountries["IR"]
-	var nodes []*siteMapNode
+	L := &siteLayout{served: map[string]bool{}}
 	perCountry := map[string]int{}
 	for _, sv := range servers {
 		code := flagCode(sv.Flag)
@@ -175,38 +183,38 @@ func siteMapSVG(servers []StatusServer, lang, title string) string {
 		}
 		i := perCountry[code]
 		perCountry[code]++
+		L.served[code] = true
 		// Two servers in one country: step the next ones aside a little.
 		lat, lon := c.lat+1.5*float64(i)*math.Sin(float64(i)*2.1), c.lon+3.2*float64(i)*math.Cos(float64(i)*2.1)
-		nodes = append(nodes, &siteMapNode{ID: sv.ID, Name: siteServerName(sv.Name, sv.Flag, lang), Up: sv.Up, lat: lat, lon: lon})
+		L.nodes = append(L.nodes, &siteMapNode{ID: sv.ID, Name: siteServerName(sv.Name, sv.Flag, lang), Up: sv.Up, lat: lat, lon: lon})
 	}
-	if len(nodes) == 0 {
-		return ""
+	if len(L.nodes) == 0 {
+		return nil
 	}
 	m := maps["europe"]
-	for _, n := range nodes {
+	for _, n := range L.nodes {
 		if m == nil || !m.inside(n.lat, n.lon) {
 			m = maps["world"]
 			break
 		}
 	}
 	if m == nil {
-		return ""
+		return nil
 	}
-	hx, hy := m.project(home.lat, home.lon)
-	minX, minY, maxX, maxY := hx, hy, hx, hy
-	for _, n := range nodes {
+	L.m = m
+	L.hx, L.hy = m.project(home.lat, home.lon)
+	minX, minY, maxX, maxY := L.hx, L.hy, L.hx, L.hy
+	for _, n := range L.nodes {
 		n.x, n.y = m.project(n.lat, n.lon)
 		minX, minY = math.Min(minX, n.x), math.Min(minY, n.y)
 		maxX, maxY = math.Max(maxX, n.x), math.Max(maxY, n.y)
 	}
-	// The frame: every point with room for labels, at a steady shape.
-	pad := 110.0
+	// The frame: every point with room around it, at a steady shape.
 	minX, minY, maxX, maxY = minX-pad, minY-pad, maxX+pad, maxY+pad
 	w, h := maxX-minX, maxY-minY
-	const aspect = 1.37
-	if w < 520 {
-		minX -= (520 - w) / 2
-		w = 520
+	if w < minW {
+		minX -= (minW - w) / 2
+		w = minW
 	}
 	if w/h > aspect {
 		minY -= (w/aspect - h) / 2
@@ -215,14 +223,27 @@ func siteMapSVG(servers []StatusServer, lang, title string) string {
 		minX -= (h*aspect - w) / 2
 		w = h * aspect
 	}
-	minX = math.Max(0, math.Min(minX, m.W-w))
-	minY = math.Max(0, math.Min(minY, m.H-h))
-	scale := w / 850 // labels and dots keep their size whatever the frame
-
-	served := map[string]bool{}
-	for code := range perCountry {
-		served[code] = true
+	if w > m.W { // wider than the map: the whole width, cropped around the middle
+		cy := minY + h/2
+		w, h = m.W, m.W/aspect
+		minX, minY = 0, cy-h/2
 	}
+	L.minX = math.Max(0, math.Min(minX, m.W-w))
+	L.minY = math.Max(0, math.Min(minY, m.H-h))
+	L.w, L.h = w, h
+	return L
+}
+
+// siteMapSVG draws the map for these servers ("" when none can be placed).
+func siteMapSVG(servers []StatusServer, lang, title string) string {
+	L := newSiteLayout(servers, lang, 110, 1.37, 520)
+	if L == nil {
+		return ""
+	}
+	m, nodes, served, hx, hy := L.m, L.nodes, L.served, L.hx, L.hy
+	minX, minY, w, h := L.minX, L.minY, L.w, L.h
+	home := siteCountries["IR"]
+	scale := w / 850 // labels and dots keep their size whatever the frame
 	// Dots as one path per colour, each dot a relative move from the last
 	// (about half the bytes of absolute ones).
 	var land, lit, homeP dotPath

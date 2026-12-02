@@ -57,7 +57,7 @@ func TestZZSiteDump(t *testing.T) {
 	_ = s.SetSetting(ctx, "tg_username", "Darkvpncore_bot")
 	_ = s.PutJoinPolicy(ctx, "", JoinPolicy{Enabled: true, Channels: []string{"@darkcorevip"}})
 	_ = s.PutSubSettings(ctx, SubSettings{Title: "Dark VPN"})
-	if err := s.PutSiteSettings(ctx, SiteSettings{Enabled: true, Domains: []string{"darkvpn.info"}, Featured: "dark-100g-1m"}); err != nil {
+	if err := s.PutSiteSettings(ctx, SiteSettings{Enabled: true, Domains: []string{"darkvpn.info"}, Featured: "dark-100g-1m", Brand: "دارک", BrandEN: "Dark VPN", Operators: true}); err != nil {
 		t.Fatal(err)
 	}
 	h := s.siteGate(nil)
@@ -65,11 +65,11 @@ func TestZZSiteDump(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, path := range map[string]string{"index": "/", "en": "/en/", "reseller": "/reseller-panel/", "apps": "/apps/", "status": "/status/",
-		"blog": "/blog/", "article": "/blog/what-is-v2ray-config/", "article2": "/blog/connect-v2ray-android-iphone/", "404": "/nope/", "sitemap": "/sitemap.xml"} {
+		"blog": "/blog/", "article": "/blog/what-is-v2ray-config/", "article2": "/blog/connect-v2ray-android-iphone/", "404": "/nope/", "sitemap": "/sitemap.xml", "og": "/og.png", "config": "/v2ray-config/", "bot": "/telegram-sales-bot/"} {
 		w := siteGet(t, h, "darkvpn.info", path)
 		ext := ".html"
-		if strings.HasSuffix(path, ".xml") {
-			ext = ".xml"
+		if strings.HasSuffix(path, ".xml") || strings.HasSuffix(path, ".png") {
+			ext = path[strings.LastIndex(path, "."):]
 		}
 		if err := os.WriteFile(filepath.Join(dir, name+ext), w.Body.Bytes(), 0o644); err != nil {
 			t.Fatal(err)

@@ -264,3 +264,51 @@ func TestSiteMapLayout(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestSiteSEO(t *testing.T) {
+	s, h := siteStore(t)
+	ctx := context.Background()
+	if err := s.PutSiteSettings(ctx, SiteSettings{Enabled: true, Domains: []string{"example.com"}, Brand: "دارک", BrandEN: "Dark VPN", Operators: true}); err != nil {
+		t.Fatal(err)
+	}
+	home := siteGet(t, h, "example.com", "/").Body.String()
+	for _, want := range []string{"| دارک (Dark VPN)</title>", `"alternateName":"Dark VPN"`, "روی کدام اپراتورها کار می‌کند؟", "ایرانسل", `content="https://example.com/og.png"`, `href="/v2ray-config/"`} {
+		if !strings.Contains(home, want) {
+			t.Errorf("home lacks %q", want)
+		}
+	}
+	cfg := siteGet(t, h, "example.com", "/v2ray-config/").Body.String()
+	if !strings.Contains(cfg, "برای همهٔ اپراتورها | دارک (Dark VPN)") {
+		t.Error("config page title")
+	}
+	apps := siteGet(t, h, "example.com", "/apps/").Body.String()
+	if !strings.Contains(apps, `/blog/happ-guide/`) || !strings.Contains(apps, `/blog/hiddify-guide/`) {
+		t.Error("apps page links to the guides")
+	}
+	sm := siteGet(t, h, "example.com", "/sitemap.xml").Body.String()
+	for _, p := range []string{"/v2ray-config/", "/telegram-sales-bot/", "/blog/v2box-guide/"} {
+		if !strings.Contains(sm, "https://example.com"+p) {
+			t.Errorf("sitemap lacks %s", p)
+		}
+	}
+	// Each starter article once: a deleted one stays deleted, a new one arrives.
+	list, _ := s.SiteArticles(ctx, false)
+	if len(list) != len(starterArticles) {
+		t.Fatalf("seeded %d of %d", len(list), len(starterArticles))
+	}
+	_ = s.DeleteSiteArticle(ctx, "happ-guide")
+	s.seedSiteArticles(ctx)
+	if _, err := s.SiteArticle(ctx, "happ-guide"); err != ErrNotFound {
+		t.Fatal("a deleted starter article came back")
+	}
+	// An install seeded by the first release ("1") gets only the new ones.
+	_, _ = s.db.Exec(`DELETE FROM site_articles`)
+	_ = s.SetSetting(ctx, "site_seeded", "1")
+	s.seedSiteArticles(ctx)
+	if _, err := s.SiteArticle(ctx, "what-is-v2ray-config"); err != ErrNotFound {
+		t.Fatal("first-release article seeded twice")
+	}
+	if _, err := s.SiteArticle(ctx, "v2box-guide"); err != nil {
+		t.Fatal("new article not seeded", err)
+	}
+}

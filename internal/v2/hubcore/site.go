@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -39,8 +40,9 @@ type SiteSettings struct {
 	Channel string `json:"channel"`  // "" = the first required channel of the main bot
 	Support string `json:"support"`  // a Telegram username for support ("" = the bot's support)
 
-	Featured string   `json:"featured"` // plan picked first ("" = the middle one)
-	Hide     []string `json:"hide"`     // sections left out: plans trial connect reseller status faq blog en
+	Featured  string   `json:"featured"`  // plan picked first ("" = the middle one)
+	Operators bool     `json:"operators"` // say it works on every Iranian operator (the owner's claim)
+	Hide      []string `json:"hide"`      // sections left out: plans trial connect reseller status faq blog en
 
 	// Texts; "" keeps the built-in one.
 	Title       string `json:"title"`       // home page <title>
@@ -403,19 +405,47 @@ func (s *Store) DeleteSiteArticle(ctx context.Context, slug string) error {
 	return nil
 }
 
-// seedSiteArticles adds the starter articles once, the first time the site
-// is switched on (deleting them later does not bring them back).
+// seedSiteArticles adds each starter article once, the first time the site
+// is on with a panel that ships it; one the owner deleted never comes back.
 func (s *Store) seedSiteArticles(ctx context.Context) {
-	if s.Setting(ctx, "site_seeded") != "" {
-		return
+	raw := s.Setting(ctx, "site_seeded")
+	done := map[string]bool{}
+	if raw == "1" { // the first release seeded its first four
+		for _, a := range starterArticles[:min(4, len(starterArticles))] {
+			done[a.Slug] = true
+		}
+	} else if raw != "" {
+		var list []string
+		_ = json.Unmarshal([]byte(raw), &list)
+		for _, sl := range list {
+			done[sl] = true
+		}
 	}
 	now := s.now().Unix()
-	for i, a := range starterArticles {
-		pub := 1
-		_, _ = s.db.ExecContext(ctx, `INSERT OR IGNORE INTO site_articles(`+articleCols+`) VALUES(?,?,?,?,?,?,?,?)`,
-			a.Slug, a.Lang, a.Title, a.Description, a.Body, pub, now-int64(i)*3600, now-int64(i)*3600)
+	added := 0
+	for _, a := range starterArticles {
+		if done[a.Slug] {
+			continue
+		}
+		at := now - int64(added)*3600
+		_, _ = s.db.ExecContext(ctx, `INSERT OR IGNORE INTO site_articles(`+articleCols+`) VALUES(?,?,?,?,?,1,?,?)`,
+			a.Slug, a.Lang, a.Title, a.Description, a.Body, at, at)
+		done[a.Slug] = true
+		added++
 	}
-	_ = s.SetSetting(ctx, "site_seeded", "1")
+	if added == 0 && raw != "" && raw != "1" {
+		return
+	}
+	var list []string
+	for sl := range done {
+		list = append(list, sl)
+	}
+	sort.Strings(list)
+	b, _ := json.Marshal(list)
+	_ = s.SetSetting(ctx, "site_seeded", string(b))
+	if added > 0 {
+		s.siteForget()
+	}
 }
 
 // ---- where buyers come from ----

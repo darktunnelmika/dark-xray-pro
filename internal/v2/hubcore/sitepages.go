@@ -37,7 +37,7 @@ type siteCard struct {
 type sitePageData struct {
 	Lang, Dir, Page        string
 	T                      map[string]string
-	Brand                  string
+	Brand, TitleBrand      string // TitleBrand: «دارک (Dark VPN)» for titles
 	Main, URL, Path        string // https://domain, this page's address, its path
 	Title, Description     string
 	Asset, Ver             string
@@ -73,6 +73,9 @@ type sitePageData struct {
 	Article  *siteCard
 	Body     template.HTML
 	Apps     struct{ Android, IOS, Desktop string }
+	Guides   map[string][]siteCard // app guides on the apps page, by device
+	Why      []string
+	Ops      bool // works on every operator (owner's claim, a setting)
 	LD       template.JS
 	Year     string
 	Crumbs   []struct{ Name, URL string }
@@ -183,13 +186,17 @@ func (s *Store) sitePageBase(ctx context.Context, v SiteSettings, lang, page, pa
 	if len(v.Domains) > 0 {
 		main = "https://" + v.Domains[0]
 	}
-	d := &sitePageData{Lang: lang, Dir: "rtl", Page: page, T: map[string]string{}, Brand: brand, Main: main, URL: main + path, Path: path,
-		Asset: asset, Ver: HubVersion, Bot: bot, Hide: map[string]bool{}, Verify: v.Verify}
+	titleBrand := brand
+	if lang == "fa" && v.BrandEN != "" && v.BrandEN != brand {
+		titleBrand = brand + " (" + v.BrandEN + ")"
+	}
+	d := &sitePageData{Lang: lang, Dir: "rtl", Page: page, T: map[string]string{}, Brand: brand, TitleBrand: titleBrand, Main: main, URL: main + path, Path: path,
+		Asset: asset, Ver: HubVersion, Bot: bot, Hide: map[string]bool{}, Verify: v.Verify, Ops: v.Operators}
 	if lang == "en" {
 		d.Dir = "ltr"
 	}
 	for k, x := range t {
-		d.T[k] = tr(x, "brand", brand)
+		d.T[k] = tr(x, "brand", brand, "tbrand", titleBrand)
 	}
 	for _, h := range v.Hide {
 		d.Hide[h] = true
@@ -321,6 +328,9 @@ func (s *Store) fillShop(ctx context.Context, d *sitePageData, v SiteSettings) {
 	if allUnl && len(plans) > 0 {
 		d.Facts = append(d.Facts, t["fact_unl"])
 	}
+	if d.Ops && len(plans) > 0 {
+		d.Facts = append(d.Facts, t["ops_fact"])
+	}
 	// Reseller panels.
 	if rs := s.RepSale(ctx); rs.Enabled {
 		for _, p := range rs.Packages {
@@ -431,6 +441,11 @@ func (s *Store) siteFAQ(d *sitePageData, v SiteSettings) []SiteQA {
 			trial = "Yes. Tap “Free trial” in the bot: " + d.TrialText
 		}
 	}
+	if d.Ops && (len(v.FAQ) == 0 || d.Lang == "en") { // the built-in list gains the operators question
+		withOps := append([]SiteQA{}, list[:min(2, len(list))]...)
+		withOps = append(withOps, SiteQA{Q: d.T["ops_q"], A: d.T["ops_a"]})
+		list = append(withOps, list[min(2, len(list)):]...)
+	}
 	out := make([]SiteQA, 0, len(list))
 	for _, q := range list {
 		a := tr(q.A, "brand", d.Brand, "users", users, "trial", trial)
@@ -485,6 +500,9 @@ func (d *sitePageData) setLD(items ...map[string]any) {
 
 func (d *sitePageData) orgLD() map[string]any {
 	org := map[string]any{"@context": "https://schema.org", "@type": "Organization", "name": d.Brand, "url": d.Main + "/", "logo": d.Main + "/icon.svg"}
+	if d.TitleBrand != d.Brand {
+		org["alternateName"] = strings.TrimSuffix(strings.TrimPrefix(d.TitleBrand, d.Brand+" ("), ")")
+	}
 	var same []string
 	if d.ChannelURL != "" {
 		same = append(same, d.ChannelURL)

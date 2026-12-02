@@ -8427,13 +8427,14 @@ function siteCards() {
     const on = h("input", { type: "checkbox", checked: !!v.enabled });
     const domains = h("input", { dir: "ltr", value: (v.domains || []).join(", "), placeholder: "example.com" });
     const port = h("input", { type: "number", min: "0", max: "65535", dir: "ltr", value: String(v.port || 0) });
-    const brand = h("input", { value: v.brand || "", placeholder: T("خالی = عنوان اشتراک", "empty = subscription title") });
+    const brand = h("input", { value: v.brand || "", placeholder: T("خالی = عنوان اشتراک؛ مثلاً «دارک»", "empty = subscription title") });
     const brandEN = h("input", { dir: "ltr", value: v.brand_en || "", placeholder: "Dark" });
     const bot = h("input", { dir: "ltr", value: v.bot || "", placeholder: v.bot_used ? "@" + v.bot_used : "@your_bot" });
     const channel = h("input", { dir: "ltr", value: v.channel || "", placeholder: v.channel_used || "@your_channel" });
     const support = h("input", { dir: "ltr", value: v.support || "", placeholder: "@support" });
     const featured = h("select", {}, h("option", { value: "" }, T("خودکار (پلن وسط)", "Automatic (the middle plan)")),
       (v.plans || []).map((p) => h("option", { value: p.id, selected: p.id === v.featured }, `${p.name} — ${fmtNum(p.price)}`)));
+    const ops = h("input", { type: "checkbox", checked: !!v.operators });
     const hide = new Set(v.hide || []);
     const secs = (v.sections || Object.keys(SITE_SECTIONS)).map((k) => {
       const c = h("input", { type: "checkbox", checked: !hide.has(k) });
@@ -8475,7 +8476,7 @@ function siteCards() {
       const body = {
         enabled: on.checked, domains: domains.value.split(/[\s,]+/).filter(Boolean), port: +port.value || 0,
         brand: brand.value, brand_en: brandEN.value, bot: bot.value, channel: channel.value, support: support.value,
-        featured: featured.value, hide: [...hide], headline: headline.value, lead: lead.value, title: title.value, description: desc.value,
+        featured: featured.value, operators: ops.checked, hide: [...hide], headline: headline.value, lead: lead.value, title: title.value, description: desc.value,
         faq: faq.filter((q) => q.q.trim() && q.a.trim()), android_url: android.value, ios_url: ios.value, desktop_url: desktop.value, verify: verify.value,
       };
       try { const x = await api("PUT", "/api/v2/admin/site", body); showInfo(x); toast(t("saved")); } catch (x) { err.textContent = x.message; }
@@ -8485,9 +8486,10 @@ function siteCards() {
       h("div", { class: "two" }, lab(T("دامنه‌ها", "Domains"), domains, T("اولی دامنهٔ اصلی است؛ www خودش به آن می‌رود", "the first is the main one; www goes to it")), lab(T("پورت HTTPS خود سایت", "Site's own HTTPS port"), port, T("۰ = از طریق آدرس پنل یا nginx", "0 = through the panel or nginx"))),
       info,
       h("h3", {}, T("برند و تلگرام", "Brand and Telegram")),
-      h("div", { class: "two" }, lab(T("اسم برند", "Brand name"), brand), lab(T("اسم برند در نسخهٔ انگلیسی", "Brand in English"), brandEN)),
+      h("div", { class: "two" }, lab(T("اسم برند", "Brand name"), brand), lab(T("اسم برند در نسخهٔ انگلیسی", "Brand in English"), brandEN, T("در عنوان صفحه‌های فارسی هم کنار اسم فارسی می‌آید: «دارک (Dark VPN)»", "also shown next to the Persian name in titles"))),
       h("div", { class: "two" }, lab(T("ربات خرید", "Sales bot"), bot, T("خالی = ربات اصلی پنل", "empty = the panel's main bot")), lab(T("کانال", "Channel"), channel, T("خالی = کانال عضویت اجباری", "empty = the required channel"))),
       h("div", { class: "two" }, lab(T("آیدی پشتیبانی (اختیاری)", "Support username (optional)"), support), lab(T("پلنی که اول انتخاب شده", "Plan picked first"), featured)),
+      h("label", { class: "check" }, ops, h("span", {}, T("روی سایت بنویس که روی همهٔ اپراتورها کار می‌کند (همراه اول، ایرانسل، رایتل، اینترنت خانگی)", "Say on the site that it works on every Iranian operator"))),
       h("h3", {}, T("بخش‌های سایت", "Sections")), h("div", { class: "row", style: "flex-wrap:wrap" }, secs),
       h("h3", {}, T("متن‌های صفحهٔ اول (فارسی)", "Home page texts (Persian)")),
       lab(T("تیتر اصلی", "Headline"), headline), lab(T("متن زیر تیتر", "Lead"), lead),
