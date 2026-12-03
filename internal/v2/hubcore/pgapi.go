@@ -935,7 +935,7 @@ func pgRoutes(s *Store, mux *http.ServeMux, subBase string) {
 		tok, err := s.pgLogin(r.Context(), user, strings.TrimSpace(pass))
 		if err != nil {
 			if d := s.logins.fail(ip, key, s.now()); d > 0 {
-				notifyOwners(r.Context(), lockText(ip, key, d))
+				notifyOwners(r.Context(), AlertSystem, lockText(ip, key, d))
 			}
 			time.Sleep(300 * time.Millisecond)
 			pgErr(w, http.StatusUnauthorized, "Incorrect username or password")

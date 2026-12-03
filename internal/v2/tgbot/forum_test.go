@@ -2,8 +2,10 @@ package tgbot
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +20,12 @@ type fakeForum struct {
 	fakeAPI
 	topics  map[string]int64
 	threads map[int64]int64 // message id -> thread
+	posts   []threadPost
+}
+
+type threadPost struct {
+	thread int64
+	text   string
 }
 
 func (f *fakeForum) CreateForumTopic(_ context.Context, chat int64, name string, _ int) (int64, error) {
@@ -38,6 +46,7 @@ func (f *fakeForum) SendThread(ctx context.Context, chat, thread int64, text str
 		f.threads = map[int64]int64{}
 	}
 	f.threads[id] = thread
+	f.posts = append(f.posts, threadPost{thread, text})
 	f.mu.Unlock()
 	return id, err
 }
@@ -212,5 +221,126 @@ func TestRenewalReminder(t *testing.T) {
 	b.deliverReminders(ctx)
 	if len(api.take()) != 0 {
 		t.Fatal("sent twice")
+	}
+}
+
+// With a group, payment receipts still come to the owners' private chats
+// (with the buttons), and the group gets one line once each is decided.
+// HUB alerts go to their topics; a topic added after /setup is made on
+// first use; a secret stays private.
+func TestForumReceiptsStayPrivate(t *testing.T) {
+	s, err := hubcore.Open(filepath.Join(t.TempDir(), "v2.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx := context.Background()
+	_, _ = s.CreateNode(ctx, "n1", "N")
+	_ = s.PutInbound(ctx, "in1", "n1", []byte(`{"protocol":"vless","port":443,"settings":{}}`), true)
+	if err := s.PutProduct(ctx, hubcore.Principal{User: "o", Role: "owner"}, hubcore.Product{ID: "p30", Name: "30GB", Plan: "volume", GB: 30, Days: 30, Inbounds: []string{"in1"}, Price: 200000, Status: "published"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutCard(ctx, hubcore.CardInfo{Number: "6037-9911-2233-4455", Holder: "Ali"}); err != nil {
+		t.Fatal(err)
+	}
+	api := &fakeForum{}
+	const group = int64(-1002)
+	b := &Bot{Store: s, API: api, Owners: map[int64]bool{ownerID: true}, SubBase: "https://sub.example", Now: time.Now, Logf: t.Logf}
+	b.Tick(ctx)
+	b.Handle(ctx, groupMsg(group, ownerID, "/setup", 0))
+	api.take()
+	inTopic := func(topic, sub string) bool {
+		for _, p := range api.posts {
+			if p.thread == api.topics[topic] && strings.Contains(p.text, sub) {
+				return true
+			}
+		}
+		return false
+	}
+	noGroupPhoto := func(out []sent) {
+		t.Helper()
+		for _, m := range out {
+			if m.chat == group && m.photo {
+				t.Fatalf("a receipt reached the group: %+v", m)
+			}
+		}
+	}
+
+	// Paid by card: the receipt photo comes to the owner in private.
+	b.Handle(ctx, cb(buyerID, "buy:p30"))
+	api.take()
+	photo := msg(buyerID, "")
+	photo.Message.Photo = []PhotoSize{{FileID: "rcpt-1"}}
+	b.Handle(ctx, photo)
+	out := api.take()
+	noGroupPhoto(out)
+	card := find(t, out, ownerID, "رسید پرداخت")
+	if !card.photo || card.kb == nil || card.kb.Rows[0][0].Data != "ok:1" {
+		t.Fatalf("receipt card: %+v", card)
+	}
+	// Approved: the group's orders topic logs the sale and who approved.
+	b.Handle(ctx, cb(ownerID, "ok:1"))
+	out = api.take()
+	find(t, out, buyerID, "آماده شد")
+	sale := find(t, out, group, "خرید #۱")
+	if !strings.Contains(sale.text, "۲۰۰٬۰۰۰") || !strings.Contains(sale.text, "تأیید:") || !strings.Contains(sale.text, ">U<") {
+		t.Fatalf("sale line: %s", sale.text)
+	}
+	if !inTopic("🛒 سفارش‌ها و پرداخت‌ها", "خرید #۱") {
+		t.Fatal("the sale line is not in the orders topic")
+	}
+	if o, _ := s.OrderByID(ctx, 1); o.DoneBy != "tg:"+strconv.FormatInt(ownerID, 10) {
+		t.Fatalf("done_by: %q", o.DoneBy)
+	}
+	// Rejected: one line in the group as well, the photo still private.
+	b.Handle(ctx, cb(buyerID, "buy:p30"))
+	api.take()
+	photo.Message.Photo = []PhotoSize{{FileID: "rcpt-2"}}
+	b.Handle(ctx, photo)
+	out = api.take()
+	noGroupPhoto(out)
+	find(t, out, ownerID, "رسید پرداخت")
+	b.Handle(ctx, cb(ownerID, "no:2"))
+	out = api.take()
+	find(t, out, buyerID, "تأیید نشد")
+	find(t, out, group, "رسید سفارش #۲ رد شد")
+
+	// A group set up before the system topic existed gets it on first use.
+	c, _ := b.forum(ctx)
+	delete(c.Topics, "system")
+	raw, _ := json.Marshal(c)
+	_ = s.SetSetting(ctx, b.forumKey(), string(raw))
+	old := api.topics["🛡 سیستم و امنیت"]
+	b.Alert(ctx, hubcore.AlertSystem, "🔐 ورود به پنل")
+	out = api.take()
+	find(t, out, group, "ورود به پنل")
+	made := api.topics["🛡 سیستم و امنیت"]
+	if made == old {
+		t.Fatalf("system topic not made again: %v", api.topics)
+	}
+	if c, _ := b.forum(ctx); c.Topics["system"] != made {
+		t.Fatal("system topic not saved")
+	}
+	b.Alert(ctx, hubcore.AlertSystem, "🔐 ورود دوم")
+	api.take()
+	if api.topics["🛡 سیستم و امنیت"] != made {
+		t.Fatal("the topic was made twice")
+	}
+	if !inTopic("🛡 سیستم و امنیت", "ورود به پنل") {
+		t.Fatal("the sign-in is not in the system topic")
+	}
+	b.Alert(ctx, hubcore.AlertNodes, "🔴 نود N قطع شد")
+	find(t, api.take(), group, "نود N قطع شد")
+	if !inTopic("📡 نودها و تونل‌ها", "نود N قطع شد") {
+		t.Fatal("the node alert is not in the nodes topic")
+	}
+	// The hidden panel address never goes to the group.
+	b.Alert(ctx, hubcore.AlertPrivate, "🔐 آدرس مخفی پنل عوض شد")
+	out = api.take()
+	find(t, out, ownerID, "آدرس مخفی")
+	for _, m := range out {
+		if m.chat == group {
+			t.Fatal("the secret reached the group")
+		}
 	}
 }

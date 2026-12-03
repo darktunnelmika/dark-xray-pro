@@ -235,7 +235,7 @@ func (b *Bot) takeLast4(ctx context.Context, chat int64, ref, text string) {
 	}
 	msg := fmt.Sprintf("🔢 %s: ۴ رقم آخر کارت واریزکننده <code>%s</code>", what, esc(d))
 	if seller == b.Seller {
-		b.notify(ctx, "orders", msg, nil)
+		b.toStaff(ctx, msg, nil) // with the receipt, in private
 		return
 	}
 	for _, c := range b.Store.TgRepChats(ctx, seller) {

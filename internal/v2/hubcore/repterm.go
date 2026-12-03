@@ -273,7 +273,7 @@ func repTermTick(ctx context.Context, s *Store) {
 				then = fmt.Sprintf("اگر تا %d روز تمدید نشود، مشتری‌ها هم قطع می‌شوند.", d.grace)
 			}
 			s.tellRep(ctx, d.id, fmt.Sprintf("⛔️ دورهٔ پنل نمایندگی %s تمام شد؛ فروش و تمدید تا تمدید پنل بسته است. %s", d.name, then))
-			notifyOwners(ctx, fmt.Sprintf("⛔️ دورهٔ پنل نمایندگی %s (%s) تمام شد.", d.name, d.id))
+			notifyOwners(ctx, AlertReps, fmt.Sprintf("⛔️ دورهٔ پنل نمایندگی %s (%s) تمام شد.", d.name, d.id))
 			s.termEvent(ctx, d.id, "expired", map[string]any{"expires_unix": d.until, "on_expiry": d.mode})
 		}
 		if left <= 0 && d.mode == "suspend" && stage < 4 && now >= d.until+d.grace*86400 {
@@ -284,7 +284,7 @@ func repTermTick(ctx context.Context, s *Store) {
 			}
 			stage = 4
 			s.tellRep(ctx, d.id, fmt.Sprintf("🔌 %d مشتری پنل %s قطع شد چون دورهٔ پنل تمدید نشد. با تمدید پنل خودشان دوباره وصل می‌شوند.", n, d.name))
-			notifyOwners(ctx, fmt.Sprintf("🔌 %d مشتری نمایندهٔ %s (%s) با پایان دورهٔ پنل قطع شد.", n, d.name, d.id))
+			notifyOwners(ctx, AlertReps, fmt.Sprintf("🔌 %d مشتری نمایندهٔ %s (%s) با پایان دورهٔ پنل قطع شد.", n, d.name, d.id))
 			s.termEvent(ctx, d.id, "suspended", map[string]any{"expires_unix": d.until, "customers_off": n})
 		}
 		if stage != d.told {

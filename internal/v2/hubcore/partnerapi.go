@@ -423,7 +423,7 @@ func (s *Store) partnerNotice(ctx context.Context, key, text string) {
 	if s.Setting(ctx, "alert_partner") == "0" {
 		return
 	}
-	notifyOwners(context.WithoutCancel(ctx), "🤝 API پارتنر «"+key+"»\n"+text)
+	notifyOwners(context.WithoutCancel(ctx), AlertSystem, "🤝 API پارتنر «"+key+"»\n"+text)
 }
 
 func panelEvent(p PartnerPanel, extra map[string]any) map[string]any {

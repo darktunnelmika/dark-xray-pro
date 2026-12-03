@@ -74,7 +74,7 @@ func (s *Store) checkInboundLimits(ctx context.Context) {
 		}
 		if err := s.SetInboundEnabled(ctx, l.tag, false); err == nil {
 			_, _ = s.db.ExecContext(ctx, `INSERT INTO events(unix,node_id,email,kind) VALUES(?,?,?,?)`, now, "", l.tag, "inbound:off")
-			notifyOwners(ctx, "⏹ اینباند "+l.tag+" "+why+" و خاموش شد. برای روشن کردن دوباره، سقف یا تاریخ را در تنظیمات اینباند عوض کنید.")
+			notifyOwners(ctx, AlertSystem, "⏹ اینباند "+l.tag+" "+why+" و خاموش شد. برای روشن کردن دوباره، سقف یا تاریخ را در تنظیمات اینباند عوض کنید.")
 		}
 	}
 }

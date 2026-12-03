@@ -412,7 +412,7 @@ func (b *Bot) repSaleReceipt(ctx context.Context, chat int64, name string, ph ph
 		if notes := b.receiptNotes(ctx, o.Seller, "p:"+sid, chat, ph); notes != "" {
 			caption += "\n\n" + notes
 		}
-		b.notifyPhoto(ctx, "reps", fileID, caption, kb)
+		b.notifyReceipt(ctx, fileID, caption, kb)
 		return true
 	}
 	kind := "🤝 <b>خرید پنل نمایندگی"
@@ -428,12 +428,28 @@ func (b *Bot) repSaleReceipt(ctx context.Context, chat int64, name string, ph ph
 	if notes := b.receiptNotes(ctx, o.Seller, "p:"+sid, chat, ph); notes != "" {
 		caption += "\n\n" + notes // a receipt sent before for another payment
 	}
-	topic := "reps"
-	if b.Seller != "" {
-		topic = "orders"
-	}
-	b.notifyPhoto(ctx, topic, fileID, caption, kb)
+	b.notifyReceipt(ctx, fileID, caption, kb)
 	return true
+}
+
+// repSaleTopic: reseller-panel payments are logged with the resellers in
+// the main bot's group, with the orders in a reseller's own group.
+func (b *Bot) repSaleTopic() string {
+	if b.Seller == "" {
+		return "reps"
+	}
+	return "orders"
+}
+
+// repOrderWhat names a reseller-panel payment for a log line.
+func repOrderWhat(o hubcore.RepOrder) string {
+	switch o.Kind {
+	case "wallet":
+		return "شارژ کیف پول نماینده #" + faInt(o.ID) + " (" + esc(o.RepID) + ")"
+	case "topup":
+		return "شارژ پنل #" + faInt(o.ID) + " (" + esc(o.RepID) + "، " + gbWord(o.GB) + ")"
+	}
+	return "خرید پنل نمایندگی #" + faInt(o.ID) + " (" + esc(o.RepID) + "، " + gbWord(o.GB) + ")"
 }
 
 func (b *Bot) repSaleDecide(ctx context.Context, chat, id int64, approve bool) {
@@ -447,6 +463,7 @@ func (b *Bot) repSaleDecide(ctx context.Context, chat, id int64, approve bool) {
 			b.send(ctx, chat, "این سفارش قبلاً بررسی شده است.", nil)
 			return
 		}
+		b.logDecision(ctx, b.repSaleTopic(), chat, false, repOrderWhat(o), o.Price)
 		b.send(ctx, chat, fmt.Sprintf("❌ سفارش #%s رد شد.", faInt(o.ID)), nil)
 		b.send(ctx, o.Chat, fmt.Sprintf("❌ رسید سفارش <b>#%s</b> تأیید نشد. اگر اشتباهی شده، با پشتیبانی در تماس باشید.", faInt(o.ID)), homeKB)
 		return
@@ -475,6 +492,7 @@ func (b *Bot) repSaleDecide(ctx context.Context, chat, id int64, approve bool) {
 		return
 	}
 	o := res.Order
+	b.logDecision(ctx, b.repSaleTopic(), chat, true, repOrderWhat(o), o.Price)
 	if o.Kind == "wallet" {
 		b.send(ctx, chat, fmt.Sprintf("✅ کیف پول <code>%s</code> به مبلغ %s تومان شارژ شد. موجودی: %s تومان.", esc(o.RepID), faMoney(o.Price), faMoney(res.Wallet)), nil)
 		msg := fmt.Sprintf("✅ <b>کیف پول شما شارژ شد</b>\n%s\nمبلغ: %s تومان\nموجودی: <b>%s تومان</b>", line, faMoney(o.Price), faMoney(res.Wallet))

@@ -60,6 +60,11 @@ type Bot struct {
 
 	annMu    sync.Mutex           // one announceOrders at a time
 	rcptSeen map[string]time.Time // receipt already sent to the admins, until when
+
+	// topicMu guards adding a missing topic to a group set up before that
+	// topic existed; topicTry is when each was last tried (forum.go).
+	topicMu  sync.Mutex
+	topicTry map[string]time.Time
 }
 
 // receiptOnce tells whether admins should see this receipt: a customer often
@@ -1150,7 +1155,9 @@ func (b *Bot) onCallback(ctx context.Context, q *CallbackQuery) {
 			b.send(ctx, id, "دسترسی ادمین شما به ربات نمایندگی برداشته شد.", nil)
 		}
 	case "ok", "no":
-		by := b.owner()
+		// The owner who pressed it is kept as the order's done_by, so the
+		// group's sales log can say who approved.
+		by := hubcore.Principal{User: "tg:" + strconv.FormatInt(chat, 10), Role: "owner"}
 		if !b.Owners[chat] {
 			rep, role := b.repRole(ctx, chat)
 			if rep == "" || role == "support" {
@@ -1351,6 +1358,9 @@ func (b *Bot) announceOrders(ctx context.Context) {
 			if !b.Store.ClaimOrderAnnounce(ctx, o.ID, true) {
 				continue
 			}
+			if o.Seller == b.Seller {
+				b.logSale(ctx, o)
+			}
 			chat, ok := hubcore.TgChatOfBuyer(o.Buyer)
 			if ok {
 				if o.Status == "fulfilled" {
@@ -1367,6 +1377,67 @@ func (b *Bot) announceOrders(ctx context.Context) {
 			}
 		}
 	}
+}
+
+// logSale records a finished bot order in the group's orders topic: each
+// sale (card receipt or wallet) and each rejected receipt. Stars sales have
+// their own notice; free orders and orders dropped before any payment are
+// left out. Nothing is sent without a group.
+func (b *Bot) logSale(ctx context.Context, o hubcore.Order) {
+	if o.Amount <= 0 || o.Method == "stars" {
+		return
+	}
+	who := b.doneBy(ctx, o.DoneBy)
+	if o.Status != "fulfilled" {
+		if o.HasReceipt {
+			text := fmt.Sprintf("❌ رسید سفارش #%s رد شد · %s تومان", faInt(o.ID), faMoney(o.Amount))
+			if who != "" {
+				text += " · " + who
+			}
+			b.groupLog(ctx, "orders", text)
+		}
+		return
+	}
+	kind, how := "خرید", "کارت‌به‌کارت"
+	if o.Renew {
+		kind = "تمدید"
+	}
+	if o.Method == "wallet" {
+		how = "کیف پول"
+	} else if who != "" {
+		how += " · تأیید: " + who
+	}
+	buyer := esc(o.Buyer)
+	if chat, ok := hubcore.TgChatOfBuyer(o.Buyer); ok {
+		name := strings.TrimSpace(b.Store.TgName(ctx, chat))
+		if name == "" {
+			name = strconv.FormatInt(chat, 10)
+		}
+		buyer = fmt.Sprintf(`<a href="tg://user?id=%d">%s</a>`, chat, esc(name))
+	}
+	text := fmt.Sprintf("🟢 %s #%s · %s · <b>%s تومان</b> · %s\n👤 %s", kind, faInt(o.ID), esc(o.ProductName), faMoney(o.Amount), how, buyer)
+	if o.ClientEmail != "" {
+		text += " ← <code>" + esc(o.ClientEmail) + "</code>"
+	}
+	if o.Discount > 0 {
+		text += fmt.Sprintf("\n🎟 %s (%s تومان تخفیف)", esc(o.DiscountCode), faMoney(o.Discount))
+	}
+	b.groupLog(ctx, "orders", text)
+}
+
+// doneBy names who decided an order, for a log line ("" when unknown).
+func (b *Bot) doneBy(ctx context.Context, by string) string {
+	switch {
+	case by == "" || by == "telegram":
+		return ""
+	case strings.HasPrefix(by, "tg:"):
+		id, err := strconv.ParseInt(strings.TrimPrefix(by, "tg:"), 10, 64)
+		if err != nil {
+			return ""
+		}
+		return esc(b.staffName(ctx, id))
+	}
+	return "پنل (" + esc(by) + ")"
 }
 
 // alertGrace: a node or tunnel must stay down this long before an alert,
@@ -1569,9 +1640,17 @@ func (b *Bot) Test(ctx context.Context) error {
 	return first
 }
 
-// Alert tells every owner something urgent (used by the HUB, e.g. a
-// locked-out address).
-func (b *Bot) Alert(ctx context.Context, text string) { b.toOwners(ctx, text, nil) }
+// Alert tells the owners something from the HUB (a sign-in, a node down, a
+// locked-out address): in its topic of the owners' group when there is one,
+// else in their private chats. Topic "private" (a secret such as the hidden
+// panel address) always goes to the private chats.
+func (b *Bot) Alert(ctx context.Context, topic, text string) {
+	if topic == "" || topic == hubcore.AlertPrivate {
+		b.toOwners(ctx, text, nil)
+		return
+	}
+	b.notify(ctx, topic, text, nil)
+}
 
 // Tell sends one customer a message (auto-renew notices and the like).
 func (b *Bot) Tell(ctx context.Context, chat int64, text string) {

@@ -17,7 +17,7 @@ import (
 )
 
 // HubVersion is the panel's release; the commit comes from the build.
-const HubVersion = "v2.96.0"
+const HubVersion = "v2.97.0"
 
 var hubStarted = time.Now()
 
@@ -234,7 +234,7 @@ func (s *Store) RunSystemWatch(ctx context.Context) {
 			day := s.now().UTC().Format("2006-01-02")
 			if p >= DiskWarnPercent && s.Setting(ctx, "disk_alert_day") != day {
 				_ = s.SetSetting(ctx, "disk_alert_day", day)
-				notifyOwners(ctx, "⚠️ دیسک سرور هاب "+strconv.FormatUint(p, 10)+"٪ پر است (آزاد: "+humanBytes(si.DiskTotal-si.DiskUsed)+
+				notifyOwners(ctx, AlertSystem, "⚠️ دیسک سرور هاب "+strconv.FormatUint(p, 10)+"٪ پر است (آزاد: "+humanBytes(si.DiskTotal-si.DiskUsed)+
 					"). اگر پر شود دیتابیس نمی‌تواند مصرف کاربرها را ثبت کند. فایل‌های قدیمی سرور را پاک کنید.")
 			}
 		}

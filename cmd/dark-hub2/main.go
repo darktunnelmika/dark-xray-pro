@@ -553,9 +553,9 @@ func (c *tgController) tell(ctx context.Context, chat int64, text string) {
 	}
 }
 
-func (c *tgController) alert(ctx context.Context, text string) {
+func (c *tgController) alert(ctx context.Context, topic, text string) {
 	if b := c.current(); b != nil {
-		b.Alert(ctx, text)
+		b.Alert(ctx, topic, text)
 	}
 }
 

@@ -100,7 +100,7 @@ func (b *Bot) onReceipt(ctx context.Context, chat int64, name string, ph photoRe
 	}
 	defer b.askLast4(ctx, o.Seller, hubcore.OrderRef(o.ID), chat)
 	if o.Seller == b.Seller {
-		b.notifyPhoto(ctx, "orders", fileID, caption, receiptButtons(o.ID))
+		b.notifyReceipt(ctx, fileID, caption, receiptButtons(o.ID))
 	} else {
 		for _, c := range b.Store.TgRepChats(ctx, o.Seller) {
 			if err := b.API.SendPhotoID(ctx, c, fileID, caption, receiptButtons(o.ID)); err != nil {
@@ -255,7 +255,7 @@ func (b *Bot) onTopupReceipt(ctx context.Context, chat int64, name string, ph ph
 	}
 	defer b.askLast4(ctx, t.Seller, hubcore.TopupRef(t.ID), chat)
 	kb := &Keyboard{Rows: [][]Button{row(cbBtn("✅ تأیید شارژ", "tok:"+strconv.FormatInt(t.ID, 10)), cbBtn("❌ رد", "tno:"+strconv.FormatInt(t.ID, 10)))}}
-	b.notifyPhoto(ctx, "orders", fileID, caption, kb)
+	b.notifyReceipt(ctx, fileID, caption, kb)
 	return true
 }
 
@@ -287,6 +287,7 @@ func (b *Bot) decideTopup(ctx context.Context, chat int64, idText string, approv
 		b.send(ctx, chat, "انجام نشد: "+esc(faErr(err)), nil)
 		return
 	}
+	b.logDecision(ctx, "orders", chat, approve, "شارژ کیف پول #"+faInt(t.ID), t.Amount)
 	if approve {
 		b.send(ctx, chat, fmt.Sprintf("✅ شارژ #%s تأیید شد (%s تومان).", faInt(t.ID), faMoney(t.Amount)), nil)
 		b.celebrate(ctx, t.Chat, fmt.Sprintf("✅ کیف پول شما %s تومان شارژ شد.\n👛 موجودی: <b>%s تومان</b>", faMoney(t.Amount), faMoney(t.Balance)), &Keyboard{Rows: [][]Button{row(cbBtn("🛒 خرید سرویس", "shop"), cbBtn("👛 کیف پول", "wallet"))}}, EffectParty)

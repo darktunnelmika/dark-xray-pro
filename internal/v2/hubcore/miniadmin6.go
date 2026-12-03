@@ -229,7 +229,7 @@ func registerMiniAdmin6(mux *http.ServeMux, s *Store,
 		}
 		alert := fmt.Sprintf("🎫 تیکت #%d از %s\n%s\n\nجواب از مینی‌اپ ← مدیریت ← بیشتر ← تیکت‌ها.", id, html.EscapeString(u.FirstName), html.EscapeString(text))
 		if seller == "" {
-			notifyOwners(ctx, alert)
+			notifyOwners(ctx, AlertTickets, alert)
 		} else {
 			for _, c := range s.TgRepChats(ctx, seller) {
 				s.tellFrom(ctx, seller, c, alert)

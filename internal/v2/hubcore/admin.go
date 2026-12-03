@@ -109,7 +109,7 @@ func AdminHandlerWith(s *Store, adminToken, subBase string, ui http.Handler, ext
 		if err != nil {
 			s.Audit(r.Context(), lp, r, http.StatusUnauthorized)
 			if d := s.logins.fail(ip, in.Username, s.now()); d > 0 {
-				notifyOwners(r.Context(), lockText(ip, in.Username, d))
+				notifyOwners(r.Context(), AlertSystem, lockText(ip, in.Username, d))
 			}
 			time.Sleep(500 * time.Millisecond)
 			http.Error(w, "invalid username or password", http.StatusUnauthorized)
@@ -172,7 +172,7 @@ func AdminHandlerWith(s *Store, adminToken, subBase string, ui http.Handler, ext
 	mux.HandleFunc("POST /api/v2/admin/update-hub", guard(func(w http.ResponseWriter, r *http.Request) {
 		from, to, err := StageHubUpdate(r.Context(), http.MaxBytesReader(w, r.Body, 200<<20))
 		if err == nil {
-			notifyOwners(r.Context(), "⬆️ هاب از "+from+" به "+to+" به‌روز شد و ری‌استارت می‌شود.")
+			notifyOwners(r.Context(), AlertSystem, "⬆️ هاب از "+from+" به "+to+" به‌روز شد و ری‌استارت می‌شود.")
 			RestartHub()
 		}
 		reply(w, map[string]string{"from": from, "to": to}, err)
@@ -184,7 +184,7 @@ func AdminHandlerWith(s *Store, adminToken, subBase string, ui http.Handler, ext
 	mux.HandleFunc("POST /api/v2/admin/update-hub/release", guard(func(w http.ResponseWriter, r *http.Request) {
 		from, to, nodeOK, err := s.InstallHubRelease(r.Context())
 		if err == nil {
-			notifyOwners(r.Context(), "⬆️ هاب از "+from+" به "+to+" (نسخهٔ رسمی) به‌روز شد و ری‌استارت می‌شود.")
+			notifyOwners(r.Context(), AlertSystem, "⬆️ هاب از "+from+" به "+to+" (نسخهٔ رسمی) به‌روز شد و ری‌استارت می‌شود.")
 			defer RestartHub()
 		}
 		reply(w, map[string]any{"from": from, "to": to, "node_updated": nodeOK}, err)
@@ -218,9 +218,9 @@ func AdminHandlerWith(s *Store, adminToken, subBase string, ui http.Handler, ext
 		if err == nil {
 			if p := s.Setting(r.Context(), "panel_path"); p != "" {
 				setGate(w, r, p) // this browser keeps its way in
-				notifyOwners(r.Context(), "🔐 آدرس مخفی پنل عوض شد: "+publicBase("", r)+"/"+p+"/\nاین پیام را نگه دارید؛ بدون این آدرس صفحهٔ ورود پیدا نمی‌شود.")
+				notifyOwners(r.Context(), AlertPrivate, "🔐 آدرس مخفی پنل عوض شد: "+publicBase("", r)+"/"+p+"/\nاین پیام را نگه دارید؛ بدون این آدرس صفحهٔ ورود پیدا نمی‌شود.")
 			} else {
-				notifyOwners(r.Context(), "🔓 آدرس مخفی پنل خاموش شد.")
+				notifyOwners(r.Context(), AlertSystem, "🔓 آدرس مخفی پنل خاموش شد.")
 			}
 		}
 		reply(w, map[string]string{"path": s.Setting(r.Context(), "panel_path")}, err)

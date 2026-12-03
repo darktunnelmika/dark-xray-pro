@@ -180,15 +180,26 @@ func (g *loginGuard) unlock(ip string) int {
 	return n
 }
 
+// Topics of the owners' forum group an alert goes to (Telegram). Without a
+// group every alert comes to the owners' private chats; AlertPrivate stays
+// there even with a group.
+const (
+	AlertSystem  = "system"  // sign-ins, lock-outs, hub updates, hub load and disk, partner API, inbounds
+	AlertNodes   = "nodes"   // nodes down or up, Xray, node load
+	AlertReps    = "reps"    // resellers' credit, terms and test panels
+	AlertTickets = "tickets" // customer tickets
+	AlertPrivate = "private" // secrets (the hidden panel address)
+)
+
 // ownerNotify, when set, tells the owners something urgent (Telegram).
-var ownerNotify func(ctx context.Context, text string)
+var ownerNotify func(ctx context.Context, topic, text string)
 
 // SetOwnerNotify installs the owner alert channel.
-func SetOwnerNotify(f func(ctx context.Context, text string)) { ownerNotify = f }
+func SetOwnerNotify(f func(ctx context.Context, topic, text string)) { ownerNotify = f }
 
-func notifyOwners(ctx context.Context, text string) {
+func notifyOwners(ctx context.Context, topic, text string) {
 	if f := ownerNotify; f != nil {
-		go f(context.WithoutCancel(ctx), text)
+		go f(context.WithoutCancel(ctx), topic, text)
 	}
 }
 

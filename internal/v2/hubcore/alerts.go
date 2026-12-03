@@ -69,7 +69,7 @@ func (s *Store) noteLogin(ctx context.Context, user string, r *http.Request) {
 	if s.Setting(ctx, "alert_login") != "1" {
 		return
 	}
-	notifyOwners(ctx, fmt.Sprintf("🔐 ورود به پنل\n👤 %s\n🌍 %s\n🖥 %s\n🕒 %s", user, realIP(r), shortAgent(r.UserAgent()), s.now().UTC().Format("2006-01-02 15:04 UTC")))
+	notifyOwners(ctx, AlertSystem, fmt.Sprintf("🔐 ورود به پنل\n👤 %s\n🌍 %s\n🖥 %s\n🕒 %s", user, realIP(r), shortAgent(r.UserAgent()), s.now().UTC().Format("2006-01-02 15:04 UTC")))
 }
 
 func shortAgent(ua string) string {
@@ -94,23 +94,32 @@ type loadWatch struct {
 var loads = &loadWatch{high: map[string]int{}, alerted: map[string]time.Time{}, down: map[string]int{}, downAt: map[string]time.Time{}}
 
 // checkDown announces a problem after two bad checks in a row and its end.
-func (s *Store) checkDown(ctx context.Context, key, downText, upText string, bad bool) {
+func (s *Store) checkDown(ctx context.Context, topic, key, downText, upText string, bad bool) {
 	loads.mu.Lock()
 	defer loads.mu.Unlock()
 	if bad {
 		loads.down[key]++
 		if loads.down[key] == 2 {
 			loads.downAt[key] = s.now()
-			notifyOwners(ctx, downText)
+			notifyOwners(ctx, topic, downText)
 		}
 		return
 	}
 	if at, ok := loads.downAt[key]; ok {
 		mins := int(s.now().Sub(at).Minutes()) + 4 // it was already down for two checks
-		notifyOwners(ctx, fmt.Sprintf("%s (حدود %d دقیقه)", upText, mins))
+		notifyOwners(ctx, topic, fmt.Sprintf("%s (حدود %d دقیقه)", upText, mins))
 		delete(loads.downAt, key)
 	}
 	loads.down[key] = 0
+}
+
+// loadTopic: the hub's own load is a system alert, a node's goes with the
+// nodes.
+func loadTopic(key string) string {
+	if key == "hub" {
+		return AlertSystem
+	}
+	return AlertNodes
 }
 
 // checkLoad raises (or clears) an alert for one reading.
@@ -125,12 +134,12 @@ func (s *Store) checkLoad(ctx context.Context, key, label, metric string, value 
 		loads.high[k]++
 		if loads.high[k] >= 2 && s.now().Sub(loads.alerted[k]) >= time.Hour {
 			loads.alerted[k] = s.now()
-			notifyOwners(ctx, fmt.Sprintf("🔥 %s روی %s به %d٪ رسید (حد هشدار: %d٪).", metric, label, int(value+0.5), limit))
+			notifyOwners(ctx, loadTopic(key), fmt.Sprintf("🔥 %s روی %s به %d٪ رسید (حد هشدار: %d٪).", metric, label, int(value+0.5), limit))
 		}
 		return
 	}
 	if loads.high[k] >= 2 && !loads.alerted[k].IsZero() && value < float64(limit)-10 {
-		notifyOwners(ctx, fmt.Sprintf("✅ %s روی %s به حالت عادی برگشت (%d٪).", metric, label, int(value+0.5)))
+		notifyOwners(ctx, loadTopic(key), fmt.Sprintf("✅ %s روی %s به حالت عادی برگشت (%d٪).", metric, label, int(value+0.5)))
 		loads.alerted[k] = time.Time{}
 	}
 	if value < float64(limit)-10 {
@@ -153,10 +162,10 @@ func (s *Store) watchLoad(ctx context.Context) {
 				name = n.ID
 			}
 			on := n.Online(now)
-			s.checkDown(ctx, "off:"+n.ID, "🔴 نود "+name+" قطع شد: بیش از چند دقیقه است که به هاب وصل نشده. کاربرهای این نود احتمالاً وصل نمی‌شوند.", "🟢 نود "+name+" دوباره وصل شد", !on)
+			s.checkDown(ctx, AlertNodes, "off:"+n.ID, "🔴 نود "+name+" قطع شد: بیش از چند دقیقه است که به هاب وصل نشده. کاربرهای این نود احتمالاً وصل نمی‌شوند.", "🟢 نود "+name+" دوباره وصل شد", !on)
 			if on {
-				s.checkDown(ctx, "xray:"+n.ID, "⚠️ Xray روی نود "+name+" اجرا نمی‌شود"+lastErr(n.LastError), "✅ Xray روی نود "+name+" دوباره کار می‌کند", !n.XrayRunning)
-				s.checkDown(ctx, "cfg:"+n.ID, "⚠️ نود "+name+" کانفیگ جدید را نپذیرفت و روی کانفیگ قبلی مانده؛ تغییر کاربرها روی این نود اعمال نمی‌شود"+lastErr(n.LastError),
+				s.checkDown(ctx, AlertNodes, "xray:"+n.ID, "⚠️ Xray روی نود "+name+" اجرا نمی‌شود"+lastErr(n.LastError), "✅ Xray روی نود "+name+" دوباره کار می‌کند", !n.XrayRunning)
+				s.checkDown(ctx, AlertNodes, "cfg:"+n.ID, "⚠️ نود "+name+" کانفیگ جدید را نپذیرفت و روی کانفیگ قبلی مانده؛ تغییر کاربرها روی این نود اعمال نمی‌شود"+lastErr(n.LastError),
 					"✅ نود "+name+" دوباره کانفیگ جدید را می‌پذیرد", n.XrayRunning && configRejected(n.LastError))
 			}
 		}
@@ -169,7 +178,7 @@ func (s *Store) watchLoad(ctx context.Context) {
 				}
 				names = append(names, strings.Join(g, " / "))
 			}
-			s.checkDown(ctx, "caseclash", "⚠️ این کاربرها فقط در حروف بزرگ و کوچک فرق دارند و Xray آن‌ها را یکی می‌داند: "+strings.Join(names, "، ")+
+			s.checkDown(ctx, AlertSystem, "caseclash", "⚠️ این کاربرها فقط در حروف بزرگ و کوچک فرق دارند و Xray آن‌ها را یکی می‌داند: "+strings.Join(names, "، ")+
 				"\nفقط قدیمی‌ترینِ هر دسته روی نودها فعال است؛ بقیه را تغییر نام بدهید.", "✅ کاربر هم‌نامی با حروف بزرگ و کوچک دیگر نمانده", len(cl) > 0)
 		}
 	}

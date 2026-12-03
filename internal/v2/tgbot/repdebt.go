@@ -147,7 +147,7 @@ func (b *Bot) onDebtReceipt(ctx context.Context, chat int64, name string, ph pho
 		caption += "\n" + notes
 	}
 	kb := &Keyboard{Rows: [][]Button{row(cbBtn("✅ تأیید پرداخت", "dok:"+strconv.FormatInt(d.ID, 10)), cbBtn("❌ رد", "dno:"+strconv.FormatInt(d.ID, 10)))}}
-	b.notifyPhoto(ctx, "orders", ph.ID, caption, kb)
+	b.notifyReceipt(ctx, ph.ID, caption, kb)
 	return true
 }
 
@@ -162,6 +162,7 @@ func (b *Bot) decideDebtPay(ctx context.Context, chat int64, idText string, appr
 		b.send(ctx, chat, "انجام نشد: "+esc(faErr(err)), nil)
 		return
 	}
+	b.logDecision(ctx, "reps", chat, approve, "پرداخت بدهی #"+faInt(d.ID)+" ("+esc(firstNonEmpty(d.Name, d.Rep))+")", d.Amount)
 	if approve {
 		b.send(ctx, chat, fmt.Sprintf("✅ پرداخت #%s از %s تأیید شد (%s تومان). بدهی فعلی: %s تومان", faInt(d.ID), esc(firstNonEmpty(d.Name, d.Rep)), faMoney(d.Amount), faMoney(d.Balance)), nil)
 		b.celebrate(ctx, d.Chat, hubcore.DebtPayDecidedText(d), &Keyboard{Rows: [][]Button{{repBtn("💳 حساب من", "acct")}}}, EffectParty)

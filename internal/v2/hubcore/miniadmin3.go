@@ -485,7 +485,7 @@ func registerMiniAdmin3(mux *http.ServeMux, s *Store,
 			miniErr(w, err)
 			return
 		}
-		go notifyOwners(context.Background(), fmt.Sprintf("🎁 پنل تستی نمایندگی از مینی‌اپ برای %s ساخته شد (%s).", u.FirstName, np.RepID))
+		go notifyOwners(context.Background(), AlertReps, fmt.Sprintf("🎁 پنل تستی نمایندگی از مینی‌اپ برای %s ساخته شد (%s).", u.FirstName, np.RepID))
 		reply(w, map[string]any{"username": np.Username, "password": np.Password, "address": miniBase, "trial": s.RepTrialStateOf(ctx, np.RepID)}, nil)
 	})
 	// The owner's trial-panel settings.

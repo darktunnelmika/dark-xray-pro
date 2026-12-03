@@ -436,7 +436,7 @@ func TestOwnerAlerts(t *testing.T) {
 	var mu sync.Mutex
 	var got []string
 	old := ownerNotify
-	ownerNotify = func(_ context.Context, text string) { mu.Lock(); got = append(got, text); mu.Unlock() }
+	ownerNotify = func(_ context.Context, _, text string) { mu.Lock(); got = append(got, text); mu.Unlock() }
 	defer func() { ownerNotify = old }()
 	if err := s.PutAlerts(ctx, AlertSettings{CPUPercent: 30, ReportHours: 24}); err == nil {
 		t.Fatal("thresholds under 50 must be refused")
@@ -520,24 +520,24 @@ func TestNodeDownAlert(t *testing.T) {
 	var mu sync.Mutex
 	var got []string
 	old := ownerNotify
-	ownerNotify = func(_ context.Context, text string) { mu.Lock(); got = append(got, text); mu.Unlock() }
+	ownerNotify = func(_ context.Context, _, text string) { mu.Lock(); got = append(got, text); mu.Unlock() }
 	defer func() { ownerNotify = old }()
 	count := func() int { time.Sleep(40 * time.Millisecond); mu.Lock(); defer mu.Unlock(); return len(got) }
-	s.checkDown(ctx, "off:n1", "down n1", "up n1", true)
+	s.checkDown(ctx, AlertNodes, "off:n1", "down n1", "up n1", true)
 	if count() != 0 {
 		t.Fatal("one bad check must not alert")
 	}
-	s.checkDown(ctx, "off:n1", "down n1", "up n1", true)
-	s.checkDown(ctx, "off:n1", "down n1", "up n1", true)
+	s.checkDown(ctx, AlertNodes, "off:n1", "down n1", "up n1", true)
+	s.checkDown(ctx, AlertNodes, "off:n1", "down n1", "up n1", true)
 	if count() != 1 {
 		t.Fatal("exactly one down alert expected", got)
 	}
-	s.checkDown(ctx, "off:n1", "down n1", "up n1", false)
+	s.checkDown(ctx, AlertNodes, "off:n1", "down n1", "up n1", false)
 	if count() != 2 || !strings.HasPrefix(got[1], "up n1") {
 		t.Fatal("recovery alert expected", got)
 	}
-	s.checkDown(ctx, "off:n2", "down n2", "up n2", true)
-	s.checkDown(ctx, "off:n2", "down n2", "up n2", false)
+	s.checkDown(ctx, AlertNodes, "off:n2", "down n2", "up n2", true)
+	s.checkDown(ctx, AlertNodes, "off:n2", "down n2", "up n2", false)
 	if count() != 2 {
 		t.Fatal("a blip must stay silent", got)
 	}
