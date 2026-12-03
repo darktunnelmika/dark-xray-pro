@@ -140,7 +140,7 @@ try {
     const top = sheets.pop();
     if (top) top.close();
     else if (tab === "status") setTab("services");
-    else if (tab === "manage" && typeof mSet === "function") mSet("more");
+    else if (tab === "manage" && typeof mSet === "function") mSet(M.view === "ticket" ? "tickets" : "more");
     syncBack();
   });
 } catch {}
@@ -1313,6 +1313,8 @@ function render() {
   if (!enter && y > 0) window.scrollTo({ top: y });
   tabs.hidden = false;
   layoutTabs();
+  // The support chat has its own bar at the bottom (desk.js).
+  document.documentElement.classList.toggle("desk-chat", tab === "manage" && typeof M === "object" && M.view === "ticket");
   const mv = typeof M === "object" ? M.view : "";
   const cur = (id) => (id.startsWith("m:") ? tab === "manage" && (id === "m:" + mv || (id === "m:more" && !["dash", "users", "inbox"].includes(mv))) : id === tab);
   for (const b of tabs.querySelectorAll("button")) b.setAttribute("aria-current", cur(b.dataset.tab) ? "page" : "false");
@@ -1333,7 +1335,7 @@ function loadManage() {
   return new Promise((res) => {
     const css = document.createElement("link"); css.rel = "stylesheet"; css.href = "manage.css"; document.head.append(css);
     const add = (src, next) => { const js = document.createElement("script"); js.src = src; js.onload = next; js.onerror = next; document.head.append(js); };
-    add("manage.js", () => add("manage2.js", res)); // manage2.js: credit, sellers, bot, cards, plans, tickets, reports
+    add("manage.js", () => add("manage2.js", () => add("desk.js", res))); // manage2.js: credit, sellers, bot, cards, plans, reports; desk.js: support
   });
 }
 
@@ -1344,6 +1346,9 @@ async function load(first = true) {
       await loadManage();
       if (new URLSearchParams(location.search).get("m") === "1" || !role.store) tab = "manage";
       if (new URLSearchParams(location.search).get("v") === "setup" && typeof M === "object") { tab = "manage"; M.view = "setup"; }
+      const qv = new URLSearchParams(location.search);
+      if (qv.get("v") === "tickets" && typeof M === "object") { tab = "manage"; M.view = "tickets"; }
+      if (qv.get("v") === "ticket" && +qv.get("id") > 0 && typeof D === "object") { tab = "manage"; M.view = "ticket"; D.id = +qv.get("id"); }
       if (!role.store) { state = null; render(); return; }
     }
   }

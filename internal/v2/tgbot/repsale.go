@@ -407,24 +407,25 @@ func (b *Bot) repSaleReceipt(ctx context.Context, chat int64, name string, ph ph
 	sid := strconv.FormatInt(o.ID, 10)
 	kb := &Keyboard{Rows: [][]Button{row(cbBtn("✅ تأیید و تحویل", "P:ok:"+sid), cbBtn("❌ رد", "P:no:"+sid))}}
 	if o.Kind == "wallet" {
-		caption := fmt.Sprintf("💼 <b>شارژ کیف پول نماینده #%s</b>\n👤 %s (<code>%d</code>)\nپنل: <code>%s</code>\n💳 مبلغ: <b>%s تومان</b>\n\nمبلغ را با حساب خود تطبیق دهید، بعد تأیید یا رد کنید.",
-			faInt(o.ID), esc(name), chat, esc(o.RepID), faMoney(o.Price))
+		caption := notice("💼 رسید شارژ کیف پول نماینده · #"+faInt(o.ID), fact("👤", "نماینده", person(name, "", chat)), fact("🆔", "پنل", "<code>"+esc(o.RepID)+"</code>"),
+			fact("💳", "مبلغ", "<b>"+faMoney(o.Price)+" تومان</b>"), tip("مبلغ را با حساب خود تطبیق دهید، بعد تأیید یا رد کنید."))
 		if notes := b.receiptNotes(ctx, o.Seller, "p:"+sid, chat, ph); notes != "" {
 			caption += "\n\n" + notes
 		}
 		b.notifyReceipt(ctx, fileID, caption, kb)
 		return true
 	}
-	kind := "🤝 <b>خرید پنل نمایندگی"
+	kind := "🤝 رسید خرید پنل نمایندگی · #"
 	if o.Kind == "topup" {
-		kind = "💳 <b>شارژ پنل نمایندگی"
+		kind = "💳 رسید شارژ پنل نمایندگی · #"
 	}
-	caption := fmt.Sprintf("%s #%s</b>\n👤 %s (<code>%d</code>)\nپنل: <code>%s</code>\nبسته: <b>%s</b>\n💳 مبلغ: <b>%s تومان</b>\n",
-		kind, faInt(o.ID), esc(name), chat, esc(o.RepID), gbWord(o.GB), faMoney(o.Price))
+	cost, check := "", tip("مبلغ را با حساب خود تطبیق دهید، بعد تأیید یا رد کنید.")
 	if o.Seller != "" {
-		caption += fmt.Sprintf("🏷 قیمت عمدهٔ شما: <b>%s</b> · سود: <b>%s تومان</b>\nبا تأیید، قیمت عمده از کیف پولتان در پنل اصلی کم می‌شود.\n", faMoney(o.Cost), faMoney(o.Price-o.Cost))
+		cost = fact("🏷", "قیمت عمدهٔ شما", "<b>"+faMoney(o.Cost)+"</b> · سود: <b>"+faMoney(o.Price-o.Cost)+" تومان</b>")
+		check = tip("با تأیید، قیمت عمده از کیف پولتان در پنل اصلی کم می‌شود. مبلغ را با حساب خود تطبیق دهید.")
 	}
-	caption += "\nمبلغ را با حساب خود تطبیق دهید، بعد تأیید یا رد کنید."
+	caption := notice(kind+faInt(o.ID), fact("👤", "خریدار", person(name, "", chat)), fact("🆔", "پنل", "<code>"+esc(o.RepID)+"</code>"),
+		fact("📦", "بسته", "<b>"+gbWord(o.GB)+"</b>"), fact("💳", "مبلغ", "<b>"+faMoney(o.Price)+" تومان</b>"), cost, check)
 	if notes := b.receiptNotes(ctx, o.Seller, "p:"+sid, chat, ph); notes != "" {
 		caption += "\n\n" + notes // a receipt sent before for another payment
 	}

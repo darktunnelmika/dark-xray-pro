@@ -41,7 +41,7 @@ async function m2Fetch(view) {
     case "bot": M2.bot = await api("GET", "m/bot"); break;
     case "cards": M2.cards = await api("GET", "m/cards"); break;
     case "plans": M2.plans = await api("GET", "m/plans"); M2.custom = M2.plans.edit ? await api("GET", "m/custom").catch(() => null) : null; break;
-    case "tickets": M2.tickets = await api("GET", `m/tickets?s=${M2.tStatus}`); break;
+    case "tickets": case "ticket": if (typeof deskFetch === "function") await deskFetch(view); else M2.tickets = await api("GET", `m/tickets?s=${M2.tStatus}`); break;
     case "report": M2.report = await api("GET", `m/report?days=${M2.days}`); break;
     case "resale": M2.resale = await api("GET", "m/resale"); break;
     case "settings": M2.settings = await api("GET", "m/settings"); break;

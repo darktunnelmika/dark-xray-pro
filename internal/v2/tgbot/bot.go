@@ -1300,23 +1300,30 @@ func orderButtons(id int64) *Keyboard {
 }
 
 func (b *Bot) orderCard(ctx context.Context, o hubcore.Order) string {
+	return b.orderCardTitled(ctx, o, "🛒 سفارش تازه · #"+faInt(o.ID))
+}
+
+// orderCardTitled is an order's notice under a title of the caller's.
+func (b *Bot) orderCardTitled(ctx context.Context, o hubcore.Order, title string, more ...string) string {
 	buyer := esc(o.Buyer)
 	if chat, ok := hubcore.TgChatOfBuyer(o.Buyer); ok {
-		buyer = fmt.Sprintf(`<a href="tg://user?id=%d">%d</a>`, chat, chat)
+		buyer = person(b.Store.TgName(ctx, chat), "", chat)
 	}
-	kind := "کلاینت جدید"
+	kind := "خرید تازه"
 	if o.Renew {
-		kind = "تمدید " + esc(o.ClientEmail)
-	}
-	seller := ""
-	if o.Seller != "" {
-		seller = "\nفروشنده: " + esc(o.Seller)
+		kind = "تمدید <code>" + esc(o.ClientEmail) + "</code>"
 	}
 	disc := ""
 	if o.Discount > 0 {
-		disc = fmt.Sprintf("\n🎟 تخفیف %s: %s تومان", esc(o.DiscountCode), faMoney(o.Discount))
+		disc = fact("🎟", "تخفیف", esc(o.DiscountCode)+" · "+faMoney(o.Discount)+" تومان")
 	}
-	return fmt.Sprintf("🛒 سفارش <b>#%s</b>\n📦 محصول: %s\n🔖 نوع: %s\n👤 خریدار: %s\n💳 مبلغ: <b>%s تومان</b>%s%s", faInt(o.ID), esc(o.ProductName), kind, buyer, faMoney(o.Amount), disc, seller)
+	seller := ""
+	if o.Seller != "" {
+		seller = fact("🏪", "فروشنده", "<code>"+esc(o.Seller)+"</code>")
+	}
+	rows := []string{fact("📦", "محصول", esc(o.ProductName)), fact("🔖", "نوع", kind), fact("👤", "خریدار", buyer),
+		fact("💳", "مبلغ", "<b>"+faMoney(o.Amount)+" تومان</b>"), disc, seller}
+	return notice(title, append(rows, more...)...)
 }
 
 func (b *Bot) announceOrders(ctx context.Context) {
@@ -1645,6 +1652,7 @@ func (b *Bot) Test(ctx context.Context) error {
 // else in their private chats. Topic "private" (a secret such as the hidden
 // panel address) always goes to the private chats.
 func (b *Bot) Alert(ctx context.Context, topic, text string) {
+	text = alertCard(text) // plain text from the HUB: title, line, facts
 	if topic == "" || topic == hubcore.AlertPrivate {
 		b.toOwners(ctx, text, nil)
 		return

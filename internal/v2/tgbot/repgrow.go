@@ -222,11 +222,7 @@ func (b *Bot) growCallback(ctx context.Context, q *CallbackQuery) bool {
 			return true
 		}
 		b.send(ctx, chat, "✅ درخواست شما ثبت شد. نتیجه همین‌جا اعلام می‌شود.", homeKB)
-		who := esc(name)
-		if q.From.Username != "" {
-			who += " (@" + esc(q.From.Username) + ")"
-		}
-		msg := fmt.Sprintf("🙋 <b>درخواست نمایندگی</b>\n%s · <code>%d</code>", who, chat)
+		msg := notice("🙋 درخواست نمایندگی", fact("👤", "متقاضی", person(name, q.From.Username, chat)), tip("با «قبول»، پنل نمایندگی برایش ساخته می‌شود."))
 		id := strconv.FormatInt(chat, 10)
 		kb := &Keyboard{Rows: [][]Button{row(cbBtn("✅ قبول", "Q:ok:"+id), cbBtn("❌ رد", "Q:no:"+id))}}
 		if b.Seller == "" {
@@ -279,7 +275,7 @@ func (b *Bot) growCallback(ctx context.Context, q *CallbackQuery) bool {
 			b.send(ctx, chat, "ساخت پنل ممکن نشد: "+esc(faErr(err)), homeKB)
 		default:
 			b.sendNewPanel(ctx, chat, np, "🎉 <b>پنل نمایندگی تستی شما آماده است!</b>")
-			b.notify(ctx, "reps", fmt.Sprintf("🎁 پنل تستی نمایندگی برای %s ساخته شد (<code>%s</code>).", esc(name), esc(np.RepID)), nil)
+			b.notify(ctx, "reps", notice("🎁 پنل تستی نمایندگی ساخته شد", fact("👤", "برای", person(name, "", chat)), fact("🆔", "پنل", "<code>"+esc(np.RepID)+"</code>")), nil)
 		}
 	default:
 		return false

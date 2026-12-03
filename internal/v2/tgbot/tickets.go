@@ -2,7 +2,6 @@ package tgbot
 
 import (
 	"context"
-	"fmt"
 	"strconv"
 	"strings"
 
@@ -47,30 +46,29 @@ func (b *Bot) ticket(ctx context.Context, chat int64, name, username, text strin
 		b.send(ctx, chat, "پیام ثبت نشد؛ کوتاه‌تر بنویسید و دوباره بفرستید.", customerSupportKB)
 		return
 	}
-	who := esc(name)
-	if username != "" {
-		who += " (@" + esc(username) + ")"
-	}
 	emails, _ := b.clients(ctx, chat)
-	head := "🆕 تیکت جدید"
+	head := "🆕 تیکت جدید · #"
 	if !isNew {
-		head = "💬 پیام تازه در تیکت"
+		head = "💬 پیام تازه در تیکت #"
 	}
-	svc := "—"
+	svc := "ندارد"
 	if len(emails) > 0 {
-		svc = strings.Join(emails, ", ")
+		if len(emails) > 4 {
+			emails = append(emails[:4], "…")
+		}
+		svc = "<code>" + esc(strings.Join(emails, "، ")) + "</code>"
 	}
-	msg := fmt.Sprintf("%s <b>#%d</b>\n👤 %s\n📦 سرویس‌ها: %s\n%s\n%s\n\n<i>با «پاسخ» یا Reply روی همین پیام جواب بدهید.</i>",
-		head, id, who, esc(svc), line, esc(text))
+	msg := notice(head+faInt(id), fact("👤", "مشتری", person(name, username, chat)), fact("📦", "سرویس‌ها", svc), said(text),
+		tip("برای جواب «پاسخ» را بزنید یا روی همین پیام Reply کنید؛ در مینی‌اپ: مدیریت ← پشتیبانی."))
 	for staff, mid := range b.notify(ctx, "tickets", msg, ticketKB(id)) {
 		if mid != 0 {
 			b.Store.TgMapMessage(ctx, staff, mid, id)
 		}
 	}
 	if isNew {
-		b.send(ctx, chat, fmt.Sprintf("✅ پیام شما ثبت شد (تیکت #%d).\nپاسخ پشتیبانی همین‌جا برایتان می‌آید.", id), nil)
+		b.send(ctx, chat, notice("✅ پیام شما ثبت شد · تیکت #"+faInt(id), tip("جواب پشتیبانی همین‌جا برایتان می‌آید.")), nil)
 	} else {
-		b.send(ctx, chat, fmt.Sprintf("✅ به تیکت #%d اضافه شد.", id), nil)
+		b.send(ctx, chat, "✅ به تیکت #"+faInt(id)+" اضافه شد.", nil)
 	}
 }
 
@@ -81,20 +79,17 @@ func (b *Bot) ticketPhoto(ctx context.Context, chat int64, name, username, capti
 		b.send(ctx, chat, "عکس ثبت نشد؛ دوباره بفرستید.", customerSupportKB)
 		return
 	}
-	who := esc(name)
-	if username != "" {
-		who += " (@" + esc(username) + ")"
-	}
-	head := "🆕 تیکت جدید (عکس)"
+	head := "🆕 تیکت جدید (عکس) · #"
 	if !isNew {
-		head = "📷 عکس تازه در تیکت"
+		head = "📷 عکس تازه · تیکت #"
 	}
-	note := fmt.Sprintf("%s <b>#%d</b>\n👤 %s", head, id, who)
+	capLine := ""
 	if strings.TrimSpace(caption) != "" {
-		note += "\n" + esc(caption)
+		capLine = said(caption)
 	}
+	note := notice(head+faInt(id), fact("👤", "مشتری", person(name, username, chat)), capLine)
 	b.notifyPhoto(ctx, "tickets", fileID, note, ticketKB(id))
-	b.send(ctx, chat, fmt.Sprintf("✅ عکس به تیکت #%d اضافه شد. می‌توانید توضیح هم بنویسید.", id), customerSupportKB)
+	b.send(ctx, chat, "✅ عکس به تیکت #"+faInt(id)+" اضافه شد. می‌توانید توضیح هم بنویسید.", customerSupportKB)
 	b.setAwait(chat, "support")
 }
 
@@ -105,8 +100,8 @@ func (b *Bot) staffAnswer(ctx context.Context, staff, id int64, text string) {
 		b.send(ctx, staff, "ارسال نشد: تیکت پیدا نشد یا پیام خالی است.", nil)
 		return
 	}
-	b.send(ctx, t.Chat, fmt.Sprintf("📩 <b>پاسخ پشتیبانی</b> (تیکت #%d)\n%s\n%s", id, line, esc(text)), customerSupportKB)
-	b.send(ctx, staff, fmt.Sprintf("✅ پاسخ تیکت #%d ارسال شد.", id), &Keyboard{Rows: [][]Button{{{Text: "✅ بستن تیکت", Data: "T:c:" + strconv.FormatInt(id, 10)}}}})
+	b.send(ctx, t.Chat, notice("📩 پاسخ پشتیبانی · تیکت #"+faInt(id), esc(text)), customerSupportKB)
+	b.send(ctx, staff, "✅ پاسخ تیکت #"+faInt(id)+" ارسال شد.", &Keyboard{Rows: [][]Button{{{Text: "✅ بستن تیکت", Data: "T:c:" + strconv.FormatInt(id, 10)}}}})
 }
 
 // ticketCallback handles "T:" buttons.
@@ -125,7 +120,7 @@ func (b *Bot) ticketCallback(ctx context.Context, chat int64, data string) bool 
 	switch parts[1] {
 	case "r":
 		b.setAwait(chat, "T:"+parts[2])
-		b.send(ctx, chat, fmt.Sprintf("✍️ پاسخ تیکت #%d را بنویسید و بفرستید:", id), &Keyboard{Rows: [][]Button{{{Text: "« انصراف", Data: "T:x:" + parts[2]}}}})
+		b.send(ctx, chat, "✍️ جواب تیکت #"+faInt(id)+" را بنویسید و بفرستید:", &Keyboard{Rows: [][]Button{{{Text: "« انصراف", Data: "T:x:" + parts[2]}}}})
 	case "x":
 		b.takeAwait(chat)
 		b.send(ctx, chat, "لغو شد.", nil)
@@ -135,8 +130,8 @@ func (b *Bot) ticketCallback(ctx context.Context, chat int64, data string) bool 
 			b.send(ctx, chat, "تیکت پیدا نشد.", nil)
 			return true
 		}
-		b.send(ctx, t.Chat, fmt.Sprintf("✅ تیکت #%d بسته شد. اگر باز سؤالی داشتید، دوباره پیام بدهید.", id), customerSupportKB)
-		b.send(ctx, chat, fmt.Sprintf("🔒 تیکت #%d بسته شد.", id), nil)
+		b.send(ctx, t.Chat, ticketClosedText(id), customerSupportKB)
+		b.send(ctx, chat, "🔒 تیکت #"+faInt(id)+" بسته شد.", nil)
 	}
 	return true
 }
@@ -167,10 +162,31 @@ func (b *Bot) ticketMessage(ctx context.Context, m *Message, text string) bool {
 func (b *Bot) deliverTickets(ctx context.Context) {
 	for _, o := range b.Store.TicketOutbox(ctx, b.Seller) {
 		if o.Close {
-			b.send(ctx, o.Chat, fmt.Sprintf("✅ تیکت #%d بسته شد. اگر باز سؤالی داشتید، دوباره پیام بدهید.", o.Ticket), customerSupportKB)
+			b.send(ctx, o.Chat, ticketClosedText(o.Ticket), customerSupportKB)
+		} else if len(o.Photo) > 0 {
+			up, ok := b.API.(photoUploader)
+			if !ok {
+				b.Store.TicketSent(ctx, o)
+				continue
+			}
+			caption := "<b>📩 پاسخ پشتیبانی · تیکت #" + faInt(o.Ticket) + "</b>"
+			if t := strings.TrimSpace(o.Text); t != "" && t != "📷 عکس" {
+				caption += "\n" + esc(t)
+			}
+			if _, err := up.UploadPhoto(ctx, o.Chat, "support.jpg", o.Photo, caption, customerSupportKB); err != nil && !isBlocked(err) {
+				b.logf("tgbot ticket photo %d: %v", o.Ticket, err)
+				if !strings.Contains(err.Error(), "Bad Request") {
+					continue // a network error: try again on the next tick
+				}
+			}
 		} else {
-			b.send(ctx, o.Chat, fmt.Sprintf("📩 <b>پاسخ پشتیبانی</b> (تیکت #%d)\n%s\n%s", o.Ticket, line, esc(o.Text)), customerSupportKB)
+			b.send(ctx, o.Chat, notice("📩 پاسخ پشتیبانی · تیکت #"+faInt(o.Ticket), esc(o.Text)), customerSupportKB)
 		}
 		b.Store.TicketSent(ctx, o)
 	}
+}
+
+// ticketClosedText tells a customer their ticket was closed.
+func ticketClosedText(id int64) string {
+	return notice("🔒 تیکت #"+faInt(id)+" بسته شد", tip("اگر باز سؤالی داشتید، همین‌جا پیام بدهید؛ تیکت تازه باز می‌شود."))
 }

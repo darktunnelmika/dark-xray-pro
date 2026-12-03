@@ -80,7 +80,8 @@ type TicketMsg struct {
 type TicketOut struct {
 	MsgID, Ticket, Chat int64
 	Text                string
-	Close               bool // a "closed" notice instead of a message
+	Photo               []byte // a picture staff sent from the desk
+	Close               bool   // a "closed" notice instead of a message
 }
 
 func canTicket(by Principal, seller string) bool {
@@ -248,12 +249,16 @@ func (s *Store) TicketClose(ctx context.Context, by Principal, id int64, notice 
 // TicketOutbox lists panel answers and close notices a seller's bot must send.
 func (s *Store) TicketOutbox(ctx context.Context, seller string) []TicketOut {
 	var out []TicketOut
-	rows, err := s.ro.QueryContext(ctx, `SELECT m.id,t.id,t.chat_id,m.text FROM tg_ticket_msgs m JOIN tg_tickets t ON t.id=m.ticket_id
+	rows, err := s.ro.QueryContext(ctx, `SELECT m.id,t.id,t.chat_id,m.text,m.photo FROM tg_ticket_msgs m JOIN tg_tickets t ON t.id=m.ticket_id
 WHERE m.delivered=0 AND t.seller=? ORDER BY m.id LIMIT 50`, seller)
 	if err == nil {
 		for rows.Next() {
 			var o TicketOut
-			if rows.Scan(&o.MsgID, &o.Ticket, &o.Chat, &o.Text) == nil {
+			var photo string
+			if rows.Scan(&o.MsgID, &o.Ticket, &o.Chat, &o.Text, &photo) == nil {
+				if strings.HasPrefix(photo, "data:") {
+					o.Photo, _ = decodeDataImage(photo)
+				}
 				out = append(out, o)
 			}
 		}

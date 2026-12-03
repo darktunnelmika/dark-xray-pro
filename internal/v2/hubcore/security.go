@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -204,15 +205,15 @@ func notifyOwners(ctx context.Context, topic, text string) {
 }
 
 func lockText(ip, user string, d time.Duration) string {
-	return fmt.Sprintf("🔒 ورود به پنل از %s برای %s بسته شد (رمز اشتباه پشت سر هم، نام ورود: %s). از بخش تیم ← امنیت ورود می‌توانید باز کنید.",
+	return fmt.Sprintf("🔒 ورود به پنل از یک آی‌پی بسته شد\n🌍 آی‌پی: %s\n⏱ مدت: %s\n👤 نام ورود: %s\nدلیل: رمز اشتباه پشت سر هم. از «تیم ← امنیت ورود» می‌توانید باز کنید.",
 		ip, roundDur(d), user)
 }
 
 func roundDur(d time.Duration) string {
 	if d >= time.Hour {
-		return fmt.Sprintf("%d ساعت", int(d.Hours()+0.5))
+		return faDigits(strconv.Itoa(int(d.Hours()+0.5))) + " ساعت"
 	}
-	return fmt.Sprintf("%d دقیقه", int(d.Minutes()+0.5))
+	return faDigits(strconv.Itoa(int(d.Minutes()+0.5))) + " دقیقه"
 }
 
 // ---------- Sessions ----------

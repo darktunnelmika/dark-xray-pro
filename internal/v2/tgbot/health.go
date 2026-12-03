@@ -83,6 +83,6 @@ func (b *Bot) healthReport(ctx context.Context) {
 	if len(gone) == 0 {
 		return
 	}
-	b.notify(ctx, "nodes", fmt.Sprintf("⚠️ %s نود از پنل حذف شد: %s\nالان %s نود در پنل است. اگر این کار شما نبوده، بررسی کنید.",
-		faInt(int64(len(gone))), strings.Join(gone, "، "), faInt(int64(len(ids)))), nil)
+	b.notify(ctx, "nodes", notice(fmt.Sprintf("⚠️ %s نود از پنل حذف شد", faInt(int64(len(gone)))), fact("📡", "نودها", strings.Join(gone, "، ")),
+		fact("🖥", "الان در پنل", faInt(int64(len(ids)))+" نود"), tip("اگر این کار شما نبوده، بررسی کنید.")), nil)
 }

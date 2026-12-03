@@ -3,7 +3,6 @@ package tgbot
 import (
 	"context"
 	"fmt"
-	"strconv"
 )
 
 // repTrialPanels reminds trial reseller panels a day before their end and
@@ -30,6 +29,7 @@ func (b *Bot) repTrialPanels(ctx context.Context) {
 		for _, chat := range b.Store.TgRepChats(ctx, rep) {
 			b.send(ctx, chat, fmt.Sprintf("⛔️ <b>مهلت پنل تستی تمام شد</b>\n%s\nکاربرهای پنل <code>%s</code> خاموش شدند و ساخت و تمدید قفل است.\n\nهیچ‌چیز پاک نشده: با شارژ پنل، همه‌چیز همان لحظه برمی‌گردد و پنل دائمی می‌شود.", line, esc(rep)), charge(rep))
 		}
-		b.notify(ctx, "reps", "🎁 پنل تستی <code>"+esc(rep)+"</code> تمام شد و قفل شد ("+strconv.Itoa(len(b.Store.TgRepChats(ctx, rep)))+" مالک تلگرام خبر گرفت).", nil)
+		b.notify(ctx, "reps", notice("🎁 مهلت پنل تستی تمام شد و قفل شد", fact("🆔", "پنل", "<code>"+esc(rep)+"</code>"),
+			fact("📨", "خبر گرفت", faInt(int64(len(b.Store.TgRepChats(ctx, rep))))+" مالک تلگرام")), nil)
 	}
 }

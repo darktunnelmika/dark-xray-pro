@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -566,7 +567,7 @@ FROM reps WHERE usage_billing=1 OR usage_unlogged>0 OR id IN (SELECT rep_id FROM
 			s.tellRep(ctx, r.id, fmt.Sprintf("⚠️ %d٪ از اعتبار مصرفی شما مانده (%s گیگ).%s با تمام شدن اعتبار، فروش بسته و کاربرهای شما قطع می‌شوند؛ پیش از آن شارژ کنید.",
 				level, fmtGB(u.CreditGB), pace))
 			s.emitAPIEvent(ctx, repTarget(r.id), "credit.low", map[string]any{"credit_gb": u.CreditGB, "percent_left": level, "days_left": u.DaysLeft, "usage_billing": true})
-			notifyOwners(ctx, AlertReps, fmt.Sprintf("⚠️ نمایندهٔ مصرفی «%s»: %d٪ اعتبار مانده (%s گیگ).", r.id, level, fmtGB(u.CreditGB)))
+			notifyOwners(ctx, AlertReps, fmt.Sprintf("⚠️ اعتبار نمایندهٔ مصرفی رو به اتمام است\n💼 نماینده: %s\n📦 مانده: %s٪ (%s گیگ)", r.id, faDigits(strconv.FormatInt(level, 10)), faDigits(fmtGB(u.CreditGB))))
 		}
 	}
 }
@@ -626,7 +627,7 @@ func (s *Store) usageEmpty(ctx context.Context, rep string, warned, peak int64) 
 	if n > 0 || (warned != 100 && peak > 0) { // a new reseller never had credit to run out of
 		s.tellRep(ctx, rep, fmt.Sprintf("⛔️ اعتبار مصرفی شما تمام شد؛ فروش بسته شد و %d کاربر قطع شدند. با شارژ اعتبار، همین کاربرها خودکار وصل می‌شوند.", n))
 		s.emitAPIEvent(ctx, repTarget(rep), "credit.exhausted", map[string]any{"clients_off": n})
-		notifyOwners(ctx, AlertReps, fmt.Sprintf("⛔️ اعتبار نمایندهٔ مصرفی «%s» تمام شد؛ %d کاربرش قطع شدند.", rep, n))
+		notifyOwners(ctx, AlertReps, fmt.Sprintf("⛔️ اعتبار نمایندهٔ مصرفی تمام شد\n💼 نماینده: %s\n🔌 قطع‌شده: %s کاربر", rep, faDigits(strconv.FormatInt(n, 10))))
 	}
 }
 

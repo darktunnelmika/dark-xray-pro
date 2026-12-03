@@ -64,12 +64,15 @@ func (s *Store) PutAlerts(ctx context.Context, a AlertSettings) error {
 	return nil
 }
 
+// tehranLoc is Tehran's time for the owners' notices.
+var tehranLoc = time.FixedZone("IRST", 12600)
+
 // noteLogin tells owners about a sign-in when they asked for it.
 func (s *Store) noteLogin(ctx context.Context, user string, r *http.Request) {
 	if s.Setting(ctx, "alert_login") != "1" {
 		return
 	}
-	notifyOwners(ctx, AlertSystem, fmt.Sprintf("🔐 ورود به پنل\n👤 %s\n🌍 %s\n🖥 %s\n🕒 %s", user, realIP(r), shortAgent(r.UserAgent()), s.now().UTC().Format("2006-01-02 15:04 UTC")))
+	notifyOwners(ctx, AlertSystem, fmt.Sprintf("🔐 ورود به پنل\n👤 کاربر: %s\n🌍 آی‌پی: %s\n🖥 دستگاه: %s\n🕒 ساعت: %s", user, realIP(r), shortAgent(r.UserAgent()), faDigits(s.now().In(tehranLoc).Format("15:04 · 2006/01/02"))+" (تهران)"))
 }
 
 func shortAgent(ua string) string {
@@ -107,7 +110,7 @@ func (s *Store) checkDown(ctx context.Context, topic, key, downText, upText stri
 	}
 	if at, ok := loads.downAt[key]; ok {
 		mins := int(s.now().Sub(at).Minutes()) + 4 // it was already down for two checks
-		notifyOwners(ctx, topic, fmt.Sprintf("%s (حدود %d دقیقه)", upText, mins))
+		notifyOwners(ctx, topic, fmt.Sprintf("%s\n⏱ مدت قطعی: حدود %s دقیقه", upText, faDigits(strconv.Itoa(mins))))
 		delete(loads.downAt, key)
 	}
 	loads.down[key] = 0
@@ -134,12 +137,12 @@ func (s *Store) checkLoad(ctx context.Context, key, label, metric string, value 
 		loads.high[k]++
 		if loads.high[k] >= 2 && s.now().Sub(loads.alerted[k]) >= time.Hour {
 			loads.alerted[k] = s.now()
-			notifyOwners(ctx, loadTopic(key), fmt.Sprintf("🔥 %s روی %s به %d٪ رسید (حد هشدار: %d٪).", metric, label, int(value+0.5), limit))
+			notifyOwners(ctx, loadTopic(key), fmt.Sprintf("🔥 %s روی %s به %s٪ رسید\n🔔 حد هشدار: %s٪", metric, label, faDigits(strconv.Itoa(int(value+0.5))), faDigits(strconv.Itoa(limit))))
 		}
 		return
 	}
 	if loads.high[k] >= 2 && !loads.alerted[k].IsZero() && value < float64(limit)-10 {
-		notifyOwners(ctx, loadTopic(key), fmt.Sprintf("✅ %s روی %s به حالت عادی برگشت (%d٪).", metric, label, int(value+0.5)))
+		notifyOwners(ctx, loadTopic(key), fmt.Sprintf("✅ %s روی %s به حالت عادی برگشت (%s٪)", metric, label, faDigits(strconv.Itoa(int(value+0.5)))))
 		loads.alerted[k] = time.Time{}
 	}
 	if value < float64(limit)-10 {

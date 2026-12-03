@@ -231,7 +231,8 @@ func (b *Bot) remindBills(ctx context.Context) {
 		return
 	}
 	for _, bl := range b.Store.OverdueToTell(ctx) {
-		b.notify(ctx, "reps", fmt.Sprintf("⛔️ <b>فاکتور #%s نمایندهٔ %s پرداخت نشد</b>\nمبلغ: %s تومان\nفروش و ساخت کاربر این نماینده تا پرداخت قفل شد. از پنل می‌توانید فاکتور را «پرداخت‌شده» یا «بخشیده» ثبت کنید.",
-			faInt(bl.ID), esc(bl.RepID), faMoney(bl.Amount)), nil)
+		b.notify(ctx, "reps", notice("⛔️ فاکتور نماینده پرداخت نشد · #"+faInt(bl.ID), fact("💼", "نماینده", "<code>"+esc(bl.RepID)+"</code>"),
+			fact("💳", "مبلغ", faMoney(bl.Amount)+" تومان"), "🔒 فروش و ساخت کاربر این نماینده تا پرداخت قفل شد.",
+			tip("از پنل می‌توانید فاکتور را «پرداخت‌شده» یا «بخشیده» ثبت کنید.")), nil)
 	}
 }

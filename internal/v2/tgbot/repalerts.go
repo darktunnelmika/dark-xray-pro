@@ -25,8 +25,8 @@ func (b *Bot) repAlerts(ctx context.Context) {
 		}
 	}
 	for _, l := range b.Store.DueLowCredit(ctx, "owner", "") {
-		b.notify(ctx, "reps", fmt.Sprintf("⚠️ اعتبار نمایندهٔ <b>%s</b> کم شده: <b>%s</b> مانده (حد هشدار %s).",
-			esc(firstNonEmpty(l.Name, l.RepID)), hubcore.GBText(l.Credit), hubcore.GBText(l.Limit)), nil)
+		b.notify(ctx, "reps", notice("⚠️ اعتبار نماینده کم شده", fact("💼", "نماینده", "<b>"+esc(firstNonEmpty(l.Name, l.RepID))+"</b>"),
+			fact("📦", "مانده", "<b>"+sizeShort(l.Credit)+"</b>"), fact("🔔", "حد هشدار", sizeShort(l.Limit))), nil)
 	}
 }
 
@@ -38,9 +38,9 @@ func (b *Bot) repAlertsFor(ctx context.Context, rep string) {
 	warned := false
 	usage := b.Store.RepUsageBilling(ctx, rep)
 	for _, l := range b.Store.DueLowCredit(ctx, "rep", rep) {
-		msg := fmt.Sprintf("⚠️ اعتبار حجمی شما رو به اتمام است: <b>%s</b> مانده.\nبرای ادامهٔ فروش و تمدید، اعتبار را شارژ کنید.", hubcore.GBText(l.Credit))
+		msg := notice("⚠️ اعتبار حجمی شما رو به اتمام است", fact("📦", "مانده", "<b>"+sizeShort(l.Credit)+"</b>"), tip("برای ادامهٔ فروش و تمدید، اعتبار را شارژ کنید."))
 		if usage {
-			msg = fmt.Sprintf("⚠️ اعتبار مصرفی شما رو به اتمام است: <b>%s</b> مانده.\nبا تمام شدن آن، فروش بسته و کاربرهای شما قطع می‌شوند؛ اعتبار را شارژ کنید.", hubcore.GBText(l.Credit))
+			msg = notice("⚠️ اعتبار مصرفی شما رو به اتمام است", fact("📦", "مانده", "<b>"+sizeShort(l.Credit)+"</b>"), tip("با تمام شدن آن، فروش بسته و کاربرهای شما قطع می‌شوند؛ اعتبار را شارژ کنید."))
 		}
 		msg += forecastText(b.Store.RepForecast(ctx, rep, l.Credit))
 		b.repNotice(ctx, rep, chats, msg)

@@ -139,6 +139,10 @@ func registerMiniAdmin6(mux *http.ServeMux, s *Store,
 			http.NotFound(w, r)
 			return
 		}
+		if strings.HasPrefix(file, "data:image/") { // a picture staff sent from the desk
+			reply(w, map[string]string{"image": file}, nil)
+			return
+		}
 		data, err := tgFile(r.Context(), s.tokenFor(r.Context(), seller), file)
 		if err != nil {
 			http.Error(w, "عکس در دسترس نیست.", http.StatusNotFound)
@@ -227,12 +231,12 @@ func registerMiniAdmin6(mux *http.ServeMux, s *Store,
 			miniErr(w, err)
 			return
 		}
-		alert := fmt.Sprintf("🎫 تیکت #%d از %s\n%s\n\nجواب از مینی‌اپ ← مدیریت ← بیشتر ← تیکت‌ها.", id, html.EscapeString(u.FirstName), html.EscapeString(text))
+		alert := fmt.Sprintf("🎫 «وصل نمی‌شوم» · تیکت #%s\n👤 مشتری: %s\n%s\n\nجواب از مینی‌اپ ← مدیریت ← پشتیبانی.", faDigits(strconv.FormatInt(id, 10)), u.FirstName, text)
 		if seller == "" {
-			notifyOwners(ctx, AlertTickets, alert)
+			notifyOwners(ctx, AlertTickets, alert) // the bot shapes and escapes it
 		} else {
 			for _, c := range s.TgRepChats(ctx, seller) {
-				s.tellFrom(ctx, seller, c, alert)
+				s.tellFrom(ctx, seller, c, html.EscapeString(alert))
 			}
 		}
 		reply(w, map[string]int64{"ticket": id}, nil)

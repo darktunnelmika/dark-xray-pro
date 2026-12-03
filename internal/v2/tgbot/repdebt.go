@@ -138,11 +138,12 @@ func (b *Bot) onDebtReceipt(ctx context.Context, chat int64, name string, ph pho
 		return true
 	}
 	b.send(ctx, chat, fmt.Sprintf("✅ رسید پرداخت <b>#%s</b> دریافت شد. بعد از بررسی، در حساب شما ثبت می‌شود.", faInt(d.ID)), &Keyboard{Rows: [][]Button{{repBtn("💳 حساب من", "acct")}}})
-	caption := fmt.Sprintf("💳 <b>پرداخت بدهی نماینده #%s</b>\n🧑‍💼 %s (<code>%s</code>)\n👤 %s (<code>%d</code>)\n💰 مبلغ: <b>%s تومان</b>\nمبلغ را با حساب خود تطبیق دهید.",
-		faInt(d.ID), esc(firstNonEmpty(d.Name, d.Rep)), esc(d.Rep), esc(name), chat, faMoney(d.Amount))
+	debt := ""
 	if a, err := b.Store.RepAccountOf(ctx, d.Rep); err == nil {
-		caption += fmt.Sprintf("\nبدهی فعلی: %s تومان", faMoney(a.Balance))
+		debt = fact("📒", "بدهی فعلی", faMoney(a.Balance)+" تومان")
 	}
+	caption := notice("💳 رسید پرداخت بدهی نماینده · #"+faInt(d.ID), fact("🧑‍💼", "نماینده", esc(firstNonEmpty(d.Name, d.Rep))+" · <code>"+esc(d.Rep)+"</code>"),
+		fact("👤", "پرداخت‌کننده", person(name, "", chat)), fact("💰", "مبلغ", "<b>"+faMoney(d.Amount)+" تومان</b>"), debt, tip("مبلغ را با حساب خود تطبیق دهید، بعد تأیید یا رد کنید."))
 	if notes := b.receiptNotes(ctx, "", hubcore.DebtPayRef(d.ID), chat, ph); notes != "" {
 		caption += "\n" + notes
 	}

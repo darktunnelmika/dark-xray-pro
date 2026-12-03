@@ -94,7 +94,7 @@ func (b *Bot) onReceipt(ctx context.Context, chat int64, name string, ph photoRe
 		return true // the same payment again (an album, a second shot): admins already have it
 	}
 	b.send(ctx, chat, fmt.Sprintf("✅ رسید سفارش <b>#%s</b> دریافت شد.\nبعد از بررسی (معمولاً چند دقیقه) سرویس همین‌جا برایتان ارسال می‌شود.", faInt(o.ID)), homeKB)
-	caption := b.orderCard(ctx, o) + "\n\n🧾 <b>رسید پرداخت</b> از " + esc(name) + "\nمبلغ را با حساب خود تطبیق دهید، بعد تأیید یا رد کنید."
+	caption := b.orderCardTitled(ctx, o, "🧾 رسید پرداخت · سفارش #"+faInt(o.ID), fact("📨", "فرستنده", person(name, "", chat)), tip("مبلغ را با حساب خود تطبیق دهید، بعد تأیید یا رد کنید."))
 	if notes := b.receiptNotes(ctx, o.Seller, hubcore.OrderRef(o.ID), chat, ph); notes != "" {
 		caption += "\n" + notes
 	}
@@ -249,7 +249,7 @@ func (b *Bot) onTopupReceipt(ctx context.Context, chat int64, name string, ph ph
 		return true
 	}
 	b.send(ctx, chat, fmt.Sprintf("✅ رسید شارژ <b>#%s</b> دریافت شد. بعد از بررسی، موجودی کیف پول شما زیاد می‌شود.", faInt(t.ID)), homeKB)
-	caption := fmt.Sprintf("➕ <b>شارژ کیف پول #%s</b>\n👤 %s (<code>%d</code>)\n💳 مبلغ: <b>%s تومان</b>\nمبلغ را با حساب خود تطبیق دهید.", faInt(t.ID), esc(name), chat, faMoney(t.Amount))
+	caption := notice("➕ رسید شارژ کیف پول · #"+faInt(t.ID), fact("👤", "مشتری", person(name, "", chat)), fact("💳", "مبلغ", "<b>"+faMoney(t.Amount)+" تومان</b>"), tip("مبلغ را با حساب خود تطبیق دهید، بعد تأیید یا رد کنید."))
 	if notes := b.receiptNotes(ctx, t.Seller, hubcore.TopupRef(t.ID), chat, ph); notes != "" {
 		caption += "\n" + notes
 	}

@@ -41,7 +41,7 @@ func clip(s string, n int) string {
 func (b *Bot) nudgeTickets(ctx context.Context) {
 	for _, t := range b.Store.TicketsWaiting(ctx, b.Seller, 3600, 1) {
 		b.Store.TicketNudged(ctx, t, 1)
-		text := fmt.Sprintf("🔔 <b>تیکت #%s یک ساعت است بی‌جواب مانده</b>\n%s\n👤 %s\n💬 %s\n\nمشتری منتظر جواب شماست.", faInt(t.ID), line, esc(clip(t.Name, 40)), esc(clip(t.Text, 300)))
+		text := notice("🔔 تیکت #"+faInt(t.ID)+" یک ساعت است بی‌جواب مانده", fact("👤", "مشتری", esc(clip(t.Name, 40))), said(clip(t.Text, 300)), tip("مشتری منتظر جواب شماست."))
 		b.notify(ctx, "tickets", text, ticketKB(t.ID))
 	}
 	if b.Seller != "" {
@@ -52,7 +52,7 @@ func (b *Bot) nudgeTickets(ctx context.Context) {
 			continue
 		}
 		b.Store.TicketNudged(ctx, t, 2)
-		text := fmt.Sprintf("⚠️ <b>تیکت یک مشتری نمایندهٔ %s یک روز است بی‌جواب مانده</b>\n%s\n#%s، 👤 %s\n💬 %s", esc(t.Seller), line, faInt(t.ID), esc(clip(t.Name, 40)), esc(clip(t.Text, 300)))
+		text := notice("⚠️ تیکت #"+faInt(t.ID)+" یک روز است بی‌جواب مانده", fact("💼", "نماینده", "<code>"+esc(t.Seller)+"</code>"), fact("👤", "مشتری", esc(clip(t.Name, 40))), said(clip(t.Text, 300)))
 		b.notify(ctx, "reps", text, nil)
 	}
 }

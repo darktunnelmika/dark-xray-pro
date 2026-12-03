@@ -123,7 +123,7 @@ func TestStorefrontOrderDeliverySupport(t *testing.T) {
 	b.Handle(ctx, cb(buyerID, "buy:p30"))
 	out := api.take()
 	find(t, out, buyerID, "#1")
-	card := find(t, out, ownerID, "سفارش <b>#۱</b>")
+	card := find(t, out, ownerID, "سفارش تازه · #۱")
 	if card.kb == nil || card.kb.Rows[0][0].Data != "ok:1" {
 		t.Fatalf("owner buttons: %+v", card.kb)
 	}
@@ -156,7 +156,7 @@ func TestStorefrontOrderDeliverySupport(t *testing.T) {
 	api.take()
 	b.Handle(ctx, msg(buyerID, "connection is slow"))
 	out = api.take()
-	find(t, out, buyerID, "تیکت #1")
+	find(t, out, buyerID, "تیکت #۱")
 	var ownerMsgID int64
 	for i, x := range out {
 		if x.chat == ownerID && strings.Contains(x.text, "connection is slow") {
@@ -230,7 +230,7 @@ func TestResellerTelegram(t *testing.T) {
 	}
 	b.Tick(ctx)
 	out := api.take()
-	find(t, out, repChat, "سفارش <b>#")
+	find(t, out, repChat, "سفارش تازه · #")
 	for _, m := range out {
 		if m.chat == ownerID {
 			t.Fatal("a reseller's order must go to the reseller")
@@ -782,7 +782,7 @@ func TestTickets(t *testing.T) {
 	b.Handle(ctx, cb(cust, "support"))
 	b.Handle(ctx, msg(cust, "no internet"))
 	out := api.take()
-	find(t, out, cust, "تیکت #1")
+	find(t, out, cust, "تیکت #۱")
 	find(t, out, repChat, "تیکت جدید")
 	b.Handle(ctx, cb(cust, "support"))
 	b.Handle(ctx, msg(cust, "still nothing"))
@@ -820,7 +820,7 @@ func TestTickets(t *testing.T) {
 	}
 	b.Handle(ctx, cb(cust, "support"))
 	b.Handle(ctx, msg(cust, "again"))
-	find(t, api.take(), cust, "تیکت #2")
+	find(t, api.take(), cust, "تیکت #۲")
 	// A stranger's button does nothing.
 	b.Handle(ctx, cb(9999, "T:c:2"))
 	if tk, _ := s.TicketByID(ctx, rep, 2); tk.Status != "open" {

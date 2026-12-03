@@ -234,8 +234,8 @@ func (s *Store) RunSystemWatch(ctx context.Context) {
 			day := s.now().UTC().Format("2006-01-02")
 			if p >= DiskWarnPercent && s.Setting(ctx, "disk_alert_day") != day {
 				_ = s.SetSetting(ctx, "disk_alert_day", day)
-				notifyOwners(ctx, AlertSystem, "⚠️ دیسک سرور هاب "+strconv.FormatUint(p, 10)+"٪ پر است (آزاد: "+humanBytes(si.DiskTotal-si.DiskUsed)+
-					"). اگر پر شود دیتابیس نمی‌تواند مصرف کاربرها را ثبت کند. فایل‌های قدیمی سرور را پاک کنید.")
+				notifyOwners(ctx, AlertSystem, "⚠️ دیسک سرور هاب "+faDigits(strconv.FormatUint(p, 10))+"٪ پر است\n💾 فضای آزاد: "+humanBytes(si.DiskTotal-si.DiskUsed)+
+					"\nاگر پر شود دیتابیس نمی‌تواند مصرف کاربرها را ثبت کند. فایل‌های قدیمی سرور را پاک کنید.")
 			}
 		}
 		select {
