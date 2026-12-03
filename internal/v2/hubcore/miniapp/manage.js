@@ -318,7 +318,7 @@ function planPicker(forRenew) {
   const unl = h("input", { type: "checkbox" }), first = h("input", { type: "checkbox" });
   const box = h("div", { class: "picker" });
   const draw = () => {
-    box.replaceChildren(
+    box.replaceChildren(...[
       plans.length ? h("div", { class: "plist" }, plans.map((p) => h("button", { class: `popt ${!st.custom && st.plan === p.id ? "on" : ""}`, onclick: () => { st.plan = p.id; st.custom = false; draw(); } },
         h("b", {}, p.name), h("span", {}, `${p.plan === "unlimited" ? "نامحدود" : num(p.gb) + " گیگ"} · ${num(p.days)} روز${p.ips ? ` · ${num(p.ips)} کاربر` : ""}`)))) : null,
       d.custom ? h("button", { class: `popt ${st.custom ? "on" : ""}`, onclick: () => { st.custom = true; draw(); } }, h("b", {}, "حجم و زمان دلخواه")) : null,
@@ -326,7 +326,7 @@ function planPicker(forRenew) {
         h("div", { class: "two" }, h("label", { class: "field" }, h("span", {}, "حجم (گیگ)"), gb), h("label", { class: "field" }, h("span", {}, "روز"), days)),
         !forRenew ? h("label", { class: "field" }, h("span", {}, "حداکثر کاربر هم‌زمان (۰ = بی‌سقف)"), ips) : null,
         pol.allow_unlimited !== false ? h("label", { class: "check" }, unl, h("span", {}, "حجم نامحدود")) : null,
-        !forRenew ? h("label", { class: "check" }, first, h("span", {}, "زمان از اولین اتصال شروع شود")) : null) : null);
+        !forRenew ? h("label", { class: "check" }, first, h("span", {}, "زمان از اولین اتصال شروع شود")) : null) : null].filter(Boolean)); // replaceChildren writes a null as the text "null"
   };
   draw();
   const value = () => st.custom ? { gb: unl.checked ? 0 : +gb.value || 0, days: +days.value || 0, ips: +ips.value || 0, unlimited: unl.checked, first_use: first.checked } : { plan_id: st.plan };

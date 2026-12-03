@@ -24,6 +24,12 @@ let state = null;
 let tab = "services";
 let role = { manage: false, store: true }; // GET role: management (manage.js) and whether the store is open
 
+// The DOM writes a null or false child as the text "null"/"false"; every
+// view builds its children with "cond ? el : null", so skip those everywhere.
+for (const m of ["replaceChildren", "append", "prepend"]) {
+  const f = Element.prototype[m];
+  Element.prototype[m] = function (...kids) { return f.apply(this, kids.filter((k) => k != null && k !== false)); };
+}
 function h(tag, attrs, ...kids) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
