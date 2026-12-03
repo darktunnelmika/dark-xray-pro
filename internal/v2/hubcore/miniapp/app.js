@@ -456,9 +456,10 @@ function skyCard() {
     h("div", { class: "sky-val" }, h("b", {}, big), h("span", {}, unit)),
     unl ? null : h("div", { class: "sky-bar", role: "progressbar", "aria-valuenow": String(pct), "aria-valuemin": "0", "aria-valuemax": "100" }, h("i", { style: `--w:${pct}%` })),
     unl ? null : h("div", { class: "sky-meta" }, h("span", {}, `${num(pct)}٪ مانده`), h("span", {}, `از ${size(total)}`)),
-    h("div", { class: "sky-actions" },
-      first ? btn("اتصال و QR", "glass", () => connect(first), "qr") : null,
-      state.products.length ? btn(tone ? "تمدید" : "خرید حجم", "light", () => setTab("shop"), "bolt") : null));
+    h("div", { class: "sky-actions three" },
+      first ? btn("اتصال", "glass", () => connect(first), "qr") : null,
+      first && state.products.length ? btn("تمدید", "glass", () => renew(first), "renew") : null,
+      state.products.length ? btn("خرید حجم", "light", () => setTab("shop"), "bolt") : null));
 }
 
 // hubCards: my panels that run in their own bots; here only their volume,
@@ -509,15 +510,15 @@ function services() {
     return out;
   }
   // A short list; the rings, usage and actions open with a tap.
+  // What a customer comes for first: the volume and its three actions, a
+  // payment still waiting, the services; the wheel and history after.
   out.push(skyCard());
-  const wc = wheelCard(); if (wc) out.push(wc);
   out.push(...ordersPart(true));
   out.push(h("div", { class: "section-title" }, "سرویس‌های من"), h("div", { class: "svc-list" }, state.services.map(serviceRow)));
+  const wc = wheelCard(); if (wc) out.push(wc);
   out.push(...ordersPart(false));
   out.push(...extras());
-  const input = h("input", { placeholder: "https://…/sub/…", "aria-label": "لینک اشتراک دیگر", dir: "ltr" });
-  out.push(h("div", { class: "section-title" }, "سرویس دیگری دارید؟"),
-    h("div", { class: "card" }, h("div", { class: "field" }, input, btn("اتصال", "", () => link(input.value), "link"))));
+  out.push(btn("راهنما، وضعیت سرورها و پشتیبانی", "ghost block", () => setTab("guide"), "chat"));
   return out;
 }
 
@@ -562,6 +563,19 @@ function productCard(p, renewEmail, featured) {
     h("h3", {}, p.name), chips(p),
     h("div", { class: "price" }, ...price),
     btn(renewEmail ? "تمدید با این پلن" : "خرید", "primary block", () => checkout(p, renewEmail), "bolt"));
+}
+
+// planTile: a plan in the shop's two-column grid; a tap anywhere buys it.
+function planTile(p, featured) {
+  const stars = p.price_stars > 0 && state.stars;
+  const vol = p.plan === "unlimited" ? "نامحدود" : size(p.gb * 2 ** 30);
+  return h("button", { class: `ptile ${featured ? "featured" : ""}`, onclick: () => { tap(); checkout(p, ""); } },
+    featured ? h("span", { class: "ribbon" }, "پیشنهاد ویژه") : null,
+    h("b", { class: "pt-vol" }, vol),
+    h("span", { class: "pt-meta" }, `${num(p.days)} روز${p.max_ips ? ` · ${num(p.max_ips)} دستگاه` : ""}`),
+    p.name && !p.name.includes(String(p.gb)) && !/[۰-۹]/.test(p.name) ? h("span", { class: "pt-name" }, p.name) : null,
+    h("span", { class: "pt-price" }, p.price ? [h("b", {}, toman(p.price)), h("small", {}, " تومان")] : stars ? [h("b", {}, `${num(p.price_stars)} ⭐`)] : [h("b", {}, "رایگان")]),
+    h("span", { class: "pt-buy" }, icon(IC.bolt), "خرید"));
 }
 
 // checkout is the three-step purchase: the plan, a discount code, the payment.
@@ -755,8 +769,6 @@ async function buy(p, renewEmail, direct) {
 
 function extras() {
   const out = [];
-  out.push(btn("وضعیت زندهٔ سرورها", "block", () => setTab("status"), "globe"));
-  out.push(btn("راهنمای استفاده", "ghost block", () => tour("shop", true), "chat"));
   if (state.trial) out.push(h("div", { class: "card promo" },
     h("div", { class: "promo-ic" }, icon(IC.gift)),
     h("div", {}, h("h3", {}, "تست رایگان"), h("p", { class: "muted" }, `${state.trial.mb ? size(state.trial.mb * 2 ** 20) : state.trial.gb ? size(state.trial.gb * 2 ** 30) : "حجم نامحدود"} برای ${num(state.trial.hours)} ساعت — یک بار برای هر حساب.`)),
@@ -962,6 +974,12 @@ function guideView() {
       h("div", { class: "card" }, h("p", { class: "muted small" }, "با این دکمه‌ها لینک سرویس مستقیم به برنامه اضافه می‌شود:"),
         ...state.services.slice(0, 6).map((sv) => h("div", { class: "lrow2" }, ltr(sv.email), btn("آموزش و اتصال", "primary", () => helpSheet(sv), "link")))));
   }
+  const input = h("input", { placeholder: "https://…/sub/…", "aria-label": "لینک اشتراک دیگر", dir: "ltr" });
+  out.push(h("div", { class: "section-title" }, "ابزارها"),
+    h("div", { class: "card" },
+      btn("وضعیت زندهٔ سرورها", "block", () => setTab("status"), "globe"),
+      h("p", { class: "muted small" }, "سرویس دیگری دارید؟ لینک اشتراکش را بگذارید تا اینجا دیده شود:"),
+      h("div", { class: "field" }, input, btn("اتصال", "", () => link(input.value), "link"))));
   out.push(h("div", { class: "section-title" }, "پشتیبانی"),
     h("div", { class: "card" }, h("p", { class: "muted small" }, "سؤال یا مشکلی دارید؟ پیامتان مستقیم به پشتیبانی می‌رسد و جواب در ربات می‌آید."),
       state.support ? btn("پیام به پشتیبانی", "primary block", () => open(state.support), "chat") : btn("پیام به پشتیبانی در ربات", "primary block", openBot, "chat"),
@@ -975,25 +993,49 @@ function guideView() {
   return out;
 }
 
-// layoutTabs: [مدیریت] سرویس‌ها خرید (پنل) کیف‌پول [راهنما]; the panel tab is
-// the raised middle button and shows only while panels are on sale here.
+// layoutTabs: the bottom bar. A customer: سرویس من, کیف پول, «خرید» raised in
+// the middle, then نمایندگی (while panels are on sale here) and راهنما or
+// مدیریت. Inside management the bar is management's own: داشبورد, کاربرها, a
+// raised «ساخت کاربر», صندوق and بیشتر (with the way back to the store).
 function layoutTabs() {
   const have = {};
   for (const b of tabs.querySelectorAll("button[data-tab]")) have[b.dataset.tab] = b;
-  const make = (id, label, d, cls) => have[id] || (have[id] = h("button", { "data-tab": id, class: cls || "" }, cls === "mid" ? h("span", { class: "mid-ic" }, icon(d)) : icon(d), h("span", {}, label)));
-  const order = [];
-  if (role.manage) order.push(make("manage", "مدیریت", "M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z"));
-  order.push(have.services, have.shop, have.wallet);
-  if (!role.manage) order.push(make("guide", "راهنما", "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"));
-  if (panelSale && panelSale.on) {
-    const mid = make("panel", "نمایندگی", IC.users, "mid");
-    const old = mid.querySelector(".mid-pct"); if (old) old.remove();
-    if (panelSale.promo && panelSale.promo.percent) mid.querySelector(".mid-ic").append(h("i", { class: "mid-pct" }, `${num(panelSale.promo.percent)}٪`));
-    else if (panelSale.trial) mid.querySelector(".mid-ic").append(h("i", { class: "mid-pct" }, "رایگان"));
-    order.splice(Math.floor(order.length / 2), 0, mid);
+  const make = (id, label, d, cls) => {
+    const b = have[id] || (have[id] = h("button", { "data-tab": id }, icon(d), h("span", {}, label)));
+    b.className = cls || "";
+    const ic = b.querySelector(".mid-ic");
+    if (cls === "mid" && !ic) { const sv = b.querySelector("svg"); b.prepend(h("span", { class: "mid-ic" }, sv)); }
+    if (cls !== "mid" && ic) { ic.replaceWith(ic.querySelector("svg")); }
+    return b;
+  };
+  const badge = (b, text, cls) => { const old = b.querySelector(".tab-badge"); if (old) old.remove(); if (text) (b.querySelector(".mid-ic") || b).append(h("i", { class: `tab-badge ${cls || ""}` }, text)); return b; };
+  let order;
+  if (tab === "manage" && role.manage && state && typeof M === "object" && M.home) {
+    const p = M.home.pending || {}, inboxN = (p.orders || 0) + (p.topups || 0) + (p.panels || 0);
+    const c = M.home.can || {};
+    order = [
+      make("m:dash", "داشبورد", IC.home),
+      make("m:users", "کاربرها", IC.users),
+      c.new ? make("m:new", "ساخت کاربر", IC.plus, "mid") : null,
+      c.orders ? badge(make("m:inbox", "صندوق", IC.inbox), inboxN ? num(inboxN) : "") : null,
+      typeof M2V === "object" ? badge(make("m:more", "بیشتر", IC.grid), M.home.tickets ? num(M.home.tickets) : "") : null,
+    ].filter(Boolean);
+  } else {
+    const shopB = make("shop", "خرید", IC.bolt, "mid");
+    const svc = make("services", "سرویس من", IC.shield);
+    const wal = make("wallet", "کیف پول", "M3 7h18v13H3zM3 7l3-4h12l3 4M16 13.5h2");
+    const others = [wal];
+    if (panelSale && panelSale.on) {
+      const pb = make("panel", "نمایندگی", IC.users);
+      badge(pb, panelSale.promo && panelSale.promo.percent ? `${num(panelSale.promo.percent)}٪` : panelSale.trial ? "رایگان" : "", "gold");
+      others.push(pb);
+    }
+    if (role.manage) others.push(make("manage", "مدیریت", "M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z"));
+    if (others.length < 3) others.push(make("guide", "راهنما", "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"));
+    order = [svc, others[0], shopB, ...others.slice(1)];
   }
-  tabs.replaceChildren(...order.filter(Boolean));
-  tabs.classList.toggle("has-mid", !!(panelSale && panelSale.on));
+  tabs.replaceChildren(...order);
+  tabs.classList.toggle("has-mid", order.some((b) => b.classList.contains("mid")));
 }
 
 function shop() {
@@ -1009,15 +1051,15 @@ function shop() {
   if (promoTop) out.push(teaser);
   out.push(h("div", { class: "section-title" }, "پلن‌ها"));
   if (state.shop_text) out.push(h("div", { class: "card shop-text" }, state.shop_text));
-  const cc = customCard();
-  if (cc) out.push(cc);
-  // The middle-priced plan is the suggested one.
+  // The ready plans first, two to a row; the middle-priced one is suggested.
   const priced = state.products.filter((p) => p.price > 0).sort((a, b) => a.price - b.price);
   const feat = priced.length >= 3 ? priced[Math.floor(priced.length / 2)].id : "";
   for (const c of cats) {
     if (cats.length > 1) out.push(h("div", { class: "section-title sub" }, c || "سایر"));
-    out.push(h("div", { class: "grid" }, state.products.filter((p) => (p.category || "") === c).map((p) => productCard(p, "", p.id === feat))));
+    out.push(h("div", { class: "pgrid" }, state.products.filter((p) => (p.category || "") === c).map((p) => planTile(p, p.id === feat))));
   }
+  const cc = customCard();
+  if (cc) out.push(cc);
   if (teaser && !promoTop) out.push(teaser);
   return out;
 }
@@ -1264,11 +1306,21 @@ function render() {
   app.replaceChildren(head, state.announce ? h("div", { class: "announce" }, state.announce) : "", h("div", { class: `view ${enter ? "enter" : ""}` }, ...body));
   if (!enter && y > 0) window.scrollTo({ top: y });
   tabs.hidden = false;
-  for (const b of tabs.querySelectorAll("button")) b.setAttribute("aria-current", b.dataset.tab === tab ? "page" : "false");
+  layoutTabs();
+  const mv = typeof M === "object" ? M.view : "";
+  const cur = (id) => (id.startsWith("m:") ? tab === "manage" && (id === "m:" + mv || (id === "m:more" && !["dash", "users", "inbox"].includes(mv))) : id === tab);
+  for (const b of tabs.querySelectorAll("button")) b.setAttribute("aria-current", cur(b.dataset.tab) ? "page" : "false");
 }
 
 function setTab(t) { tab = t; render(); window.scrollTo({ top: 0 }); syncBack(); if (t === "manage") setTimeout(() => tour("manage"), 400); }
-tabs.addEventListener("click", (e) => { const b = e.target.closest("button[data-tab]"); if (b) { try { tg.HapticFeedback.selectionChanged(); } catch {} setTab(b.dataset.tab); } });
+tabs.addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-tab]"); if (!b) return;
+  try { tg.HapticFeedback.selectionChanged(); } catch {}
+  const t = b.dataset.tab;
+  if (t === "m:new") { createSheet(); return; }
+  if (t.startsWith("m:")) { if (tab !== "manage") { tab = "manage"; } mSet(t.slice(2)); return; }
+  setTab(t);
+});
 
 // loadManage brings in the management screens (managers only).
 function loadManage() {
@@ -1289,7 +1341,6 @@ async function load(first = true) {
       if (!role.store) { state = null; render(); return; }
     }
   }
-  if (first) layoutTabs();
   if (first && new URLSearchParams(location.search).get("v") === "status") tab = "status";
   try { state = await api("GET", "me"); render(); syncBack(); if (first) { loadPanels(); loadWheel(); } if (tab !== "status") setTimeout(() => tour(tab === "manage" ? "manage" : "shop"), 600); }
   catch (e) {

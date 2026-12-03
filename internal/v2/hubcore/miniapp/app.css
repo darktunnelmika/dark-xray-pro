@@ -540,3 +540,28 @@ svg.st-map { display: block; inline-size: 100%; block-size: auto; margin-block: 
 .st-svc-k div { display: grid; background: var(--surface-2); border-radius: 10px; padding: 8px 10px; line-height: 1.5; }
 .st-svc-k b { font-size: 13.5px; }
 .card.st-skel { block-size: 320px; }
+
+/* Bottom-bar badges (a count, or an offer on نمایندگی). */
+.tabs button { position: relative; }
+.tab-badge { position: absolute; inset-block-start: 1px; inset-inline-start: calc(50% + 4px); min-inline-size: 16px; padding: 0 5px; border-radius: 99px; background: #ef4444; color: #fff; font-style: normal; font-size: 10px; font-weight: 900; line-height: 16px; text-align: center; box-shadow: 0 2px 6px rgb(0 0 0 / .35); }
+.tab-badge.gold { background: #facc15; color: #1a1300; }
+.mid-ic .tab-badge { inset-block-start: -7px; inset-inline-start: -10px; }
+/* «خرید» in the middle wears the store's own colour. */
+.tabs button.mid .mid-ic { background: linear-gradient(135deg, var(--ion), var(--ion-2, var(--ion))); color: var(--on-ion, #fff); box-shadow: 0 10px 26px color-mix(in oklab, var(--ion) 45%, transparent), 0 0 0 5px var(--bg); }
+.tabs button.mid[aria-current="page"] .mid-ic { box-shadow: 0 10px 30px color-mix(in oklab, var(--ion) 55%, transparent), 0 0 0 5px var(--bg), 0 0 0 7px color-mix(in oklab, var(--ion) 50%, transparent); }
+/* Three actions under the volume. */
+.sky-actions.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.sky-actions.three .btn { padding-inline: 6px; }
+/* The shop: plans two to a row. */
+.pgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.ptile { position: relative; display: grid; gap: 4px; justify-items: start; padding: 14px 12px 12px; border-radius: 18px; border: 1px solid var(--line); background: var(--surface); color: var(--text); text-align: start; cursor: pointer; font: inherit; min-inline-size: 0; }
+.ptile:active { transform: scale(.97); }
+.ptile.featured { border-color: color-mix(in oklab, var(--ion) 60%, transparent); box-shadow: 0 0 0 1px color-mix(in oklab, var(--ion) 35%, transparent), 0 10px 26px color-mix(in oklab, var(--ion) 18%, transparent); }
+.ptile .ribbon { position: absolute; inset-block-start: -9px; inset-inline-end: 10px; }
+.pt-vol { font-size: 21px; letter-spacing: -.01em; }
+.pt-meta, .pt-name { color: var(--muted); font-size: 12px; }
+.pt-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-inline-size: 100%; }
+.pt-price { margin-block-start: 4px; } .pt-price b { font-size: 16px; } .pt-price small { color: var(--muted); font-size: 11px; }
+.pt-buy { display: flex; align-items: center; justify-content: center; gap: 5px; inline-size: 100%; margin-block-start: 6px; padding: 8px; border-radius: 12px; background: linear-gradient(135deg, var(--ion), var(--ion-2, var(--ion))); color: var(--on-ion, #04110c); font-weight: 800; font-size: 13.5px; }
+.pt-buy svg { inline-size: 16px; block-size: 16px; }
+.tabs button { padding-inline: 1px; font-size: 11px; }

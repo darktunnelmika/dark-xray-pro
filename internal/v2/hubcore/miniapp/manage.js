@@ -72,7 +72,8 @@ function manageView() {
     can("orders") ? segBtn("inbox", inboxN ? `صندوق (${num(inboxN)})` : "صندوق", "inbox") : null,
     more ? segBtn("more", M.home.tickets ? `بیشتر (${num(M.home.tickets)})` : "بیشتر", "grid", !["dash", "users", "inbox"].includes(M.view)) : null);
   const body = M.view === "users" ? usersView() : M.view === "inbox" ? inboxView() : more && M2V[M.view] ? M2V[M.view]() : dashView();
-  return [panelSwitch(), seg, ...body].filter(Boolean);
+  // With the store open, the bottom bar carries these (layoutTabs in app.js).
+  return [panelSwitch(), state ? null : seg, ...body].filter(Boolean);
 }
 
 // panelSwitch: an account with several panels picks the one it works on
@@ -118,7 +119,37 @@ function dashView() {
     f && f.package ? h("div", { class: "muted small" }, `پیشنهاد شارژ برای یک ماه: ${f.package.name} (${num(f.package.gb)} گیگ)`) : null);
   out.push(h("div", { class: "card mhead" },
     h("div", {}, h("h2", {}, d.name || ""), h("span", { class: "pill" }, roleLabel(d.role))),
-    h("div", { class: "muted small" }, `فروش امروز: ${size((d.today || {}).sold || 0)} · ${num((d.today || {}).sales || 0)} مورد`)));
+    h("div", { class: "muted small" }, `امروز: ${size((d.today || {}).sold || 0)} فروش · ${num((d.today || {}).sales || 0)} مورد · ${toman(d.toman_today || 0)} تومان`)));
+  if (d.trial) {
+    const t = d.trial, left = t.end ? t.end - Date.now() / 1000 : 0;
+    const when = !t.end ? "" : left < 86400 ? `${num(Math.max(1, Math.ceil(left / 3600)))} ساعت` : `${num(Math.ceil(left / 86400))} روز`;
+    out.push(h("div", { class: `card trialbar ${t.frozen ? "bad" : left < 86400 && t.end ? "warn" : ""}` },
+      h("div", {}, h("b", {}, t.frozen ? "⛔️ مهلت پنل تستی تمام شد" : `🎁 پنل تستی${when ? `، ${when} مانده` : ""}`),
+        h("p", { class: "muted small" }, t.frozen ? "کاربرها خاموش‌اند و ساخت و تمدید قفل است. با یک شارژ، همه‌چیز همان لحظه برمی‌گردد." : "با اولین شارژ، همین پنل با همهٔ کاربرهایش دائمی می‌شود.")),
+      can("credit") ? btn("شارژ و دائمی کردن", "primary", () => mSet("wallet"), "wallet") : null));
+  }
+  const pend = d.pending || {};
+  const pendN = (pend.orders || 0) + (pend.topups || 0) + (pend.panels || 0);
+  if (can("orders") && pendN) {
+    out.push(h("button", { class: "card alert", onclick: () => mSet("inbox") }, mic("inbox"),
+      h("span", {}, `${num(pendN)} پرداخت منتظر تأیید شماست`), h("b", {}, "دیدن")));
+  }
+  if (d.tickets && typeof M2V === "object") {
+    out.push(h("button", { class: "card alert", onclick: () => mSet("tickets") }, mic("chat"),
+      h("span", {}, `${num(d.tickets)} تیکت مشتری منتظر جواب است`), h("b", {}, "دیدن")));
+  }
+  // Low credit is a warning: up with the others, not down among the numbers.
+  const low = credit && f && f.days_left >= 0 && f.days_left <= 3;
+  if (low) out.push(credit);
+  if (can("new")) {
+    out.push(btn("ساخت کاربر", "primary block big", () => createSheet(), "plus"));
+    const plans = (d.plans || []).slice(0, 6);
+    if (plans.length) {
+      out.push(h("div", { class: "section-title" }, "ساخت سریع با یک لمس"),
+        h("div", { class: "qplans" }, plans.map((pl) => h("button", { class: "qplan", onclick: () => quickCreate(pl) },
+          h("b", {}, pl.name), h("span", {}, `${pl.plan === "unlimited" ? "نامحدود" : num(pl.gb) + " گیگ"} · ${num(pl.days)} روز`)))));
+    }
+  }
   if (d.temp) {
     out.push(h("div", { class: "card setupcard", onclick: () => mSet("bot") },
       h("b", {}, "🤖 ربات خودتان را بسازید"),
@@ -131,47 +162,14 @@ function dashView() {
       h("div", { class: "u-bar" }, h("i", { style: `--w:${Math.round((su.done / su.total) * 100)}%` })),
       h("p", { class: "muted small" }, "اسم و لوگو، پشتیبانی، کارت، پلن‌ها و ادمین‌ها؛ همه در یک صفحه، قدم‌به‌قدم.")));
   }
-  if (d.trial) {
-    const t = d.trial, left = t.end ? t.end - Date.now() / 1000 : 0;
-    const when = !t.end ? "" : left < 86400 ? `${num(Math.max(1, Math.ceil(left / 3600)))} ساعت` : `${num(Math.ceil(left / 86400))} روز`;
-    out.push(h("div", { class: `card trialbar ${t.frozen ? "bad" : left < 86400 && t.end ? "warn" : ""}` },
-      h("div", {}, h("b", {}, t.frozen ? "⛔️ مهلت پنل تستی تمام شد" : `🎁 پنل تستی${when ? `، ${when} مانده` : ""}`),
-        h("p", { class: "muted small" }, t.frozen ? "کاربرها خاموش‌اند و ساخت و تمدید قفل است. با یک شارژ، همه‌چیز همان لحظه برمی‌گردد." : "با اولین شارژ، همین پنل با همهٔ کاربرهایش دائمی می‌شود.")),
-      can("credit") ? btn("شارژ و دائمی کردن", "primary", () => mSet("wallet"), "wallet") : null));
-  }
-  if (credit) out.push(credit);
+  if (credit && !low) out.push(credit);
   const mo = d.month || {};
-  out.push(h("div", { class: "kpis money" },
+  out.push(h("div", { class: "kpis money two" },
     h("div", { class: "kpi" }, h("b", {}, size(mo.sold || 0)), h("span", {}, `فروش ماه · ${num(mo.sales || 0)} مورد`)),
-    h("div", { class: "kpi" }, h("b", {}, toman(d.toman_today || 0)), h("span", {}, "درآمد امروز (تومان)")),
     h("div", { class: "kpi" }, h("b", {}, toman(mo.toman || 0)), h("span", {}, `درآمد ماه · ${num(mo.orders || 0)} سفارش`))));
   const kpi = (label, n, filter, tone) => h("button", { class: `kpi ${tone || ""}`, onclick: () => mSet("users", filter) }, h("b", {}, num(n || 0)), h("span", {}, label));
   out.push(h("div", { class: "kpis" }, kpi("همه", st.total, ""), kpi("فعال", st.active, ""), kpi("آنلاین", st.online, "online", "good"),
     kpi("رو به اتمام", st.soon, "soon", "warn"), kpi("تمام‌شده", st.ended, "ended", "bad")));
-  const pend = d.pending || {};
-  const pendN = (pend.orders || 0) + (pend.topups || 0) + (pend.panels || 0);
-  if (can("orders") && pendN) {
-    out.push(h("button", { class: "card alert", onclick: () => mSet("inbox") }, mic("inbox"),
-      h("span", {}, `${num(pendN)} پرداخت منتظر تأیید شماست`), h("b", {}, "دیدن")));
-  }
-  if (d.tickets && typeof M2V === "object") {
-    out.push(h("button", { class: "card alert", onclick: () => mSet("tickets") }, mic("chat"),
-      h("span", {}, `${num(d.tickets)} تیکت مشتری منتظر جواب است`), h("b", {}, "دیدن")));
-  }
-  if (can("new")) {
-    out.push(btn("ساخت کاربر", "primary block big", () => createSheet(), "plus"));
-    const plans = (d.plans || []).slice(0, 6);
-    if (plans.length) {
-      out.push(h("div", { class: "section-title" }, "ساخت سریع با یک لمس"),
-        h("div", { class: "qplans" }, plans.map((pl) => h("button", { class: "qplan", onclick: () => quickCreate(pl) },
-          h("b", {}, pl.name), h("span", {}, `${pl.plan === "unlimited" ? "نامحدود" : num(pl.gb) + " گیگ"} · ${num(pl.days)} روز`)))));
-    }
-  }
-  if (d.role === "owner" || d.role === "manager") {
-    out.push(h("div", { class: "card manual" },
-      h("div", {}, h("b", {}, "ورود دستی به پنل کامل"), h("p", { class: "muted small" }, "برای کارهایی که اینجا نیست (تنظیمات کامل، گزارش‌ها)، بدون رمز وارد پنل وب شوید.")),
-      btn("پنل کامل", "", fullPanel, "panel")));
-  }
   return out;
 }
 

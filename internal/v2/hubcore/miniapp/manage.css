@@ -158,3 +158,5 @@ details.fold > summary { display: flex; flex-direction: column; gap: 2px; cursor
 details.fold > summary::-webkit-details-marker { display: none; }
 details.fold[open] > summary { margin-block-end: 10px; }
 details.fold > * + * { margin-block-start: 8px; }
+
+.kpis.money.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }

@@ -61,26 +61,38 @@ function moreView() {
   const d = M.home, c = d.can || {};
   const tile = (v, label, ic, sub, badge) => h("button", { class: "tile", onclick: () => (v === "guide" ? tour("manage", true) : mSet(v)) }, mic(ic),
     h("b", {}, label), sub ? h("small", { class: "muted" }, sub) : null, badge ? h("i", { class: "badge" }, num(badge)) : null);
-  const tiles = [
-    !d.owner && c.credit ? tile("wallet", "اعتبار و شارژ", "wallet", d.credit !== undefined ? size(d.credit) : "") : null,
-    c.sellers && !d.sub_seller ? tile("sellers", d.owner ? "نماینده‌ها" : "زیرمجموعه‌ها", "users", "ساخت، اعتبار، دعوت") : null,
-    d.setup && d.setup.total ? tile("setup", "راه‌اندازی پنل", "gear", `${num(d.setup.done)} از ${num(d.setup.total)} قدم`) : null,
-    d.resale ? tile("resale", "فروش پنل نمایندگی", "shop", d.owner ? "بسته‌ها و سفارش‌ها" : "پنل بفروش، سود ببر", (d.pending || {}).panels) : null,
-    c.bot ? tile("bot", "ربات من", "bot", "توکن، روشن و خاموش") : null,
-    c.cards ? tile("cards", "کارت‌های پرداخت", "card", "چند کارت، سقف روزانه") : null,
-    c.plans ? tile("plans", "پلن‌ها و قیمت‌ها", "tag", "فروشگاه ربات") : null,
-    c.tickets ? tile("tickets", "تیکت‌ها", "chat", "پشتیبانی مشتری", d.tickets) : null,
-    c.reports ? tile("report", "گزارش فروش", "chart", "نمودار و اکسل") : null,
-    c.settings ? tile("settings", "تنظیمات ربات", "gear", "خوش‌آمد، تست، کانال، ظاهر") : null,
-    c.settings && !d.sub_seller ? tile("discounts", "کد تخفیف", "tag", "درصد یا مبلغ، با سقف") : null,
-    c.settings ? tile("broadcast", "پیام همگانی", "send", "به همه یا یک گروه") : null,
-    c.settings ? tile("customers", "مشتری‌ها", "users", "پیام، کیف پول، مسدود") : null,
-    c.settings ? tile("sale", "تنظیمات فروش", "gauge", "لینک ساب، پاک‌سازی، پاسخ آماده") : null,
-    c.settings && !d.sub_seller ? tile("wheel", "گردونهٔ شانس", "gift", "جایزهٔ روزانه برای مشتری") : null,
-    d.role === "owner" && !d.owner ? tile("admins", "ادمین‌های ربات", "bot", "دعوت، نقش، حذف") : null,
-  ].filter(Boolean);
-  tiles.push(tile("guide", "راهنما", "chat", "معرفی بخش‌ها"));
-  const out = [h("div", { class: "tiles" }, tiles)];
+  // Grouped by what they are for, the most used first in each group.
+  const su = d.setup;
+  const groups = [
+    ["فروش", [
+      c.plans ? tile("plans", "پلن‌ها و قیمت‌ها", "tag", "فروشگاه ربات") : null,
+      c.tickets ? tile("tickets", "تیکت‌ها", "chat", "پشتیبانی مشتری", d.tickets) : null,
+      c.cards ? tile("cards", "کارت‌های پرداخت", "card", "چند کارت، سقف روزانه") : null,
+      c.reports ? tile("report", "گزارش فروش", "chart", "نمودار و اکسل") : null,
+      d.resale ? tile("resale", "فروش پنل نمایندگی", "shop", d.owner ? "بسته‌ها و سفارش‌ها" : "پنل بفروش، سود ببر", (d.pending || {}).panels) : null,
+      c.settings && !d.sub_seller ? tile("discounts", "کد تخفیف", "tag", "درصد یا مبلغ، با سقف") : null,
+      c.settings ? tile("broadcast", "پیام همگانی", "send", "به همه یا یک گروه") : null,
+      c.settings && !d.sub_seller ? tile("wheel", "گردونهٔ شانس", "gift", "جایزهٔ روزانه برای مشتری") : null,
+    ]],
+    ["پنل و ربات", [
+      !d.owner && c.credit ? tile("wallet", "اعتبار و شارژ", "wallet", d.credit !== undefined ? size(d.credit) : "") : null,
+      c.sellers && !d.sub_seller ? tile("sellers", d.owner ? "نماینده‌ها" : "زیرمجموعه‌ها", "users", "ساخت، اعتبار، دعوت") : null,
+      c.bot ? tile("bot", "ربات من", "bot", "توکن، روشن و خاموش") : null,
+      c.settings ? tile("customers", "مشتری‌ها", "users", "پیام، کیف پول، مسدود") : null,
+      c.settings ? tile("settings", "تنظیمات ربات", "gear", "خوش‌آمد، تست، کانال، ظاهر") : null,
+      c.settings ? tile("sale", "تنظیمات فروش", "gauge", "لینک ساب، پاک‌سازی، پاسخ آماده") : null,
+      d.role === "owner" && !d.owner ? tile("admins", "ادمین‌های ربات", "bot", "دعوت، نقش، حذف") : null,
+      su && su.total ? tile("setup", "راه‌اندازی پنل", "gear", su.done >= su.total ? "کامل ✅" : `${num(su.done)} از ${num(su.total)} قدم`) : null,
+    ]],
+  ];
+  const out = [];
+  for (const [title, list] of groups) {
+    const ts = list.filter(Boolean);
+    if (ts.length) out.push(h("div", { class: "section-title" }, title), h("div", { class: "tiles" }, ts));
+  }
+  out.push(h("div", { class: "section-title" }, "دیگر"), h("div", { class: "tiles" },
+    state ? h("button", { class: "tile", onclick: () => setTab("services") }, mic("shield"), h("b", {}, "حالت مشتری"), h("small", { class: "muted" }, "خرید و سرویس‌های خودم")) : null,
+    tile("guide", "راهنما", "chat", "معرفی بخش‌ها")));
   if (d.role === "owner" || d.role === "manager") {
     out.push(h("div", { class: "card manual" },
       h("div", {}, h("b", {}, "ورود دستی به پنل کامل"), h("p", { class: "muted small" }, "برای کارهایی که اینجا نیست، بدون رمز وارد پنل وب شوید.")),
