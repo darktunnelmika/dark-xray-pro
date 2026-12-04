@@ -75,6 +75,16 @@ func lowCreditEvents(ctx context.Context, s *Store) {
 	}
 }
 
+// PartnerFeatures names what this version of the partner API can do beyond
+// the first one, so a program can check before it sends a newer field.
+var PartnerFeatures = []string{"max_clients"}
+
+// PartnerInfo is GET /api/v2/partner: the key, and the features.
+type PartnerInfo struct {
+	PartnerKey
+	Features []string `json:"features"`
+}
+
 // PartnerPanel is a reseller panel as the partner sees it.
 type PartnerPanel struct {
 	ID          string    `json:"id"`
@@ -84,6 +94,7 @@ type PartnerPanel struct {
 	CreditGB    float64   `json:"credit_gb"`
 	Units       int64     `json:"units"`
 	Clients     int       `json:"clients"`
+	MaxClients  int64     `json:"max_clients"` // the client cap (also policy.max_clients); 0 = none
 	UsedGB      float64   `json:"used_gb"`
 	PanelURL    string    `json:"panel_url"`
 	ExternalRef string    `json:"external_ref"`
@@ -157,6 +168,7 @@ COALESCE((SELECT a.username FROM admins a WHERE a.role='rep' AND a.rep_id=r.id O
 			return nil, 0, err
 		}
 		p.CreditGB, p.UsedGB, p.Policy = roundGB(float64(credit)/gibF), roundGB(float64(used)/gibF), apiPolicyOf(pol)
+		p.MaxClients = pol.MaxClients
 		out = append(out, p)
 	}
 	rows.Close()
@@ -507,7 +519,7 @@ func partnerRoutes(s *Store, mux routeMux) {
 	route("GET /api/v2/partner", "", func(w http.ResponseWriter, r *http.Request, c apiCaller) {
 		if k, ok := key(w, r, c); ok {
 			k.LastIP = ""
-			apiJSON(w, http.StatusOK, k)
+			apiJSON(w, http.StatusOK, PartnerInfo{PartnerKey: k, Features: PartnerFeatures})
 		}
 	})
 	route("GET /api/v2/partner/packages", "", func(w http.ResponseWriter, r *http.Request, c apiCaller) {
@@ -587,6 +599,7 @@ func partnerRoutes(s *Store, mux routeMux) {
 			Units       int64        `json:"units"`
 			Package     string       `json:"package"`
 			Policy      *APIPolicyIn `json:"policy"`
+			MaxClients  *int64       `json:"max_clients"` // the client cap; 0 or left out: the template's (or package's)
 			TelegramIDs []int64      `json:"telegram_ids"`
 			ExternalRef string       `json:"external_ref"`
 			Note        string       `json:"note"`
@@ -599,6 +612,18 @@ func partnerRoutes(s *Store, mux routeMux) {
 			return
 		}
 		ctx := r.Context()
+		maxClients := int64(0)
+		if in.MaxClients != nil {
+			maxClients = *in.MaxClients
+		}
+		if maxClients < 0 || maxClients > 1_000_000 {
+			apiErr(w, http.StatusUnprocessableEntity, codeValidation, "max_clients is 0 (the template's) to 1000000")
+			return
+		}
+		if maxClients > 0 && in.Policy != nil && in.Policy.MaxClients != nil {
+			apiErr(w, http.StatusUnprocessableEntity, codeValidation, "give max_clients or policy.max_clients, not both")
+			return
+		}
 		if in.TermDays < 0 || in.TermDays > 3650 {
 			apiErr(w, http.StatusUnprocessableEntity, codeValidation, "term_days is 0 (none) to 3650")
 			return
@@ -664,6 +689,12 @@ func partnerRoutes(s *Store, mux routeMux) {
 			}
 		}
 		base := s.partnerBase(ctx, k, pkg)
+		if maxClients > 0 {
+			// Only the client cap changes, and it may go past the template's.
+			// It also becomes this panel's ceiling, so a later PATCH can lower
+			// the cap and raise it back up to this.
+			base.MaxClients = maxClients
+		}
 		pol, err := in.Policy.over(base)
 		if err == nil {
 			pol, err = s.clampPolicy(ctx, pol, base, nil)

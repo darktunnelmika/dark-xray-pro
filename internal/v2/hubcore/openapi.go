@@ -32,6 +32,7 @@ type (
 		Units       int64        `json:"units"`
 		Package     string       `json:"package"` // instead of credit_gb/units
 		Policy      *APIPolicyIn `json:"policy"`
+		MaxClients  int64        `json:"max_clients"` // the client cap, may be above the template's; 0: the template's (or package's). Not with policy.max_clients. Feature "max_clients"
 		TelegramIDs []int64      `json:"telegram_ids"`
 		ExternalRef string       `json:"external_ref"`
 		Note        string       `json:"note"`
@@ -271,7 +272,7 @@ type apiOp struct {
 func apiOps() []apiOp {
 	pp, rp := "/api/v2/partner", "/api/v2/reseller"
 	ops := []apiOp{
-		{API: "partner", Method: "GET", Path: pp, Summary: "The key: limits, what is used and left, scopes", Out: PartnerKey{}},
+		{API: "partner", Method: "GET", Path: pp, Summary: "The key: limits, what is used and left, scopes; features lists what this panel version supports", Out: PartnerInfo{}},
 		{API: "partner", Method: "GET", Path: pp + "/packages", Summary: "Packages this key may sell", Out: docPackage{}, Array: true},
 		{API: "partner", Method: "GET", Path: pp + "/wallet", Summary: "How the key pays (cap or wallet), its prices, balance and wallet history", Query: "before, limit", Out: PartnerWallet{}},
 		{API: "partner", Method: "POST", Path: pp + "/quote", Summary: "What making a panel, adding credit or renewing would cost, and whether it would pass; changes nothing", In: PartnerQuoteIn{}, Out: PartnerQuote{}},

@@ -65,7 +65,7 @@ a rate, and pick the reseller-sale packages it may sell.
 
 | Method | Path | Scope | |
 | --- | --- | --- | --- |
-| GET | `/api/v2/partner` | | the key: limits, `remaining_gb`, `remaining_units` (-1 = no limit), scopes |
+| GET | `/api/v2/partner` | | the key: limits, `remaining_gb`, `remaining_units` (-1 = no limit), scopes, `features` |
 | GET | `/packages` | | packages it may sell (credit, units, term days, rules) |
 | GET | `/wallet?before=&limit=` | | billing, prices, balance and the wallet's history (newest first) |
 | POST | `/quote` | | what `create`, `credit` or `renew` would cost and whether the wallet covers it; changes nothing |
@@ -110,6 +110,27 @@ key's template reseller). `policy` can only make the rules tighter: a cap is nev
 given, an inbound never added. `id`, `username` and `password` are optional. The answer is the panel with `password`,
 `panel_url` and `message`, a ready-to-send text with the address and the sign-in. `external_ref` is unique per key, so it
 also finds the panel again: `GET /reps?external_ref=order-1001`.
+
+### Client cap (`max_clients`)
+
+`max_clients` when making a panel sets how many customers it may have, and changes nothing else: every other rule still
+comes from the template (or the package). `0` or leaving it out keeps the template's cap. Unlike `policy.max_clients` it
+may go above the template's cap, so one template can serve panels of different sizes. It also becomes that panel's
+ceiling: a later `PATCH` with `policy.max_clients` can lower the cap and raise it back up to this number, not past it.
+Sending both `max_clients` (above 0) and `policy.max_clients` is refused (422).
+
+```json
+POST /api/v2/partner/reps
+
+{"name": "Shop B", "package": "gold", "max_clients": 500}
+```
+
+Every panel answers `max_clients` (0 = no cap), the same number as `policy.max_clients`.
+
+### Features
+
+`GET /api/v2/partner` answers `features`, what this panel version supports beyond the first API, for example
+`"features": ["max_clients"]`. Check it before sending a newer field: an older panel ignores fields it does not know.
 
 ### Panel terms
 
