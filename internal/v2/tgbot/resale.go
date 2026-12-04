@@ -100,7 +100,16 @@ func (b *Bot) repWallet(ctx context.Context, chat int64) {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "💼 <b>کیف پول پنل اصلی</b> — <code>%s</code>\n%s\n💰 موجودی: <b>%s تومان</b>\n🏷 قیمت عمدهٔ شما (هر ترابایت): <b>%s تومان</b>\n",
 		esc(rep), line, faMoney(bal), faMoney(b.Store.WholesaleTB(ctx, rep)))
-	if b.Store.ResaleOf(ctx, rep).Credit {
+	onCredit := b.Store.RepFinMode(ctx, rep) == "credit"
+	if onCredit {
+		sb.WriteString("💳 حساب شما اعتباری است: اگر موجودی کافی نباشد، قیمت عمدهٔ هر پنل به حساب شما اضافه می‌شود (بدون فاکتور و مهلت).\n")
+		if a, err := b.Store.RepAccountOf(ctx, rep); err == nil {
+			sb.WriteString(debtLine(a) + "\n")
+			if limit := b.Store.ResaleOf(ctx, rep).DebtCap; limit > 0 {
+				fmt.Fprintf(&sb, "🔒 سقف بدهی: %s تومان\n", faMoney(limit))
+			}
+		}
+	} else if b.Store.ResaleOf(ctx, rep).Credit {
 		sb.WriteString("🧾 اگر موجودی کافی نباشد، فروش با فاکتور ۲۴ ساعته انجام می‌شود.\n")
 	} else {
 		sb.WriteString("برای هر فروش، قیمت عمده باید در کیف پول باشد.\n")
@@ -127,6 +136,13 @@ func (b *Bot) repWallet(ctx context.Context, chat int64) {
 				sign = "➖"
 			}
 			fmt.Fprintf(&sb, "%s %s تومان · %s\n", sign, faMoney(abs64(e.Delta)), faDate(e.Unix))
+		}
+	}
+	if onCredit {
+		if b.Seller == "" {
+			kb.Rows = append(kb.Rows, []Button{{Text: "💳 حساب من و پرداخت بدهی", Data: "R:acct", Style: "success"}})
+		} else if u := b.Store.BotUsernameFor(ctx, ""); u != "" {
+			kb.Rows = append(kb.Rows, []Button{{Text: "💳 حساب من و پرداخت بدهی در ربات اصلی", URL: "https://t.me/" + u + "?start=acct", Style: "success"}})
 		}
 	}
 	if b.Seller == "" {

@@ -40,6 +40,15 @@ type MiniSeller struct {
 	Units   int64  `json:"units"`
 	Clients int    `json:"clients"`
 	Used    int64  `json:"used"`
+	// For the owner: its list (normal | special | api | bot | under), who it
+	// is under, and its account on credit.
+	Tab     string `json:"tab,omitempty"`
+	Under   string `json:"under,omitempty"`
+	Special bool   `json:"special,omitempty"`
+	OnCred  bool   `json:"on_credit,omitempty"`
+	Balance int64  `json:"balance,omitempty"`
+	Month   int64  `json:"month,omitempty"`
+	Sold    int    `json:"sold,omitempty"` // panels a special reseller sold
 }
 
 // mgrSellers lists who the manager hands credit to: a reseller's
@@ -59,8 +68,23 @@ func (s *Store) mgrSellers(ctx context.Context, m miniMgr) ([]MiniSeller, error)
 		list, err = s.Sellers(ctx, m.Seller)
 	}
 	out := []MiniSeller{}
+	cards := map[string]RepCard{}
+	if m.Owner {
+		if cs, err := s.RepCards(ctx); err == nil {
+			for _, c := range cs {
+				cards[c.ID] = c
+			}
+		}
+	}
 	for _, r := range list {
-		out = append(out, MiniSeller{ID: r.ID, Name: r.Name, Enabled: r.Enabled, Credit: r.VolumeCredit, Units: r.UnlimitedUnits, Clients: r.Clients, Used: r.UsedHere})
+		x := MiniSeller{ID: r.ID, Name: r.Name, Enabled: r.Enabled, Credit: r.VolumeCredit, Units: r.UnlimitedUnits, Clients: r.Clients, Used: r.UsedHere}
+		if c, ok := cards[r.ID]; ok {
+			x.Tab, x.Under, x.Special, x.OnCred, x.Month, x.Sold = tabOfCard(c), c.SoldBy, c.Special, c.Credit, c.MonthBytes, len(c.Panels)
+			if c.Credit {
+				x.Balance = c.Balance
+			}
+		}
+		out = append(out, x)
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Clients > out[j].Clients })
 	return out, err

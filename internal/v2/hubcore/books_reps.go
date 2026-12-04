@@ -66,7 +66,10 @@ type RepAccount struct {
 	Balance      int64         `json:"balance"`
 	MonthCharged int64         `json:"month_charged"`
 	MonthPaid    int64         `json:"month_paid"`
-	Daily        []TenantDay   `json:"daily"`
+	// Panels it sold on credit, at their wholesale price (in Charged too).
+	PanelCharged      int64       `json:"panel_charged"`
+	MonthPanelCharged int64       `json:"month_panel_charged"`
+	Daily             []TenantDay `json:"daily"`
 	// cash
 	MonthBought int64         `json:"month_bought"` // bytes bought this month
 	MonthSpent  int64         `json:"month_spent"`  // toman paid this month
@@ -96,7 +99,11 @@ func (s *Store) SetRepFinMode(ctx context.Context, rep, mode string) error {
 		_, err := s.db.ExecContext(ctx, `DELETE FROM settings WHERE key=?`, "fin_mode:"+rep)
 		return err
 	}
-	return s.SetSetting(ctx, "fin_mode:"+rep, "credit")
+	if err := s.SetSetting(ctx, "fin_mode:"+rep, "credit"); err != nil {
+		return err
+	}
+	_, err := s.BillsToDebt(ctx, rep)
+	return err
 }
 
 // topRep reports whether rep is a reseller of the owner's own (not a
@@ -194,10 +201,9 @@ func (s *Store) repAccounts(ctx context.Context, from, to int64) ([]RepAccount, 
 		} else {
 			a.Prices = []TenantPrice{}
 		}
+		// Traffic is billed for itself and its sub-sellers; the panels it
+		// sold are billed at their wholesale price when sold (creditsale.go).
 		sellers := append([]string{r.ID}, a.Subs...)
-		if a.Mode == "credit" {
-			sellers = append(sellers, a.Panels...)
-		}
 		m, err := s.meter(ctx, sellers, a.Prices, from, to)
 		if err != nil {
 			return nil, err
@@ -205,6 +211,9 @@ func (s *Store) repAccounts(ctx context.Context, from, to int64) ([]RepAccount, 
 		a.MonthBytes, a.TodayBytes, a.Daily = m.MonthBytes, m.TodayBytes, m.Daily
 		if a.Mode == "credit" {
 			a.PerTB, a.Bytes, a.Charged, a.MonthCharged = m.PerTB, m.Bytes, m.Charged, m.MonthCharged
+			a.PanelCharged, a.MonthPanelCharged = s.repChargeSums(ctx, r.ID, from, to)
+			a.Charged += a.PanelCharged
+			a.MonthCharged += a.MonthPanelCharged
 			a.Balance = a.Charged - a.Paid
 		}
 		// What it bought in the hub bot (a cash reseller's account; shown for

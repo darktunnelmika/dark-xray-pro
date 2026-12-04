@@ -399,18 +399,26 @@ func TestRepAccounts(t *testing.T) {
 	if err != nil || len(w.Customers) != 2 || !w.Customers[0].Test || w.Customers[0].TopUps != 1_000_000_000 || w.Tests != 1_000_000_000 || w.Total != 50_000 || w.Customers[1].Imported != 50_000 {
 		t.Fatalf("wallets %+v %v", w, err)
 	}
-	// A panel it sold (named its seller) is on its account too, unless that
-	// panel is on credit itself.
+	// A panel it sold (named its seller) is charged at its wholesale price
+	// when sold (creditsale.go), not by its traffic.
 	exec(`INSERT INTO rep_resale(rep_id,allowed) VALUES('credy',1) ON CONFLICT(rep_id) DO UPDATE SET allowed=1`)
 	if err := s.SetPanelSeller(ctx, "cashy", "credy"); err != nil {
 		t.Fatal(err)
 	}
 	b, _ = s.BooksMonth(ctx, "")
 	for _, r := range b.Reps {
-		if r.ID == "credy" && (r.Charged != 840_000 || len(r.Panels) != 1) { // + cashy's 200 GB at 700,000 a TB
+		if r.ID == "credy" && (r.Charged != 700_000 || len(r.Panels) != 1) { // cashy's 200 GB is not on it
 			t.Fatalf("with its sold panel %+v", r)
 		}
 	}
+	exec(`INSERT INTO rep_charges(unix,rep_id,amount,order_id,note) VALUES(?,'credy',1500000,37,'panel order #37')`, now.Unix())
+	b, _ = s.BooksMonth(ctx, "")
+	for _, r := range b.Reps {
+		if r.ID == "credy" && (r.Charged != 2_200_000 || r.PanelCharged != 1_500_000 || r.MonthPanelCharged != 1_500_000) {
+			t.Fatalf("a panel sold on credit %+v", r)
+		}
+	}
+	exec(`DELETE FROM rep_charges`)
 	if err := s.SetRepFinMode(ctx, "cashy", "credit"); err != nil {
 		t.Fatal(err)
 	}

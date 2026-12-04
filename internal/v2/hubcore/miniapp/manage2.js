@@ -42,7 +42,10 @@ async function m2Fetch(view) {
     case "cards": M2.cards = await api("GET", "m/cards"); break;
     case "plans": M2.plans = await api("GET", "m/plans"); M2.custom = M2.plans.edit ? await api("GET", "m/custom").catch(() => null) : null; break;
     case "tickets": case "ticket": if (typeof deskFetch === "function") await deskFetch(view); else M2.tickets = await api("GET", `m/tickets?s=${M2.tStatus}`); break;
-    case "report": M2.report = await api("GET", `m/report?days=${M2.days}`); break;
+    case "report":
+      M2.report = await api("GET", `m/report?days=${M2.days}`);
+      if (M.home && M.home.owner) { try { M2.repsReport = await api("GET", `m/report/reps?days=${M2.days}`); } catch { M2.repsReport = null; } }
+      break;
     case "resale": M2.resale = await api("GET", "m/resale"); break;
     case "settings": M2.settings = await api("GET", "m/settings"); break;
     case "setup": M2.setup = await api("GET", "m/setup"); break;
@@ -184,10 +187,35 @@ function sellersView() {
     out.push(subPlansCard());
   }
   if (!d.sellers.length) out.push(h("div", { class: "card empty" }, h("p", {}, owner ? "هنوز نماینده‌ای نیست." : "هنوز زیرمجموعه‌ای ندارید. با «لینک دعوت» یا دکمهٔ + بسازید.")));
-  out.push(h("div", { class: "ulist" }, d.sellers.map((x) => h("button", { class: `urow ${x.enabled ? "" : "off"}`, onclick: () => sellerSheet(x) },
+  const rowOf = (x, kid) => h("button", { class: `urow ${x.enabled ? "" : "off"} ${kid ? "kid" : ""}`, onclick: () => sellerSheet(x) },
     h("div", { class: "u-main" },
-      h("div", { class: "u-top" }, h("b", {}, x.name || x.id), h("span", { class: "ltr muted small" }, x.id), x.enabled ? null : h("span", { class: "pill" }, "خاموش")),
-      h("div", { class: "u-meta" }, h("span", {}, `اعتبار: ${size(x.credit)}${x.units ? ` · ${num(x.units)} واحد` : ""}`), h("span", {}, `${num(x.clients)} کاربر`)))))));
+      h("div", { class: "u-top" }, h("b", {}, (kid ? "└ " : "") + (x.name || x.id)), h("span", { class: "ltr muted small" }, x.id),
+        x.special ? h("span", { class: "pill good" }, `⭐ ${num(x.sold || 0)} پنل`) : null,
+        x.on_credit ? h("span", { class: `pill ${x.balance > 0 ? "bad" : ""}` }, x.balance > 0 ? `💳 −${toman(x.balance)}` : "💳 اعتباری") : null,
+        x.enabled ? null : h("span", { class: "pill" }, "خاموش")),
+      h("div", { class: "u-meta" }, h("span", {}, `اعتبار: ${size(x.credit)}${x.units ? ` · ${num(x.units)} واحد` : ""}`), h("span", {}, `${num(x.clients)} کاربر`), x.month ? h("span", {}, `این ماه ${size(x.month)}`) : null)));
+  if (!owner || !d.sellers.some((x) => x.tab)) {
+    out.push(h("div", { class: "ulist" }, d.sellers.map((x) => rowOf(x))));
+    return out;
+  }
+  // The owner's resellers in four lists; under each special reseller the
+  // panels it sold.
+  const tabs = [["normal", "🗂 قدیمی و اعتباری"], ["special", "⭐ ویژه‌ها"], ["api", "🔌 API"], ["bot", "🛒 ربات اصلی"]];
+  M2.rtab = M2.rtab || "normal";
+  const count = (t) => d.sellers.filter((x) => x.tab === t).length;
+  const owed = d.sellers.reduce((a, x) => a + (x.on_credit && x.balance > 0 ? x.balance : 0), 0);
+  if (owed) out.push(h("div", { class: "card row between" }, h("div", {}, h("div", { class: "muted small" }, "بدهی کل نماینده‌های اعتباری"), h("b", { class: "bad-t" }, `${toman(owed)} تومان`)),
+    btn("گزارش", "", () => mSet("report"), "chart")));
+  out.push(h("div", { class: "chips dk-chips" }, tabs.map(([t, label]) => h("button", { class: `chip ${M2.rtab === t ? "on" : ""}`, onclick: () => { M2.rtab = t; render(); } }, label, h("b", { class: "dk-n muted-n" }, num(count(t)))))));
+  const list = d.sellers.filter((x) => x.tab === M2.rtab)
+    .sort((a, b) => (b.balance || 0) - (a.balance || 0) || (b.month || 0) - (a.month || 0));
+  if (!list.length) out.push(h("div", { class: "card empty" }, h("p", {}, "کسی در این دسته نیست.")));
+  const rows = [];
+  for (const x of list) {
+    rows.push(rowOf(x));
+    if (x.special) for (const k of d.sellers.filter((y) => y.under === x.id)) rows.push(rowOf(k, true));
+  }
+  out.push(h("div", { class: "ulist" }, rows));
   return out;
 }
 
@@ -516,7 +544,30 @@ function reportView() {
       h("div", {}, h("b", {}, d.day), h("div", { class: "muted small" }, `${num(d.sales)} فروش${d.orders ? ` · ${num(d.orders)} سفارش` : ""}`)),
       h("div", { class: "end" }, h("b", {}, size(d.sold)), d.toman ? h("div", { class: "small muted" }, `${toman(d.toman)} تومان`) : null)))));
   }
+  const rr = M.home.owner ? M2.repsReport : null;
+  if (rr) out.push(...repsReportPart(rr));
   out.push(btn("دانلود گزارش اکسل", "primary block big", downloadXLSX, "down"));
+  return out;
+}
+
+// repsReportPart: the owner's resellers in the report: what each sold, the
+// special resellers' panels, and the accounts on credit that are negative.
+function repsReportPart(r) {
+  const t = r.total || {};
+  const kpi = (label, v, cls) => h("div", { class: `kpi ${cls || ""}` }, h("b", {}, v), h("span", {}, label));
+  const out = [h("div", { class: "section-title" }, "📊 نماینده‌ها"),
+    h("div", { class: "kpis four" }, kpi("کاربر فروخته", num(t.sales || 0)), kpi("حجم فروخته", size(t.sold || 0)),
+      kpi("پنل ویژه‌ها", `${num(t.panels || 0)} · ${toman(t.panel_toman || 0)}`), kpi("بدهی اعتباری‌ها", toman(r.owed || 0), r.owed ? "bad" : ""))];
+  const sold = (r.rows || []).filter((x) => x.sales || x.sold || x.panels);
+  if (sold.length) out.push(h("div", { class: "ulist" }, sold.slice(0, 30).map((x) => h("div", { class: "lrow" },
+    h("div", {}, h("b", {}, x.name, x.special ? " ⭐" : "", x.credit ? " 💳" : ""),
+      h("div", { class: "muted small" }, `${num(x.sales)} کاربر${x.panels ? ` · ${num(x.panels)} پنل (${toman(x.panel_toman)} تومان، سهم شما ${toman(x.panel_cost)})` : ""}${x.shop_toman ? ` · فروشگاه ${toman(x.shop_toman)}` : ""}`)),
+    h("div", { class: "end" }, h("b", {}, size(x.sold)))))));
+  else out.push(h("div", { class: "card empty" }, h("p", {}, "در این بازه نماینده‌ها فروشی نداشته‌اند.")));
+  const neg = (r.rows || []).filter((x) => x.credit && x.balance > 0).sort((a, b) => b.balance - a.balance);
+  if (neg.length) out.push(h("div", { class: "section-title sub" }, "💳 حساب‌های منفی"), h("div", { class: "ulist" }, neg.map((x) => h("div", { class: "lrow" },
+    h("div", {}, h("b", {}, x.name), h("div", { class: "muted small" }, x.special ? "ویژه" : "اعتباری")),
+    h("div", { class: "end" }, h("b", { class: "bad-t" }, `−${toman(x.balance)}`), h("div", { class: "small muted" }, "تومان"))))));
   return out;
 }
 

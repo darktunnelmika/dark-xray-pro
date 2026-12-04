@@ -339,6 +339,10 @@ func Open(path string) (*Store, error) {
 		st.Close()
 		return nil, err
 	}
+	if err := st.ensureRepChargesSchema(); err != nil {
+		st.Close()
+		return nil, err
+	}
 	if err := st.ensureSellerUsageSchema(); err != nil {
 		st.Close()
 		return nil, err

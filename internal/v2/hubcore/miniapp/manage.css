@@ -238,3 +238,9 @@ html.desk-chat body { padding-block-end: calc(150px + env(safe-area-inset-bottom
 .dk-send:disabled { opacity: .5; }
 .dk-pic { background: var(--surface-2); color: var(--text); border: 1px solid var(--line); }
 .dk-send svg, .dk-pic svg { inline-size: 21px; block-size: 21px; }
+
+/* the owner's resellers: lists, the panels under a special reseller, debts */
+.bad-t { color: var(--bad); }
+.urow.kid { margin-inline-start: 18px; inline-size: calc(100% - 18px); border-style: dashed; }
+.dk-n.muted-n { background: var(--surface-2); color: var(--muted); }
+.u-top .pill.bad { color: var(--bad); border-color: color-mix(in oklab, var(--bad) 45%, transparent); }

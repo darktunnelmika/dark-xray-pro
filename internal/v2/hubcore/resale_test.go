@@ -235,3 +235,91 @@ func TestResaleDebtLimit(t *testing.T) {
 		t.Fatal("no negative limit, no unknown reseller")
 	}
 }
+
+// TestResaleOnCreditAccount: a special reseller on credit in the books
+// sells without bills: the wholesale price goes on its account (no lock),
+// up to a debt limit when one is set (0 = none); an open bill it had
+// becomes a charge when it is put on credit; a refund takes the charge back.
+func TestResaleOnCreditAccount(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "v2.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx := context.Background()
+	_, _ = s.CreateNode(ctx, "n1", "N")
+	_ = s.PutInbound(ctx, "in1", "n1", []byte(`{"protocol":"vless","port":443,"settings":{}}`), true)
+	_ = s.PutCard(ctx, CardInfo{Number: "6037000011112222"})
+	if err := s.PutRepSale(ctx, RepSale{Packages: []RepPackage{{ID: "tb", GB: 1024, Price: 2_500_000, Inbounds: []string{"in1"}}}, WholesaleTB: 1_500_000}); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.PutRep(ctx, Rep{ID: "ali", Name: "Ali", Enabled: true})
+	_ = s.PutCardFor(ctx, "ali", CardInfo{Number: "6037000033334444"})
+	if err := s.PutResaleOwner(ctx, "ali", true, true, 0); err != nil {
+		t.Fatal(err)
+	}
+	order := func(chat int64, name string) RepOrder {
+		o, err := s.CreateRepOrder(ctx, "ali", chat, "C", "", name, "tb")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.AttachRepReceipt(ctx, o.ID, chat, "f"); err != nil {
+			t.Fatal(err)
+		}
+		return o
+	}
+	// Still cash: the first sale is a bill.
+	res, err := s.ApproveRepOrder(ctx, "t", "ali", order(901, "shop-a").ID)
+	if err != nil || res.Bill == 0 || res.Debt != 0 {
+		t.Fatal("a bill while cash", res, err)
+	}
+	// On credit: the open bill moves to the account; no bill is open.
+	if err := s.SetRepFinMode(ctx, "ali", "credit"); err != nil {
+		t.Fatal(err)
+	}
+	if bills, _ := s.RepBills(ctx, "ali", true, 5); len(bills) != 0 {
+		t.Fatalf("bills left open: %+v", bills)
+	}
+	a, _ := s.RepAccountOf(ctx, "ali")
+	if a.Balance != 1_500_000 || a.PanelCharged != 1_500_000 {
+		t.Fatalf("the bill as debt: %+v", a)
+	}
+	// Two more sales without any limit: the account goes on.
+	for i, name := range []string{"shop-b", "shop-c"} {
+		res, err := s.ApproveRepOrder(ctx, "t", "ali", order(int64(902+i), name).ID)
+		if err != nil || res.Debt == 0 || res.Bill != 0 {
+			t.Fatal("a sale on credit", name, res, err)
+		}
+	}
+	if a, _ = s.RepAccountOf(ctx, "ali"); a.Balance != 4_500_000 || len(s.RepCharges(ctx, "ali", 10)) != 3 {
+		t.Fatalf("three panels on the account: %+v", a)
+	}
+	if err := repStopQ(ctx, s.ro, "ali", s.now().Unix()+10*86400); err != nil {
+		t.Fatal("a credit account never locks the sale", err)
+	}
+	// A limit: one more would pass it.
+	_ = s.SetResaleDebtCap(ctx, "ali", 5_000_000)
+	o := order(910, "shop-d")
+	if _, err := s.ApproveRepOrder(ctx, "t", "ali", o.ID); !errors.Is(err, ErrFunds) || !strings.Contains(err.Error(), "the account would pass the debt limit") {
+		t.Fatal("past the limit", err)
+	}
+	_ = s.SetResaleDebtCap(ctx, "ali", 0)
+	if res, err := s.ApproveRepOrder(ctx, "t", "ali", o.ID); err != nil || res.Debt == 0 {
+		t.Fatal("0 is no limit", res, err)
+	}
+	// A refund takes the charge off again.
+	s.refundResale(ctx, "ali", o.ID, 1_500_000, -res.Debt)
+	if a, _ = s.RepAccountOf(ctx, "ali"); a.Balance != 4_500_000 {
+		t.Fatalf("refund: %+v", a)
+	}
+	// The report has the panels and the debt.
+	r, err := s.RepSalesReport(ctx, 30)
+	if err != nil || r.Owed != 4_500_000 {
+		t.Fatalf("report: %+v %v", r, err)
+	}
+	for _, x := range r.Rows {
+		if x.ID == "ali" && (x.Panels != 4 || !x.Credit || !x.Special || x.Balance != 4_500_000 || x.Tab != RepGroupSpecial) {
+			t.Fatalf("ali in the report: %+v", x)
+		}
+	}
+}

@@ -42,7 +42,7 @@ func TestOwnerRepGroups(t *testing.T) {
 	}
 
 	m := step("a:reps", "۳ پنل")
-	for _, btn := range []string{"اعتباری (۱)", "ویژه (۱)", "معمولی (۱)", "زیرمجموعه (۱)"} {
+	for _, btn := range []string{"قدیمی و اعتباری (۱)", "ویژه (۱)", "بدهکارها (۱)", "API (۰)", "ربات اصلی (۰)", "گزارش نماینده‌ها"} {
 		if !hasButton(m.kb, btn) {
 			t.Fatalf("summary has no %q: %s %+v", btn, m.text, m.kb)
 		}
@@ -60,10 +60,10 @@ func TestOwnerRepGroups(t *testing.T) {
 	if m = step("a:rdtok:kid", "پنل مستقل شد"); !strings.Contains(m.text, "فروخته‌شده توسط <b>spec</b>") {
 		t.Fatalf("detached: %s", m.text)
 	}
-	if m = step("a:rmv:plain", "جابه‌جایی"); !hasButton(m.kb, "خرید از ربات") || !hasButton(m.kb, "اعتباری شود") {
+	if m = step("a:rmv:plain", "جابه‌جایی"); !hasButton(m.kb, "ربات اصلی") || !hasButton(m.kb, "اعتباری شود") {
 		t.Fatalf("moves: %+v", m.kb)
 	}
-	step("a:rto:plain:bot", "به دستهٔ 🛒 خرید از ربات رفت")
+	step("a:rto:plain:bot", "به دستهٔ 🛒 ربات اصلی رفت")
 	if m = step("a:rto:plain:under", "زیر کدام نمایندهٔ ویژه"); !hasButton(m.kb, "spec") {
 		t.Fatalf("specials: %+v", m.kb)
 	}
@@ -82,4 +82,20 @@ func TestOwnerRepGroups(t *testing.T) {
 		}
 	}
 	step("a:rc:plain:50:0", "اضافه شد")
+	// The special list has the panels it sold under it; the report and the
+	// debt limit of a special reseller on credit.
+	if m = step("a:rg:special:0", "ویژه"); !strings.Contains(m.text, "└") || !hasButton(m.kb, "└") {
+		t.Fatalf("special list: %s", m.text)
+	}
+	step("a:rrep:7", "گزارش نماینده‌ها")
+	if m = step("a:rv:spec", "سقف بدهی: بدون سقف"); !hasButton(m.kb, "سقف بدهی") {
+		t.Fatalf("debt limit button: %+v", m.kb)
+	}
+	step("a:rdc:spec", "یعنی بدون سقف")
+	b.Handle(ctx, msg(owner, "5000000"))
+	find(t, api.take(), owner, "سقف بدهی: ۵٬۰۰۰٬۰۰۰ تومان")
+	if s.ResaleOf(ctx, "spec").DebtCap != 5_000_000 {
+		t.Fatal("limit not saved")
+	}
+	step("a:rdcset:spec:0", "سقف بدهی: بدون سقف")
 }

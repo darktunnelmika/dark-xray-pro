@@ -17,20 +17,25 @@ import (
 const repsPerPage = 15
 
 var repGroupName = map[string]string{
-	hubcore.RepGroupCredit:  "💳 اعتباری",
+	hubcore.RepGroupCredit:  "💳 بدهکارها",
 	hubcore.RepGroupSpecial: "⭐ ویژه",
-	hubcore.RepGroupBot:     "🛒 خرید از ربات",
-	hubcore.RepGroupNormal:  "💼 معمولی",
+	hubcore.RepGroupBot:     "🛒 ربات اصلی",
+	hubcore.RepGroupAPI:     "🔌 API",
+	hubcore.RepGroupNormal:  "🗂 قدیمی و اعتباری",
 	hubcore.RepGroupUnder:   "🏪 زیرمجموعه",
 }
 
 var repGroupHead = map[string]string{
-	hubcore.RepGroupCredit:  "💳 <b>نماینده‌های اعتباری</b>\nاول کار می‌کنند و بعد پرداخت؛ مصرفشان (با زیرمجموعه‌ها) روی حسابشان می‌آید.",
-	hubcore.RepGroupSpecial: "⭐ <b>نماینده‌های ویژه</b>\nاجازهٔ فروش پنل دارند.",
-	hubcore.RepGroupBot:     "🛒 <b>خرید از ربات</b>\nپنل‌هایی که خودشان از ربات اصلی خریده‌اند.",
-	hubcore.RepGroupNormal:  "💼 <b>نماینده‌های معمولی</b>",
+	hubcore.RepGroupCredit:  "💳 <b>نماینده‌های اعتباری</b>\nاول کار می‌کنند و بعد پرداخت؛ بیشترین بدهی بالا.",
+	hubcore.RepGroupSpecial: "⭐ <b>نماینده‌های ویژه و پنل‌هایی که فروخته‌اند</b>\nاجازهٔ فروش پنل دارند؛ زیر هر کدام پنل‌هایی که فروخته.",
+	hubcore.RepGroupBot:     "🛒 <b>خریداران ربات اصلی</b>\nپنل‌هایی که خودشان از ربات اصلی هاب خریده‌اند.",
+	hubcore.RepGroupAPI:     "🔌 <b>فروخته‌شده با API</b>\nپنل‌هایی که از راه API پارتنر ساخته شده‌اند.",
+	hubcore.RepGroupNormal:  "🗂 <b>نماینده‌های قدیمی و اعتباری</b>\nنماینده‌هایی که دستی ساخته شده‌اند و نماینده‌های اعتباری (جز ویژه‌ها).",
 	hubcore.RepGroupUnder:   "🏪 <b>زیرمجموعه‌ها</b>\nزیرفروشنده‌ها و پنل‌هایی که نماینده‌های ویژه فروخته‌اند.",
 }
+
+// repTabs are the four lists of the summary, in order.
+var repTabs = []string{hubcore.RepGroupNormal, hubcore.RepGroupSpecial, hubcore.RepGroupAPI, hubcore.RepGroupBot}
 
 func repTitle(c hubcore.RepCard) string {
 	t := "<b>" + esc(c.Name) + "</b>"
@@ -47,12 +52,35 @@ func repOn(c hubcore.RepCard) string {
 	return "⏸"
 }
 
-// inGroup reports whether c is listed in group g.
+// inGroup reports whether c is listed in group g. Each top-level panel is
+// in one of the four tabs: a special reseller in ⭐, else one on credit in
+// 🗂 (with the old ones), else its home; the panels under a reseller are
+// listed under it.
 func inGroup(c hubcore.RepCard, g string) bool {
-	if g == hubcore.RepGroupCredit {
+	switch g {
+	case hubcore.RepGroupCredit:
 		return c.Credit
+	case hubcore.RepGroupUnder:
+		return c.Group == hubcore.RepGroupUnder
 	}
-	return c.Group == g
+	if c.Group == hubcore.RepGroupUnder {
+		return false
+	}
+	tab := c.Group
+	if c.Credit && c.Group != hubcore.RepGroupSpecial {
+		tab = hubcore.RepGroupNormal
+	}
+	return tab == g
+}
+
+// tabOf is the list a reseller's card goes back to.
+func tabOf(c hubcore.RepCard) string {
+	for _, g := range append(repTabs, hubcore.RepGroupUnder) {
+		if inGroup(c, g) {
+			return g
+		}
+	}
+	return hubcore.RepGroupNormal
 }
 
 func (b *Bot) repCards(ctx context.Context, chat int64) ([]hubcore.RepCard, bool) {
@@ -64,7 +92,7 @@ func (b *Bot) repCards(ctx context.Context, chat int64) ([]hubcore.RepCard, bool
 	return cards, true
 }
 
-// repsView is the summary: how many in each group, a button for each.
+// repsView is the summary: the four tabs, the debts, a button for each.
 func (b *Bot) repsView(ctx context.Context, chat int64) {
 	cards, ok := b.repCards(ctx, chat)
 	if !ok {
@@ -77,41 +105,77 @@ func (b *Bot) repsView(ctx context.Context, chat int64) {
 	}
 	n := map[string]int{}
 	var owed int64
-	off := 0
+	off, sold, debtors := 0, 0, 0
 	for _, c := range cards {
-		n[c.Group]++
-		if c.Credit {
-			n[hubcore.RepGroupCredit]++
-			owed += max(c.Balance, 0)
+		for _, g := range append(repTabs, hubcore.RepGroupCredit) {
+			if inGroup(c, g) {
+				n[g]++
+			}
+		}
+		if c.Credit && c.Balance > 0 {
+			owed += c.Balance
+			debtors++
+		}
+		if c.Special {
+			sold += len(c.Panels)
 		}
 		if !c.Enabled {
 			off++
 		}
 	}
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "💼 <b>نماینده‌ها</b> — %s پنل\n\n", faInt(int64(len(cards))))
-	fmt.Fprintf(&sb, "💳 اعتباری: <b>%s</b>", faInt(int64(n[hubcore.RepGroupCredit])))
+	fmt.Fprintf(&sb, "💼 <b>نماینده‌ها</b> — %s پنل\n%s", faInt(int64(len(cards))), line)
+	fmt.Fprintf(&sb, "\n🗂 قدیمی و اعتباری: <b>%s</b>", faInt(int64(n[hubcore.RepGroupNormal])))
+	fmt.Fprintf(&sb, "\n⭐ ویژه: <b>%s</b> · %s پنل فروخته", faInt(int64(n[hubcore.RepGroupSpecial])), faInt(int64(sold)))
+	fmt.Fprintf(&sb, "\n🔌 فروخته‌شده با API: <b>%s</b>", faInt(int64(n[hubcore.RepGroupAPI])))
+	fmt.Fprintf(&sb, "\n🛒 خریداران ربات اصلی: <b>%s</b>", faInt(int64(n[hubcore.RepGroupBot])))
 	if owed > 0 {
-		fmt.Fprintf(&sb, " · بدهی کل %s تومان", faMoney(owed))
-	}
-	for _, g := range []string{hubcore.RepGroupSpecial, hubcore.RepGroupBot, hubcore.RepGroupNormal, hubcore.RepGroupUnder} {
-		fmt.Fprintf(&sb, "\n%s: <b>%s</b>", repGroupName[g], faInt(int64(n[g])))
+		fmt.Fprintf(&sb, "\n\n💳 بدهی اعتباری‌ها: <b>%s تومان</b> (%s نفر)", faMoney(owed), faInt(int64(debtors)))
 	}
 	if off > 0 {
 		fmt.Fprintf(&sb, "\n⏸ خاموش: %s", faInt(int64(off)))
 	}
-	sb.WriteString("\n\nیک دسته را بزنید. کارت هر نماینده دکمهٔ «🔀 جابه‌جایی» دارد.")
+	sb.WriteString(tip("یک دسته را بزنید. کارت هر نماینده دکمهٔ «🔀 جابه‌جایی» دارد."))
 	btn := func(g string) Button {
 		return cbBtn(fmt.Sprintf("%s (%s)", repGroupName[g], faInt(int64(n[g]))), "a:rg:"+g+":0")
 	}
 	b.send(ctx, chat, sb.String(), &Keyboard{Rows: [][]Button{
-		row(btn(hubcore.RepGroupCredit), btn(hubcore.RepGroupSpecial)),
-		row(btn(hubcore.RepGroupBot), btn(hubcore.RepGroupNormal)),
-		row(btn(hubcore.RepGroupUnder)),
+		row(btn(hubcore.RepGroupNormal), btn(hubcore.RepGroupSpecial)),
+		row(btn(hubcore.RepGroupAPI), btn(hubcore.RepGroupBot)),
+		row(btn(hubcore.RepGroupCredit), cbBtn("📊 گزارش نماینده‌ها", "a:rrep:30")),
 		newRep, back("a:home")}})
 }
 
-// repGroupView lists one group, a page at a time.
+// repLine is one reseller in a list (indent for one under another).
+func repLine(c hubcore.RepCard, g, indent string) string {
+	var sb strings.Builder
+	sb.WriteString("\n" + indent + repOn(c) + " " + repTitle(c))
+	if g != hubcore.RepGroupCredit && c.Credit {
+		sb.WriteString(" 💳")
+	}
+	sub := "\n" + indent + "   "
+	switch {
+	case g == hubcore.RepGroupCredit:
+		fmt.Fprintf(&sb, "%sبدهی %s تومان · این ماه %s", sub, faMoney(c.Balance), gb(c.MonthBytes))
+	case c.Special:
+		fmt.Fprintf(&sb, "%s%s پنل فروخته · %s کاربر · این ماه %s", sub, faInt(int64(len(c.Panels))), faInt(int64(c.Clients)), gb(c.MonthBytes))
+	case indent != "":
+		kind := "پنل فروخته‌شده"
+		if c.ParentID != "" {
+			kind = "زیرفروشنده"
+		}
+		fmt.Fprintf(&sb, "%s%s · اعتبار %s · %s کاربر", sub, kind, gb(c.VolumeCredit), faInt(int64(c.Clients)))
+	default:
+		fmt.Fprintf(&sb, "%sاعتبار %s · %s کاربر · این ماه %s", sub, gb(c.VolumeCredit), faInt(int64(c.Clients)), gb(c.MonthBytes))
+	}
+	if c.Credit && c.Balance > 0 && g != hubcore.RepGroupCredit {
+		fmt.Fprintf(&sb, " · بدهی %s", faMoney(c.Balance))
+	}
+	return sb.String()
+}
+
+// repGroupView lists one group, a page at a time; under each reseller the
+// panels it sold and its sub-sellers.
 func (b *Bot) repGroupView(ctx context.Context, chat int64, g string, page int) {
 	if repGroupName[g] == "" {
 		b.repsView(ctx, chat)
@@ -140,7 +204,7 @@ func (b *Bot) repGroupView(ctx context.Context, chat int64, g string, page int) 
 		if a.Enabled != z.Enabled {
 			return a.Enabled
 		}
-		if g == hubcore.RepGroupCredit && a.Balance != z.Balance {
+		if (g == hubcore.RepGroupCredit || g == hubcore.RepGroupNormal) && a.Balance != z.Balance {
 			return a.Balance > z.Balance
 		}
 		return a.MonthBytes > z.MonthBytes
@@ -156,6 +220,14 @@ func (b *Bot) repGroupView(ctx context.Context, chat int64, g string, page int) 
 	last := "-"
 	kb := &Keyboard{}
 	var pair []Button
+	add := func(c hubcore.RepCard, prefix string) {
+		pair = append(pair, cbBtn(prefix+repOn(c)+" "+c.Name, "a:rv:"+c.ID))
+		if len(pair) == 2 {
+			kb.Rows = append(kb.Rows, pair)
+			pair = nil
+		}
+	}
+	nested := g != hubcore.RepGroupUnder && g != hubcore.RepGroupCredit
 	for _, c := range shown {
 		if g == hubcore.RepGroupUnder && owner(c) != last {
 			last = owner(c)
@@ -165,28 +237,16 @@ func (b *Bot) repGroupView(ctx context.Context, chat int64, g string, page int) 
 			}
 			fmt.Fprintf(&sb, "\n⭐ <b>زیر %s</b>\n", esc(name))
 		}
-		sb.WriteString("\n" + repOn(c) + " " + repTitle(c))
-		if g != hubcore.RepGroupCredit && c.Credit {
-			sb.WriteString(" 💳")
+		sb.WriteString(repLine(c, g, ""))
+		add(c, "")
+		if !nested {
+			continue
 		}
-		switch g {
-		case hubcore.RepGroupCredit:
-			fmt.Fprintf(&sb, "\n   بدهی %s تومان · این ماه %s", faMoney(c.Balance), gb(c.MonthBytes))
-		case hubcore.RepGroupSpecial:
-			fmt.Fprintf(&sb, "\n   %s پنل فروخته · %s زیرفروشنده · %s کاربر", faInt(int64(len(c.Panels))), faInt(int64(len(c.Subs))), faInt(int64(c.Clients)))
-		case hubcore.RepGroupUnder:
-			kind := "پنل فروخته‌شده"
-			if c.ParentID != "" {
-				kind = "زیرفروشنده"
+		for _, id := range append(append([]string{}, c.Panels...), c.Subs...) {
+			if k, ok := byID[id]; ok {
+				sb.WriteString(repLine(k, g, "    └ "))
+				add(k, "└ ")
 			}
-			fmt.Fprintf(&sb, "\n   %s · اعتبار %s · %s کاربر", kind, gb(c.VolumeCredit), faInt(int64(c.Clients)))
-		default:
-			fmt.Fprintf(&sb, "\n   اعتبار %s · %s کاربر · این ماه %s", gb(c.VolumeCredit), faInt(int64(c.Clients)), gb(c.MonthBytes))
-		}
-		pair = append(pair, cbBtn(repOn(c)+" "+c.Name, "a:rv:"+c.ID))
-		if len(pair) == 2 {
-			kb.Rows = append(kb.Rows, pair)
-			pair = nil
 		}
 	}
 	if len(pair) > 0 {
@@ -235,7 +295,7 @@ func (b *Bot) repCardView(ctx context.Context, chat int64, id, note string) {
 	if !c.Enabled {
 		state = "⏸ خاموش"
 	}
-	fmt.Fprintf(&sb, "💼 %s\n%s · دسته: %s", repTitle(c), state, repGroupName[c.Group])
+	fmt.Fprintf(&sb, "💼 %s\n%s · دسته: %s", repTitle(c), state, repGroupName[tabOf(c)])
 	if c.Credit {
 		sb.WriteString(" · 💳 اعتباری")
 	}
@@ -259,14 +319,23 @@ func (b *Bot) repCardView(ctx context.Context, chat int64, id, note string) {
 	if len(c.Subs) > 0 {
 		fmt.Fprintf(&sb, "\n👥 زیرفروشنده‌ها: %s", esc(strings.Join(c.Subs, "، ")))
 	}
+	capRow := []Button(nil)
+	if c.Credit && c.Special {
+		fmt.Fprintf(&sb, "\n🔒 سقف بدهی: %s", debtCapText(b.Store.ResaleOf(ctx, c.ID).DebtCap))
+		capRow = row(cbBtn("🔒 سقف بدهی", "a:rdc:"+c.ID))
+	}
 	toggle := cbBtn("⏸ خاموش شود", "a:ren:"+c.ID+":0")
 	if !c.Enabled {
 		toggle = cbBtn("▶️ روشن شود", "a:ren:"+c.ID+":1")
 	}
-	b.send(ctx, chat, sb.String(), &Keyboard{Rows: [][]Button{
+	kb := &Keyboard{Rows: [][]Button{
 		row(cbBtn("+۵۰ گیگ", "a:rc:"+c.ID+":50:0"), cbBtn("+۱ واحد", "a:rc:"+c.ID+":0:1")),
-		row(toggle, cbBtn("🔀 جابه‌جایی", "a:rmv:"+c.ID)),
-		back("a:rg:" + c.Group + ":0")}})
+		row(toggle, cbBtn("🔀 جابه‌جایی", "a:rmv:"+c.ID))}}
+	if capRow != nil {
+		kb.Rows = append(kb.Rows, capRow)
+	}
+	kb.Rows = append(kb.Rows, back("a:rg:"+tabOf(c)+":0"))
+	b.send(ctx, chat, sb.String(), kb)
 }
 
 // ownerRepSwitch turns a reseller on, or (after asking) off.
@@ -307,9 +376,9 @@ func (b *Bot) repMoveView(ctx context.Context, chat int64, id string) {
 		fmt.Fprintf(&sb, "\n\nزیرفروشندهٔ <b>%s</b> است. برای رفتن به دستهٔ دیگر، اول پنل مستقل می‌شود؛ اگر %s نمایندهٔ ویژه باشد، زیر همان می‌ماند.", esc(c.ParentID), esc(c.ParentID))
 		kb.Rows = append(kb.Rows, row(cbBtn("🔓 پنل مستقل شود", "a:rdt:"+id)))
 	} else {
-		sb.WriteString("\n\n⭐ ویژه: اجازهٔ فروش پنل می‌گیرد.\n🛒 / 💼: فقط دسته‌اش عوض می‌شود (اگر ویژه یا زیرمجموعه بود، از آن بیرون می‌آید).\n🏪 زیر یک ویژه: فروشندهٔ پنلش آن نماینده می‌شود و از ربات او شارژ می‌کند.\n💳 / 💵: حسابش در بخش مالی اعتباری یا نقدی می‌شود.")
+		sb.WriteString("\n\n⭐ ویژه: اجازهٔ فروش پنل می‌گیرد.\n🛒 / 🗂 / 🔌: فقط دسته‌اش عوض می‌شود (اگر ویژه یا زیرمجموعه بود، از آن بیرون می‌آید).\n🏪 زیر یک ویژه: فروشندهٔ پنلش آن نماینده می‌شود و از ربات او شارژ می‌کند.\n💳 / 💵: حسابش در بخش مالی اعتباری یا نقدی می‌شود.")
 		var opts []Button
-		for _, g := range []string{hubcore.RepGroupSpecial, hubcore.RepGroupBot, hubcore.RepGroupNormal} {
+		for _, g := range []string{hubcore.RepGroupSpecial, hubcore.RepGroupBot, hubcore.RepGroupNormal, hubcore.RepGroupAPI} {
 			if g != c.Group {
 				opts = append(opts, cbBtn(repGroupName[g], "a:rto:"+id+":"+g))
 			}
@@ -319,7 +388,10 @@ func (b *Bot) repMoveView(ctx context.Context, chat int64, id string) {
 			under = "🏪 نمایندهٔ ویژهٔ دیگر"
 		}
 		opts = append(opts, cbBtn(under, "a:rto:"+id+":"+hubcore.RepGroupUnder))
-		kb.Rows = append(kb.Rows, opts[:2], opts[2:])
+		kb.Rows = append(kb.Rows, opts[:2], opts[2:4])
+		if len(opts) > 4 {
+			kb.Rows = append(kb.Rows, opts[4:])
+		}
 		if c.Credit {
 			kb.Rows = append(kb.Rows, row(cbBtn("💵 نقدی شود", "a:rfm:"+id+":cash")))
 		} else {
@@ -408,9 +480,96 @@ func (b *Bot) repFinMode(ctx context.Context, chat int64, id, mode string) {
 		b.send(ctx, chat, "انجام نشد: "+esc(faErr(err)), &Keyboard{Rows: [][]Button{back("a:rv:" + id)}})
 		return
 	}
-	note := "💳 اعتباری شد. برای حساب بدهی، قیمت هر ترابایتش را در پنل ← مالی ← نماینده‌ها بزنید."
+	note := "💳 اعتباری شد. قیمت عمدهٔ پنل‌هایی که می‌فروشد (و فاکتورهای بازش) به حسابش می‌رود. برای مصرف خودش، قیمت هر ترابایت را در پنل ← مالی ← نماینده‌ها بزنید."
 	if mode == "cash" {
 		note = "💵 نقدی شد."
 	}
 	b.repCardView(ctx, chat, id, note)
+}
+
+// debtCapText is a credit reseller's debt limit in words.
+func debtCapText(v int64) string {
+	if v <= 0 {
+		return "بدون سقف"
+	}
+	return faMoney(v) + " تومان"
+}
+
+// setDebtCap sets the most a credit reseller may owe (0 = no limit).
+func (b *Bot) setDebtCap(ctx context.Context, chat int64, rep string, v int64) {
+	if err := b.Store.SetResaleDebtCap(ctx, rep, v); err != nil {
+		b.send(ctx, chat, "انجام نشد: "+esc(faErr(err)), &Keyboard{Rows: [][]Button{back("a:rv:" + rep)}})
+		return
+	}
+	b.repCardView(ctx, chat, rep, "✅ سقف بدهی: "+debtCapText(v))
+}
+
+// repSalesView is the owner's report on the resellers over some days.
+func (b *Bot) repSalesView(ctx context.Context, chat int64, days int) {
+	r, err := b.Store.RepSalesReport(ctx, days)
+	if err != nil {
+		b.send(ctx, chat, "خوانده نشد: "+esc(faErr(err)), &Keyboard{Rows: [][]Button{back("a:reps")}})
+		return
+	}
+	period := map[int]string{1: "امروز", 7: "۷ روز اخیر", 30: "۳۰ روز اخیر", 90: "۹۰ روز اخیر"}[r.Days]
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "📊 <b>گزارش نماینده‌ها</b> · %s\n%s", period, line)
+	t := r.Total
+	fmt.Fprintf(&sb, "\n👥 فروش نماینده‌ها: <b>%s</b> کاربر · %s", faInt(t.Sales), gb(t.Sold))
+	if t.ShopToman > 0 {
+		fmt.Fprintf(&sb, "\n🛒 فروش فروشگاه‌هایشان: %s تومان", faMoney(t.ShopToman))
+	}
+	fmt.Fprintf(&sb, "\n⭐ پنل فروخته ویژه‌ها: <b>%s</b> · %s تومان · سهم شما %s تومان", faInt(t.Panels), faMoney(t.PanelToman), faMoney(t.PanelCost))
+	if r.Owed > 0 {
+		fmt.Fprintf(&sb, "\n💳 بدهی کل اعتباری‌ها: <b>%s تومان</b>", faMoney(r.Owed))
+	}
+	// The ones that sold, the busiest first.
+	shown := 0
+	sb.WriteString("\n\n<b>فروش هر نماینده</b>")
+	for _, x := range r.Rows {
+		if x.Sales == 0 && x.Sold == 0 && x.Panels == 0 {
+			continue
+		}
+		if shown == 20 {
+			sb.WriteString("\n…")
+			break
+		}
+		shown++
+		mark := ""
+		if x.Special {
+			mark = " ⭐"
+		}
+		if x.Credit {
+			mark += " 💳"
+		}
+		fmt.Fprintf(&sb, "\n• <b>%s</b>%s: %s کاربر · %s", esc(x.Name), mark, faInt(x.Sales), gb(x.Sold))
+		if x.Panels > 0 {
+			fmt.Fprintf(&sb, " · %s پنل (%s تومان)", faInt(x.Panels), faMoney(x.PanelToman))
+		}
+	}
+	if shown == 0 {
+		sb.WriteString("\nدر این بازه فروشی نبوده است.")
+	}
+	var debtors []hubcore.RepSaleRow
+	for _, x := range r.Rows {
+		if x.Credit && x.Balance > 0 {
+			debtors = append(debtors, x)
+		}
+	}
+	sort.Slice(debtors, func(i, j int) bool { return debtors[i].Balance > debtors[j].Balance })
+	if len(debtors) > 0 {
+		sb.WriteString("\n\n<b>💳 حساب‌های منفی</b>")
+		for _, x := range debtors {
+			fmt.Fprintf(&sb, "\n• <b>%s</b>: −%s تومان", esc(x.Name), faMoney(x.Balance))
+		}
+	}
+	chip := func(d int, label string) Button {
+		if d == r.Days {
+			label = "• " + label + " •"
+		}
+		return cbBtn(label, "a:rrep:"+strconv.Itoa(d))
+	}
+	b.send(ctx, chat, sb.String(), &Keyboard{Rows: [][]Button{
+		row(chip(1, "امروز"), chip(7, "۷ روز"), chip(30, "۳۰ روز"), chip(90, "۹۰ روز")),
+		back("a:reps")}})
 }

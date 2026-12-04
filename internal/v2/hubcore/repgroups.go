@@ -14,7 +14,8 @@ import (
 //   - special: it may sell panels (rep_resale.allowed)
 //   - under: a sub-seller, or a panel a special reseller sold (sold_by)
 //   - bot: bought in the main bot (or put here by hand)
-//   - normal: the rest
+//   - api: made through the partner API (partner_reps)
+//   - normal: the rest (the old ones, made by hand)
 //
 // and the ones on credit in the books are listed together as well, without
 // leaving their home. The owner moves a panel between homes from the bot;
@@ -24,6 +25,7 @@ const (
 	RepGroupSpecial = "special"
 	RepGroupUnder   = "under"
 	RepGroupBot     = "bot"
+	RepGroupAPI     = "api"
 	RepGroupNormal  = "normal"
 	RepGroupCredit  = "credit" // a list, not a home
 )
@@ -78,6 +80,16 @@ func (s *Store) RepCards(ctx context.Context) ([]RepCard, error) {
 		}
 	}
 	rows.Close()
+	fromAPI := map[string]bool{}
+	if rows, err := s.ro.QueryContext(ctx, `SELECT rep_id FROM partner_reps`); err == nil {
+		for rows.Next() {
+			var id string
+			if rows.Scan(&id) == nil {
+				fromAPI[id] = true
+			}
+		}
+		rows.Close()
+	}
 	subs, panels := map[string][]string{}, map[string][]string{}
 	for _, r := range all {
 		if r.ParentID != "" {
@@ -111,6 +123,8 @@ func (s *Store) RepCards(ctx context.Context) ([]RepCard, error) {
 			c.Group = RepGroupUnder
 		case c.Special:
 			c.Group = RepGroupSpecial
+		case mark == RepGroupAPI || mark == "" && fromAPI[r.ID]:
+			c.Group = RepGroupAPI
 		case mark == RepGroupBot || mark == "" && fromBot[r.ID]:
 			c.Group = RepGroupBot
 		default:
@@ -149,7 +163,7 @@ func (s *Store) MoveRep(ctx context.Context, actor, rep, to, seller string) erro
 			return err
 		}
 		note = "now a special reseller (may sell panels)"
-	case RepGroupBot, RepGroupNormal:
+	case RepGroupBot, RepGroupNormal, RepGroupAPI:
 		if rs.Allowed {
 			if err := s.PutResaleOwner(ctx, rep, false, rs.Credit, rs.PriceTB); err != nil {
 				return err
@@ -163,7 +177,7 @@ func (s *Store) MoveRep(ctx context.Context, actor, rep, to, seller string) erro
 		if err := s.SetSetting(ctx, repGroupKey(rep), to); err != nil {
 			return err
 		}
-		note = map[string]string{RepGroupBot: "listed with the panels bought in the bot", RepGroupNormal: "listed with the ordinary resellers"}[to]
+		note = map[string]string{RepGroupBot: "listed with the panels bought in the bot", RepGroupNormal: "listed with the old resellers", RepGroupAPI: "listed with the panels sold through the API"}[to]
 	case RepGroupUnder:
 		var subs int
 		_ = s.ro.QueryRowContext(ctx, `SELECT COUNT(*) FROM reps WHERE parent_id=?`, rep).Scan(&subs)
@@ -185,7 +199,7 @@ func (s *Store) MoveRep(ctx context.Context, actor, rep, to, seller string) erro
 	default:
 		return fmt.Errorf("%w: unknown group", ErrInvalid)
 	}
-	if to != RepGroupBot && to != RepGroupNormal {
+	if to != RepGroupBot && to != RepGroupNormal && to != RepGroupAPI {
 		_, _ = s.db.ExecContext(ctx, `DELETE FROM settings WHERE key=?`, repGroupKey(rep))
 	}
 	_, _ = s.db.ExecContext(ctx, `INSERT INTO credit_ledger(unix,rep_id,actor,kind,note) VALUES(?,?,?,'adjust',?)`, s.now().Unix(), rep, actor, note)

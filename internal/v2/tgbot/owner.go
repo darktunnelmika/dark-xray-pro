@@ -210,6 +210,17 @@ func (b *Bot) ownerCallback(ctx context.Context, chat int64, data string) bool {
 		b.repDetach(ctx, chat, arg(1), parts[0] == "rdtok")
 	case "rfm": // a:rfm:<rep>:<cash|credit>
 		b.repFinMode(ctx, chat, arg(1), arg(2))
+	case "rrep": // a:rrep:<days>: the resellers' report
+		d, _ := strconv.Atoi(arg(1))
+		b.repSalesView(ctx, chat, d)
+	case "rdc": // a:rdc:<rep>: ask for a credit reseller's debt limit
+		b.setAwait(chat, "rdc:"+arg(1))
+		b.send(ctx, chat, fmt.Sprintf("🔒 <b>سقف بدهی</b> <code>%s</code>\nبیشترین بدهی مجاز را به تومان بفرستید (مثلاً <code>5000000</code>).\n<b>۰</b> یعنی بدون سقف.\n\nالان: %s", esc(arg(1)), debtCapText(b.Store.ResaleOf(ctx, arg(1)).DebtCap)),
+			&Keyboard{Rows: [][]Button{row(cbBtn("♾ بدون سقف", "a:rdcset:"+arg(1)+":0")), back("a:rv:" + arg(1))}})
+	case "rdcset": // a:rdcset:<rep>:<toman>
+		b.takeAwait(chat)
+		v, _ := strconv.ParseInt(arg(2), 10, 64)
+		b.setDebtCap(ctx, chat, arg(1), v)
 	case "bc":
 		b.setAwait(chat, "broadcast")
 		b.send(ctx, chat, "📣 متن پیام همگانی را بفرستید (یا یک عکس با کپشن).\nبرای دکمهٔ لینک، آخرین خط را این‌طور بنویسید:\n<code>[متن دکمه](https://example.com)</code>\nبعد مخاطب را انتخاب می‌کنید و پیش‌نمایش می‌گیرید.", &Keyboard{Rows: [][]Button{back("a:home")}})
@@ -327,6 +338,14 @@ func (b *Bot) ownerInput(ctx context.Context, chat int64, what, text string) boo
 		b.quickSell(ctx, chat, strings.TrimPrefix(what, "qsname:"), strings.TrimSpace(text))
 	case what == "repnew":
 		b.repNewAsk(ctx, chat, text)
+	case strings.HasPrefix(what, "rdc:"):
+		v, ok := parseNum(text)
+		if !ok || v < 0 {
+			b.setAwait(chat, what)
+			b.send(ctx, chat, "❌ یک عدد به تومان بفرستید؛ ۰ یعنی بدون سقف.", &Keyboard{Rows: [][]Button{back("a:rv:" + strings.TrimPrefix(what, "rdc:"))}})
+			return true
+		}
+		b.setDebtCap(ctx, chat, strings.TrimPrefix(what, "rdc:"), v)
 	case what == "find":
 		b.findClients(ctx, chat, text)
 	case what == "broadcast":

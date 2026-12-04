@@ -499,9 +499,16 @@ func (s *Store) OverdueToTell(ctx context.Context) []RepBill {
 }
 
 // chargeResale takes the wholesale price of a sold panel from the reseller:
-// from its wallet, else as a bill when it may owe one and has none open.
-// It returns the bill id (0 = paid from the wallet).
+// from its wallet, else (on credit) onto its account, else as a bill when it
+// may owe one and has none open. It returns the bill id (0 = paid from the
+// wallet; < 0: minus the id of the charge on its credit account).
 func (s *Store) chargeResale(ctx context.Context, rep string, order, cost int64) (int64, error) {
+	onCredit := s.RepFinMode(ctx, rep) == "credit"
+	if onCredit && s.RepWallet(ctx, rep) < cost {
+		if err := s.creditCap(ctx, rep, cost); err != nil {
+			return 0, err
+		}
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
@@ -516,6 +523,13 @@ func (s *Store) chargeResale(ctx context.Context, rep string, order, cost int64)
 		if _, err := tx.ExecContext(ctx, `INSERT INTO rep_wallet(unix,rep_id,delta,note,actor) VALUES(?,?,?,?,?)`, now, rep, -cost, fmt.Sprintf("panel order #%d", order), "system"); err != nil {
 			return 0, err
 		}
+	} else if onCredit {
+		r, err := tx.ExecContext(ctx, `INSERT INTO rep_charges(unix,rep_id,amount,order_id,note,actor) VALUES(?,?,?,?,?,?)`, now, rep, cost, order, fmt.Sprintf("panel order #%d", order), "system")
+		if err != nil {
+			return 0, err
+		}
+		id, _ := r.LastInsertId()
+		bill = -id
 	} else {
 		var credit, open int
 		var debtCap, owed int64
@@ -541,6 +555,10 @@ func (s *Store) chargeResale(ctx context.Context, rep string, order, cost int64)
 
 // refundResale gives back a charge whose panel could not be made.
 func (s *Store) refundResale(ctx context.Context, rep string, order, cost, bill int64) {
+	if bill < 0 {
+		_, _ = s.db.ExecContext(ctx, `DELETE FROM rep_charges WHERE id=?`, -bill)
+		return
+	}
 	if bill != 0 {
 		_, _ = s.db.ExecContext(ctx, `DELETE FROM rep_bills WHERE id=?`, bill)
 		return

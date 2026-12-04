@@ -15,13 +15,14 @@ import (
 // card with a receipt the owner approves (books_debt.go). Resellers that
 // owe more than the owner's threshold are reminded every few days.
 
-// creditAccount is the reseller's account when it is on credit with a price.
+// creditAccount is the reseller's account when it is on credit and has
+// something on it: a price per TB, panels it sold on credit, or payments.
 func (b *Bot) creditAccount(ctx context.Context, rep string) (hubcore.RepAccount, bool) {
 	if b.Seller != "" || b.Store.RepFinMode(ctx, rep) != "credit" {
 		return hubcore.RepAccount{}, false
 	}
 	a, err := b.Store.RepAccountOf(ctx, rep)
-	if err != nil || len(a.Prices) == 0 {
+	if err != nil || len(a.Prices) == 0 && a.PanelCharged == 0 && a.Paid == 0 {
 		return a, false
 	}
 	return a, true
@@ -49,11 +50,24 @@ func (b *Bot) repAccount(ctx context.Context, chat int64, rep, role string) {
 	fmt.Fprintf(&sb, "💳 <b>حساب شما با دارک</b> — %s\n%s", esc(a.Name), line)
 	sb.WriteString(debtLine(a))
 	fmt.Fprintf(&sb, "\n\n📊 <b>این ماه</b>\n• مصرف: %s گیگ\n• مبلغ: %s تومان\n• پرداخت: %s تومان", faGBWhole(a.MonthBytes), faMoney(a.MonthCharged), faMoney(a.MonthPaid))
-	fmt.Fprintf(&sb, "\n\n🏷 قیمت هر ترابایت: <b>%s تومان</b> (هر گیگ %s)", faMoney(a.PerTB), faMoney((a.PerTB+500)/1000))
-	if len(a.Subs) > 0 {
-		sb.WriteString("\nمصرف زیرفروشنده‌های شما هم روی همین حساب است.")
+	if a.MonthPanelCharged > 0 {
+		fmt.Fprintf(&sb, "\n• پنل‌های فروخته (قیمت عمده): %s تومان", faMoney(a.MonthPanelCharged))
 	}
-	fmt.Fprintf(&sb, "\n📅 از %s تا امروز: %s گیگ مصرف، %s تومان، پرداخت‌شده %s تومان", faDate(dayUnix(a.Prices[0].From)), faGBWhole(a.Bytes), faMoney(a.Charged), faMoney(a.Paid))
+	if len(a.Prices) > 0 {
+		fmt.Fprintf(&sb, "\n\n🏷 قیمت هر ترابایت: <b>%s تومان</b> (هر گیگ %s)", faMoney(a.PerTB), faMoney((a.PerTB+500)/1000))
+		if len(a.Subs) > 0 {
+			sb.WriteString("\nمصرف زیرفروشنده‌های شما هم روی همین حساب است.")
+		}
+		fmt.Fprintf(&sb, "\n📅 از %s تا امروز: %s گیگ مصرف، %s تومان، پرداخت‌شده %s تومان", faDate(dayUnix(a.Prices[0].From)), faGBWhole(a.Bytes), faMoney(a.Charged), faMoney(a.Paid))
+	} else {
+		fmt.Fprintf(&sb, "\n\n📅 تا امروز: %s تومان، پرداخت‌شده %s تومان", faMoney(a.Charged), faMoney(a.Paid))
+	}
+	if ch := b.Store.RepCharges(ctx, rep, 5); len(ch) > 0 {
+		sb.WriteString("\n\n🏪 <b>آخرین پنل‌های فروخته</b>")
+		for _, c := range ch {
+			fmt.Fprintf(&sb, "\n• %s — %s تومان (سفارش #%s)", faDate(c.Unix), faMoney(c.Amount), faInt(c.Order))
+		}
+	}
 	if pays := b.Store.RepPayments(ctx, rep, 3); len(pays) > 0 {
 		sb.WriteString("\n\n🧾 <b>آخرین پرداخت‌ها</b>")
 		for _, p := range pays {

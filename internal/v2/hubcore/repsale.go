@@ -311,6 +311,7 @@ type RepOrderResult struct {
 	Password string
 	Units    int64   // unlimited units that were added
 	Bill     int64   // a resale paid by a bill: its id (0 = from the wallet)
+	Debt     int64   // a resale on the reseller's credit account: the charge's id
 	Wallet   int64   // a wallet top-up: the balance after it
 	Settled  []int64 // a wallet top-up: bills it paid
 	// Converted: the top-up made a trial panel a normal one (reptrial.go).
@@ -356,7 +357,11 @@ func (s *Store) ApproveRepOrder(ctx context.Context, actor, seller string, id in
 		if err != nil {
 			return undo(err)
 		}
-		res.Bill = bill
+		if bill < 0 {
+			res.Debt = -bill
+		} else {
+			res.Bill = bill
+		}
 		undo = func(e error) (RepOrderResult, error) {
 			s.refundResale(ctx, o.Seller, o.ID, o.Cost, bill)
 			_, _ = s.db.ExecContext(ctx, `UPDATE rep_orders SET status='pending', decided_unix=0, decided_by='' WHERE id=?`, id)

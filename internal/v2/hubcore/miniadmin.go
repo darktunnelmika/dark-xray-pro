@@ -881,4 +881,5 @@ func registerMiniAdmin(mux *http.ServeMux, s *Store, base func(*http.Request) st
 	registerMiniAdmin3(mux, s, mgr, deny, read)
 	registerMiniAdmin6(mux, s, mgr, deny, read, base)
 	registerDesk(mux, s, mgr, deny, read)
+	registerRepSalesReport(mux, s, mgr, deny)
 }

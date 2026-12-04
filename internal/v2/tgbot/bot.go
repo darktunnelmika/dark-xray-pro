@@ -508,6 +508,10 @@ func (b *Bot) onMessage(ctx context.Context, m *Message) {
 			b.repWallet(ctx, chat)
 			return
 		}
+		if text == "/start acct" && b.Seller == "" {
+			b.repAccount(ctx, chat, rep, role)
+			return
+		}
 		if (text == "/start" || text == "/help" || text == "/admin" || text == "/panel") && b.repMode(ctx, chat) {
 			b.repHome(ctx, chat, rep, role)
 			if text == "/start" {

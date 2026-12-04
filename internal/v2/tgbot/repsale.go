@@ -473,7 +473,12 @@ func (b *Bot) repSaleDecide(ctx context.Context, chat, id int64, approve bool) {
 	if err != nil {
 		msg := "تحویل نشد: " + esc(faErr(err))
 		var kb *Keyboard
-		if errors.Is(err, hubcore.ErrFunds) {
+		if errors.Is(err, hubcore.ErrFunds) && strings.Contains(err.Error(), "the account would pass the debt limit") {
+			o, _ := b.Store.RepOrderByID(ctx, id)
+			msg = fmt.Sprintf("⛔️ <b>سقف بدهی حساب اعتباری شما پر شده است.</b>\nسقف: <b>%s تومان</b>\nقیمت عمدهٔ این سفارش: <b>%s تومان</b>\n\nبخشی از بدهی را بپردازید یا کیف پول را شارژ کنید، بعد دوباره «تأیید» را بزنید. سفارش منتظر می‌ماند.",
+				faMoney(b.Store.ResaleOf(ctx, b.Seller).DebtCap), faMoney(o.Cost))
+			kb = b.walletLinkKB(ctx)
+		} else if errors.Is(err, hubcore.ErrFunds) {
 			o, _ := b.Store.RepOrderByID(ctx, id)
 			msg = fmt.Sprintf("⛔️ <b>موجودی کیف پول شما در پنل اصلی کافی نیست.</b>\nقیمت عمدهٔ این سفارش: <b>%s تومان</b>\nموجودی شما: <b>%s تومان</b>\n\nاول کیف پول را شارژ کنید، بعد دوباره «تأیید» را بزنید. سفارش منتظر می‌ماند.",
 				faMoney(o.Cost), faMoney(b.Store.RepWallet(ctx, b.Seller)))
@@ -506,7 +511,13 @@ func (b *Bot) repSaleDecide(ctx context.Context, chat, id int64, approve bool) {
 	if o.Seller != "" {
 		pay := fmt.Sprintf("قیمت عمده (%s تومان) از کیف پول شما کم شد.", faMoney(o.Cost))
 		var kb *Keyboard
-		if res.Bill != 0 {
+		if res.Debt != 0 {
+			pay = fmt.Sprintf("💳 قیمت عمده (<b>%s تومان</b>) به حساب اعتباری شما اضافه شد.", faMoney(o.Cost))
+			if a, err := b.Store.RepAccountOf(ctx, o.Seller); err == nil {
+				pay += debtLine(a)
+			}
+			kb = b.walletLinkKB(ctx)
+		} else if res.Bill != 0 {
 			pay = fmt.Sprintf("⚠️ موجودی کیف پول کافی نبود؛ <b>فاکتور #%s</b> به مبلغ <b>%s تومان</b> صادر شد و تا <b>۲۴ ساعت</b> باید پرداخت شود. بعد از مهلت، فروش و ساخت کاربر تا پرداخت قفل می‌شود.", faInt(res.Bill), faMoney(o.Cost))
 			kb = b.walletLinkKB(ctx)
 		}
