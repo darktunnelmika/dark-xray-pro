@@ -304,7 +304,7 @@ func TestResaleOnCreditAccount(t *testing.T) {
 		t.Fatal("past the limit", err)
 	}
 	_ = s.SetResaleDebtCap(ctx, "ali", 0)
-	if res, err := s.ApproveRepOrder(ctx, "t", "ali", o.ID); err != nil || res.Debt == 0 {
+	if res, err = s.ApproveRepOrder(ctx, "t", "ali", o.ID); err != nil || res.Debt == 0 {
 		t.Fatal("0 is no limit", res, err)
 	}
 	// A refund takes the charge off again.
