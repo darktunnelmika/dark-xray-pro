@@ -220,7 +220,7 @@ details.fold > * + * { margin-block-start: 8px; }
 /* the composer, fixed at the bottom (the bottom bar hides in the chat) */
 html.desk-chat .tabs { display: none; }
 html.desk-chat body { padding-block-end: calc(150px + env(safe-area-inset-bottom)); }
-.dk-compose { position: fixed; inset-inline: 0; inset-block-end: 0; z-index: 20; display: grid; gap: 8px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+.dk-compose { position: fixed; inset-inline: 0; inset-block-end: 0; z-index: 9; display: grid; gap: 8px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
   background: color-mix(in oklab, var(--bg) 88%, transparent); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border-block-start: 1px solid var(--line); }
 .dk-sugg-bar { display: flex; gap: 8px; }
 .dk-sugg-btn { flex: 1; display: flex; align-items: center; gap: 8px; padding: 9px 14px; border-radius: 99px; border: 1.5px solid color-mix(in oklab, #eab308 60%, transparent);
@@ -244,3 +244,8 @@ html.desk-chat body { padding-block-end: calc(150px + env(safe-area-inset-bottom
 .urow.kid { margin-inline-start: 18px; inline-size: calc(100% - 18px); border-style: dashed; }
 .dk-n.muted-n { background: var(--surface-2); color: var(--muted); }
 .u-top .pill.bad { color: var(--bad); border-color: color-mix(in oklab, var(--bad) 45%, transparent); }
+
+/* a sheet (close the ticket, a message's options) sits over the composer */
+body:has(.sheet-back) .dk-compose { display: none; }
+.dk-head .iconbtn { flex: none; inline-size: 40px; block-size: 40px; border-radius: 50%; }
+.dk-head .iconbtn svg { inline-size: 20px; block-size: 20px; }
