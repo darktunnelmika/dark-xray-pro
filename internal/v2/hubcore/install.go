@@ -57,6 +57,13 @@ func (s *Store) NewInstallToken(ctx context.Context, id string) (string, error) 
 	if err != nil {
 		return "", err
 	}
+	// The new install's agent numbers its usage batches from 1 again; with
+	// the old server's number kept, every new batch would look like a repeat
+	// and be dropped. The old server can no longer report (its token just
+	// changed), so count what it already sent and start over.
+	if err := s.restartUsageSeq(ctx, id); err != nil {
+		return "", err
+	}
 	tok := randomHex(24)
 	_, err = s.db.ExecContext(ctx, `INSERT INTO node_installs(token_sha256,node_id,node_token,expires_unix) VALUES(?,?,?,?)`,
 		hashToken(tok), id, nodeTok, s.now().Add(installTTL).Unix())

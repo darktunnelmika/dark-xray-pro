@@ -93,6 +93,27 @@ func (s *Store) ApplyUsage(ctx context.Context, nodeID string, b wire.UsageBatch
 	return wire.UsageAck{Seq: seq}, nil
 }
 
+// restartUsageSeq starts a node's batch numbering over, for a new install
+// whose agent counts from 1. What the old install already sent is applied
+// first; the numbers go back to 0 only once its inbox is empty.
+func (s *Store) restartUsageSeq(ctx context.Context, nodeID string) error {
+	mu := s.usageLock(nodeID)
+	mu.Lock()
+	defer mu.Unlock()
+	if err := s.drainUsage(ctx, nodeID); err != nil {
+		return err
+	}
+	r, err := s.db.ExecContext(ctx, `UPDATE nodes SET usage_seq=0, applied_seq=0
+WHERE id=? AND NOT EXISTS(SELECT 1 FROM usage_inbox WHERE node_id=?)`, nodeID, nodeID)
+	if err != nil {
+		return err
+	}
+	if n, _ := r.RowsAffected(); n != 1 {
+		return fmt.Errorf("node %s: usage inbox not empty after applying it", nodeID)
+	}
+	return nil
+}
+
 // acceptUsage stores the batch in the inbox (step 1) and returns the
 // sequence to acknowledge.
 func (s *Store) acceptUsage(ctx context.Context, nodeID string, b wire.UsageBatch) (uint64, error) {
