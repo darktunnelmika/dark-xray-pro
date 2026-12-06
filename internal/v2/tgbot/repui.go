@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha1"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"regexp"
 	"sort"
@@ -280,6 +281,9 @@ func (b *Bot) repCallback(ctx context.Context, chat int64, data string) bool {
 		b.repBotCallback(ctx, chat, rep, role, parts[0])
 	case "grow", "inv", "reqon", "reqoff": // invite link and requests (repgrow.go)
 		b.repGrowMenu(ctx, chat, rep, role, parts[0])
+	case "bill", "billok": // the panel's type: by volume or by traffic
+		b.takeAwait(chat)
+		b.repBilling(ctx, chat, rep, role, parts[0], arg(1))
 	case "acct": // a credit reseller's account with the owner (repdebt.go)
 		b.takeAwait(chat)
 		b.repAccount(ctx, chat, rep, role)
@@ -483,7 +487,7 @@ func (b *Bot) repCallback(ctx context.Context, chat int64, data string) bool {
 		if deny("credit") {
 			return true
 		}
-		b.repCredit(ctx, chat, rep)
+		b.repCredit(ctx, chat, rep, role)
 	case "adm":
 		if deny("admins") {
 			return true
@@ -784,7 +788,7 @@ func (b *Bot) repClient(ctx context.Context, chat int64, rep, role, email string
 	b.send(ctx, chat, b.clientCard(c), kb)
 }
 
-func (b *Bot) repCredit(ctx context.Context, chat int64, rep string) {
+func (b *Bot) repCredit(ctx context.Context, chat int64, rep, role string) {
 	ov, _ := b.Store.RepOverviews(ctx, rep, false)
 	if len(ov) == 0 {
 		b.send(ctx, chat, "گزارشی نیست.", repBackKB)
@@ -796,7 +800,56 @@ func (b *Bot) repCredit(ctx context.Context, chat int64, rep string) {
 	if o.UsedBytes-o.UsedHere > 1<<30 { // moved here with usage from another panel
 		text += "\n🏠 مصرف در این پنل: " + gb(o.UsedHere)
 	}
-	b.send(ctx, chat, text, repBackKB)
+	usage := b.Store.RepUsageBilling(ctx, rep)
+	text += "\n\n⚙️ نوع پنل: <b>" + billingWord(usage) + "</b>"
+	kb := &Keyboard{}
+	if role == "owner" || role == "manager" {
+		kb.Rows = append(kb.Rows, []Button{repBtn("⚙️ تغییر نوع پنل", "bill")})
+	}
+	kb.Rows = append(kb.Rows, []Button{repBtn("🏠 داشبورد", "home")})
+	b.send(ctx, chat, text, kb)
+}
+
+// repBilling shows a panel's type and switches it (R:bill, R:bill:u|v,
+// R:billok:u|v): by volume or by its users' traffic (repusage.go).
+func (b *Bot) repBilling(ctx context.Context, chat int64, rep, role, step, to string) {
+	if role != "owner" && role != "manager" {
+		b.send(ctx, chat, "فقط مالک یا مدیر پنل نوع پنل را عوض می‌کند.", repBackKB)
+		return
+	}
+	usage := b.Store.RepUsageBilling(ctx, rep)
+	if step == "billok" {
+		out, err := b.Store.SetRepUsageBilling(ctx, "tg:"+strconv.FormatInt(chat, 10), rep, to == "u")
+		if err != nil {
+			msg := "انجام نشد: " + esc(faErr(err))
+			if errors.Is(err, hubcore.ErrCredit) {
+				msg = "⛔️ اعتبار کافی نیست: برای برگشت به حالت حجمی، حجم مصرف‌نشدهٔ کاربرهای فعال دوباره از اعتبار کم می‌شود. اول پنل را شارژ کنید."
+			}
+			b.send(ctx, chat, msg, &Keyboard{Rows: [][]Button{{repBtn("« بازگشت", "cr")}}})
+			return
+		}
+		msg := "✅ نوع پنل شد: <b>" + billingWord(out.Usage) + "</b>"
+		if out.BackGB > 0 {
+			msg += fmt.Sprintf("\n↩️ %s گیگ حجم مصرف‌نشدهٔ کاربرهای فعال به اعتبار برگشت.", faNum(strconv.FormatFloat(out.BackGB, 'f', -1, 64)))
+		}
+		if out.TakenGB > 0 {
+			msg += fmt.Sprintf("\n➖ %s گیگ حجم مصرف‌نشدهٔ کاربرهای فعال از اعتبار کم شد.", faNum(strconv.FormatFloat(out.TakenGB, 'f', -1, 64)))
+		}
+		b.send(ctx, chat, msg, &Keyboard{Rows: [][]Button{{repBtn("💳 اعتبار و گزارش", "cr"), repBtn("🏠 داشبورد", "home")}}})
+		return
+	}
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "⚙️ <b>نوع پنل</b>\n%s\nالان: <b>%s</b>\n\n", line, billingWord(usage))
+	sb.WriteString("📦 <b>حجمی:</b> هر کاربری که می‌سازید، کل حجمش همان لحظه از اعتبار کم می‌شود.\n\n")
+	sb.WriteString("📊 <b>مصرفی:</b> ساختن کاربر چیزی کم نمی‌کند؛ فقط ترافیکی که کاربرها واقعاً مصرف می‌کنند کم می‌شود. با تمام شدن اعتبار، فروش بسته و کاربرها قطع می‌شوند تا شارژ کنید.\n")
+	next, label := "u", "📊 مصرفی شود"
+	if usage {
+		next, label = "v", "📦 حجمی شود"
+		sb.WriteString(tip("با برگشت به حجمی، حجم مصرف‌نشدهٔ کاربرهای فعال دوباره از اعتبار کم می‌شود."))
+	} else {
+		sb.WriteString(tip("با رفتن به مصرفی، حجم مصرف‌نشدهٔ کاربرهای فعال به اعتبار برمی‌گردد."))
+	}
+	b.send(ctx, chat, sb.String(), &Keyboard{Rows: [][]Button{{repBtn(label, "billok:"+next)}, {repBtn("« بازگشت", "cr")}}})
 }
 
 func (b *Bot) repAdmins(ctx context.Context, chat int64, rep string) {

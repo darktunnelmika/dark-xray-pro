@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"strconv"
 	"strings"
 )
 
@@ -36,7 +38,12 @@ func (s *Store) ensureRepSaleSchema() error {
 		return err
 	}
 	// The package as it was when ordered: later edits do not change a paid order.
-	return s.addColumn("rep_orders", "terms", "TEXT NOT NULL DEFAULT ''")
+	if err := s.addColumn("rep_orders", "terms", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
+	// How a new panel pays for what it sells: "" by volume (the default),
+	// "usage" by its users' traffic (repusage.go). The buyer picks it.
+	return s.addColumn("rep_orders", "billing", "TEXT NOT NULL DEFAULT ''")
 }
 
 // RepPackage is one thing on sale: GB of volume credit for a price in toman,
@@ -154,17 +161,18 @@ type RepOrder struct {
 	Price     int64      `json:"price"`
 	Status    string     `json:"status"`
 	Receipt   string     `json:"receipt,omitempty"`
-	Terms     RepPackage `json:"terms"`  // the package as ordered
-	Seller    string     `json:"seller"` // "" = sold by the owner; else the reseller whose bot sold it
-	Cost      int64      `json:"cost"`   // what that reseller pays the owner
+	Terms     RepPackage `json:"terms"`   // the package as ordered
+	Seller    string     `json:"seller"`  // "" = sold by the owner; else the reseller whose bot sold it
+	Cost      int64      `json:"cost"`    // what that reseller pays the owner
+	Billing   string     `json:"billing"` // a new panel: "" by volume, "usage" by traffic
 }
 
-const repOrderCols = `id,unix,chat_id,buyer_name,kind,rep_id,package,gb,price,status,receipt,terms,seller,cost`
+const repOrderCols = `id,unix,chat_id,buyer_name,kind,rep_id,package,gb,price,status,receipt,terms,seller,cost,billing`
 
 func scanRepOrder(r interface{ Scan(...any) error }) (RepOrder, error) {
 	var o RepOrder
 	var terms string
-	err := r.Scan(&o.ID, &o.Unix, &o.Chat, &o.BuyerName, &o.Kind, &o.RepID, &o.Package, &o.GB, &o.Price, &o.Status, &o.Receipt, &terms, &o.Seller, &o.Cost)
+	err := r.Scan(&o.ID, &o.Unix, &o.Chat, &o.BuyerName, &o.Kind, &o.RepID, &o.Package, &o.GB, &o.Price, &o.Status, &o.Receipt, &terms, &o.Seller, &o.Cost, &o.Billing)
 	if errors.Is(err, sql.ErrNoRows) {
 		return o, ErrNotFound
 	}
@@ -431,6 +439,12 @@ func (s *Store) ApproveRepOrder(ctx context.Context, actor, seller string, id in
 		if pol, err := s.RepPolicyOf(ctx, o.RepID); err == nil && !pol.AllowUnlimited {
 			units = 0
 		}
+		// The way the buyer chose to pay for what it sells.
+		if o.Billing == "usage" {
+			if _, err := s.SetRepUsageBilling(ctx, actor, o.RepID, true); err != nil {
+				return res, fmt.Errorf("the panel %s was created but is not on usage billing: %w", o.RepID, err)
+			}
+		}
 	} else if pol, err := s.RepPolicyOf(ctx, o.RepID); err != nil || !pol.AllowUnlimited {
 		units = 0 // a top-up never changes what a panel may sell
 	}
@@ -461,6 +475,23 @@ func (s *Store) ApproveRepOrder(ctx context.Context, actor, seller string, id in
 		}
 	}
 	return res, nil
+}
+
+// SetRepOrderBilling picks how a new panel the chat is buying pays for what
+// it sells (usage: by traffic; else by volume), until the order is decided.
+func (s *Store) SetRepOrderBilling(ctx context.Context, id, chat int64, usage bool) error {
+	v := ""
+	if usage {
+		v = "usage"
+	}
+	r, err := s.db.ExecContext(ctx, `UPDATE rep_orders SET billing=? WHERE id=? AND chat_id=? AND kind='new' AND status IN ('await_receipt','pending')`, v, id, chat)
+	if err != nil {
+		return err
+	}
+	if n, _ := r.RowsAffected(); n != 1 {
+		return fmt.Errorf("%w: this order cannot change any more", ErrInvalid)
+	}
+	return nil
 }
 
 // RejectRepOrder closes an order without delivering anything.
@@ -515,4 +546,43 @@ WHERE o.chat_id=? AND o.kind='new' AND o.status='approved' AND r.enabled=1 ORDER
 		}
 	}
 	return out
+}
+
+// registerPanelBilling: a panel's owner or manager switches how the panel
+// pays for what it sells (GET/POST /app/api/m/billing).
+func registerPanelBilling(mux *http.ServeMux, s *Store,
+	mgr func(http.ResponseWriter, *http.Request) (miniMgr, bool), read func(http.ResponseWriter, *http.Request, any) bool) {
+	mayRun := func(w http.ResponseWriter, m miniMgr) bool {
+		if m.Owner || m.Role != "owner" && m.Role != "manager" {
+			http.Error(w, "فقط مالک یا مدیر پنل نوع پنل را عوض می‌کند.", http.StatusForbidden)
+			return false
+		}
+		return true
+	}
+	mux.HandleFunc("GET /app/api/m/billing", func(w http.ResponseWriter, r *http.Request) {
+		m, ok := mgr(w, r)
+		if !ok || !mayRun(w, m) {
+			return
+		}
+		u, _ := s.RepUsageOf(r.Context(), m.Seller)
+		reply(w, map[string]any{"usage": s.RepUsageBilling(r.Context(), m.Seller), "state": u}, nil)
+	})
+	mux.HandleFunc("POST /app/api/m/billing", func(w http.ResponseWriter, r *http.Request) {
+		m, ok := mgr(w, r)
+		if !ok || !mayRun(w, m) {
+			return
+		}
+		var in struct {
+			Usage bool `json:"usage"`
+		}
+		if !read(w, r, &in) {
+			return
+		}
+		out, err := s.SetRepUsageBilling(r.Context(), "tg:"+strconv.FormatInt(m.Chat, 10), m.Seller, in.Usage)
+		if err != nil {
+			miniErr(w, err)
+			return
+		}
+		reply(w, out, nil)
+	})
 }

@@ -323,3 +323,66 @@ func TestResaleOnCreditAccount(t *testing.T) {
 		}
 	}
 }
+
+// TestPanelBillingChoice: the buyer picks the new panel's type before it is
+// decided; approving makes it so; the panel switches later; a top-up and a
+// decided order cannot change it.
+func TestPanelBillingChoice(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "v2.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx := context.Background()
+	_, _ = s.CreateNode(ctx, "n1", "N")
+	_ = s.PutInbound(ctx, "in1", "n1", []byte(`{"protocol":"vless","port":443,"settings":{}}`), true)
+	_ = s.PutCard(ctx, CardInfo{Number: "6037000011112222"})
+	if err := s.PutRepSale(ctx, RepSale{Enabled: true, Packages: []RepPackage{{ID: "tb", GB: 1024, Price: 1_600_000, Inbounds: []string{"in1"}}}}); err != nil {
+		t.Fatal(err)
+	}
+	buy := func(chat int64, name string, usage bool) RepOrder {
+		o, err := s.CreateRepOrder(ctx, "", chat, "C", "", name, "tb")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.SetRepOrderBilling(ctx, o.ID, chat, usage); err != nil {
+			t.Fatal(err)
+		}
+		if s.SetRepOrderBilling(ctx, o.ID, chat+1, usage) == nil {
+			t.Fatal("another chat changed the order")
+		}
+		if _, err := s.AttachRepReceipt(ctx, o.ID, chat, "f"); err != nil {
+			t.Fatal(err)
+		}
+		return o
+	}
+	o := buy(801, "use-shop", true)
+	if _, err := s.ApproveRepOrder(ctx, "owner", "", o.ID); err != nil {
+		t.Fatal(err)
+	}
+	if !s.RepUsageBilling(ctx, "use-shop") || s.RepCredit(ctx, "use-shop") != 1024<<30 {
+		t.Fatalf("usage panel: %v %d", s.RepUsageBilling(ctx, "use-shop"), s.RepCredit(ctx, "use-shop"))
+	}
+	if s.SetRepOrderBilling(ctx, o.ID, 801, false) == nil {
+		t.Fatal("a decided order changed")
+	}
+	o2 := buy(802, "vol-shop", false)
+	if _, err := s.ApproveRepOrder(ctx, "owner", "", o2.ID); err != nil {
+		t.Fatal(err)
+	}
+	if s.RepUsageBilling(ctx, "vol-shop") {
+		t.Fatal("a volume panel on usage")
+	}
+	// The panel switches itself later.
+	if out, err := s.SetRepUsageBilling(ctx, "tg:802", "vol-shop", true); err != nil || !out.Changed || !s.RepUsageBilling(ctx, "vol-shop") {
+		t.Fatal("switch", out, err)
+	}
+	// A top-up keeps the type and cannot pick one.
+	tp, err := s.CreateRepOrder(ctx, "", 801, "C", "use-shop", "", "tb")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.SetRepOrderBilling(ctx, tp.ID, 801, false) == nil {
+		t.Fatal("a top-up picked a type")
+	}
+}

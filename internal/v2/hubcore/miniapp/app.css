@@ -565,3 +565,6 @@ svg.st-map { display: block; inline-size: 100%; block-size: auto; margin-block: 
 .pt-buy { display: flex; align-items: center; justify-content: center; gap: 5px; inline-size: 100%; margin-block-start: 6px; padding: 8px; border-radius: 12px; background: linear-gradient(135deg, var(--ion), var(--ion-2, var(--ion))); color: var(--on-ion, #04110c); font-weight: 800; font-size: 13.5px; }
 .pt-buy svg { inline-size: 16px; block-size: 16px; }
 .tabs button { padding-inline: 1px; font-size: 11px; }
+.bill-box { display: grid; gap: 6px; margin-block: 8px; }
+.bill-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.bill-pick .chip { justify-content: center; padding-block: 10px; }

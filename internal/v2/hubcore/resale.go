@@ -712,9 +712,20 @@ func resaleRoutes(s *Store, mux *docMux, guard, member func(http.HandlerFunc) ht
 // (target "" and name) or a top-up of one of its panels, paid like a bot
 // sale from its wallet or a bill.
 func (s *Store) SellPanel(ctx context.Context, actor, rep, target, name, buyer, pkgID string) (RepOrderResult, error) {
+	return s.SellPanelAs(ctx, actor, rep, target, name, buyer, pkgID, false)
+}
+
+// SellPanelAs is SellPanel with the new panel's type (usage: it pays by its
+// users' traffic).
+func (s *Store) SellPanelAs(ctx context.Context, actor, rep, target, name, buyer, pkgID string, usage bool) (RepOrderResult, error) {
 	o, err := s.createRepOrder(ctx, rep, 0, buyer, target, name, pkgID, true)
 	if err != nil {
 		return RepOrderResult{}, err
+	}
+	if usage && o.Kind == "new" {
+		if _, err := s.db.ExecContext(ctx, `UPDATE rep_orders SET billing='usage' WHERE id=?`, o.ID); err != nil {
+			return RepOrderResult{}, err
+		}
 	}
 	res, err := s.ApproveRepOrder(ctx, actor, rep, o.ID)
 	if err != nil {

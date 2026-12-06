@@ -944,12 +944,32 @@ function claimTrial() {
     h("div", { class: "row" }, go, btn("انصراف", "", () => close())));
 }
 
+// BILLING_INFO says how each panel type pays for what it sells.
+const BILLING_INFO = {
+  volume: ["📦 حجمی", "هر کاربری که می‌سازی، کل حجمش همان لحظه از اعتبار کم می‌شود."],
+  usage: ["📊 مصرفی", "ساختن کاربر چیزی کم نمی‌کند؛ فقط ترافیکی که کاربرها واقعاً مصرف می‌کنند کم می‌شود. با تمام شدن اعتبار، فروش بسته و کاربرها قطع می‌شوند تا شارژ کنی."],
+};
+
+// billingPick is the two panel types side by side; get() is the one picked.
+function billingPick(start) {
+  let v = start || "volume";
+  const info = h("p", { class: "muted small" });
+  const box = h("div", { class: "bill-pick" });
+  const draw = () => {
+    box.replaceChildren(...Object.entries(BILLING_INFO).map(([k, [label]]) => h("button", { class: `chip ${v === k ? "on" : ""}`, onclick: () => { v = k; tap(); draw(); } }, label)));
+    info.textContent = BILLING_INFO[v][1];
+  };
+  draw();
+  return { el: h("div", { class: "bill-box" }, h("div", { class: "muted small" }, "نوع پنل (بعداً هم قابل تغییر است):"), box, info), get: () => v };
+}
+
 function buyPanel(p) {
   const name = h("input", { dir: "ltr", placeholder: "مثلاً ali-shop", autocapitalize: "off", autocomplete: "off", spellcheck: "false", "aria-label": "نام کاربری پنل" });
+  const bill = billingPick();
   const go = btn("ثبت سفارش", "primary", async () => {
     go.disabled = true;
     try {
-      const r = await api("POST", "panel", { package: p.id, name: name.value.trim().toLowerCase() });
+      const r = await api("POST", "panel", { package: p.id, name: name.value.trim().toLowerCase(), billing: bill.get() === "usage" ? "usage" : "" });
       close(); haptic("success");
       const done = sheet(h("h2", {}, `سفارش پنل #${num(r.id)} ثبت شد`), h("p", { class: "muted small" }, "نام کاربری پنل: ", ltr(r.username)),
         r.card && r.card.number ? cardBox(r.price, r.card) : h("div", { class: "pay" }, "پشتیبانی برای پرداخت با شما تماس می‌گیرد."),
@@ -959,7 +979,7 @@ function buyPanel(p) {
   const close = sheet(h("h2", {}, "خرید پنل نمایندگی"),
     h("div", { class: "summary" }, h("div", {}, p.name), h("div", { class: "muted small" }, `${num(p.gb)} گیگ اعتبار · `, p.base > p.price ? h("s", {}, toman(p.base)) : null, ` ${toman(p.price)} تومان`)),
     h("p", { class: "muted small" }, "یک نام کاربری انگلیسی برای پنل بنویسید (حروف کوچک و عدد، ۳ تا ۲۴ حرف)."),
-    h("div", { class: "field" }, name), h("div", { class: "row" }, go, btn("انصراف", "", () => close())));
+    h("div", { class: "field" }, name), bill.el, h("div", { class: "row" }, go, btn("انصراف", "", () => close())));
 }
 
 // ---------- guide: connecting, support and the tour ----------

@@ -135,6 +135,16 @@ func (b *Bot) repSaleCallback(ctx context.Context, q *CallbackQuery) bool {
 		}
 	}
 	switch parts[0] {
+	case "bill": // P:bill:<order>:<u|v>: the type of the panel being bought
+		id, _ := strconv.ParseInt(arg(1), 10, 64)
+		if err := b.Store.SetRepOrderBilling(ctx, id, chat, arg(2) == "u"); err != nil {
+			b.send(ctx, chat, "این سفارش دیگر قابل تغییر نیست.", nil)
+			return true
+		}
+		if o, err := b.Store.RepOrderByID(ctx, id); err == nil {
+			text, kb := b.repSaleCard(ctx, o)
+			b.send(ctx, chat, text, kb)
+		}
 	case "buy":
 		b.takeAwait(chat)
 		b.repSaleList(ctx, chat)
@@ -297,6 +307,22 @@ func (b *Bot) repSaleOpen(ctx context.Context, chat int64, buyer, rep, name, pkg
 		b.send(ctx, chat, msg, &Keyboard{Rows: [][]Button{row(cbBtn("« بازگشت", "P:buy"))}})
 		return
 	}
+	b.setAwait(chat, "P:receipt:"+strconv.FormatInt(o.ID, 10))
+	text, kb := b.repSaleCard(ctx, o)
+	b.send(ctx, chat, text, kb)
+}
+
+// billingWord names how a panel pays for what it sells.
+func billingWord(usage bool) string {
+	if usage {
+		return "📊 مصرفی"
+	}
+	return "📦 حجمی"
+}
+
+// repSaleCard is an order's card: what to pay, where, and (a new panel)
+// the panel type the buyer picks.
+func (b *Bot) repSaleCard(ctx context.Context, o hubcore.RepOrder) (string, *Keyboard) {
 	c := b.Store.CardFor(ctx, b.Seller)
 	var sb strings.Builder
 	title := "🤝 <b>خرید پنل نمایندگی"
@@ -308,16 +334,31 @@ func (b *Bot) repSaleOpen(ctx context.Context, chat int64, buyer, rep, name, pkg
 	if c.Holder != "" || c.Bank != "" {
 		fmt.Fprintf(&sb, "%s\n", esc(strings.TrimSpace(c.Holder+" "+c.Bank)))
 	}
+	kb := &Keyboard{}
 	if o.Kind == "new" {
-		kind := "فقط فروش حجمی"
-		if o.Terms.AllowUnlimited {
-			kind = "فروش حجمی و نامحدود"
+		usage := o.Billing == "usage"
+		fmt.Fprintf(&sb, "\n<b>نوع پنل: %s</b>\n", billingWord(usage))
+		if usage {
+			sb.WriteString("ساختن کاربر چیزی کم نمی‌کند؛ فقط ترافیکی که کاربرهایتان واقعاً مصرف می‌کنند از اعتبار کم می‌شود. با تمام شدن اعتبار، فروش بسته و کاربرها قطع می‌شوند تا شارژ کنید.\n")
+		} else {
+			sb.WriteString("هر کاربری که می‌سازید، کل حجمش همان لحظه از اعتبار کم می‌شود.\n")
 		}
-		fmt.Fprintf(&sb, "\nنوع پنل: %s\n", kind)
+		if o.Terms.AllowUnlimited {
+			sb.WriteString("فروش نامحدود هم دارد.\n")
+		}
+		sb.WriteString("<i>بعداً هم می‌توانید نوع پنل را عوض کنید.</i>\n")
+		id := strconv.FormatInt(o.ID, 10)
+		vol, use := "📦 حجمی", "📊 مصرفی"
+		if usage {
+			use = "✅ " + use
+		} else {
+			vol = "✅ " + vol
+		}
+		kb.Rows = append(kb.Rows, row(cbBtn(vol, "P:bill:"+id+":v"), cbBtn(use, "P:bill:"+id+":u")))
 	}
 	sb.WriteString("\n📸 سپس <b>عکس رسید</b> را همین‌جا بفرستید. بعد از تأیید، پنل شما آماده می‌شود.")
-	b.setAwait(chat, "P:receipt:"+strconv.FormatInt(o.ID, 10))
-	b.send(ctx, chat, sb.String(), &Keyboard{Rows: [][]Button{row(cbBtn("« منوی اصلی", "home"))}})
+	kb.Rows = append(kb.Rows, row(cbBtn("« منوی اصلی", "home")))
+	return sb.String(), kb
 }
 
 // repSaleInput takes a typed answer awaited under "P:…". It reports whether
@@ -425,7 +466,7 @@ func (b *Bot) repSaleReceipt(ctx context.Context, chat int64, name string, ph ph
 		check = tip("با تأیید، قیمت عمده از کیف پولتان در پنل اصلی کم می‌شود. مبلغ را با حساب خود تطبیق دهید.")
 	}
 	caption := notice(kind+faInt(o.ID), fact("👤", "خریدار", person(name, "", chat)), fact("🆔", "پنل", "<code>"+esc(o.RepID)+"</code>"),
-		fact("📦", "بسته", "<b>"+gbWord(o.GB)+"</b>"), fact("💳", "مبلغ", "<b>"+faMoney(o.Price)+" تومان</b>"), cost, check)
+		fact("📦", "بسته", "<b>"+gbWord(o.GB)+"</b>"), panelTypeFact(o), fact("💳", "مبلغ", "<b>"+faMoney(o.Price)+" تومان</b>"), cost, check)
 	if notes := b.receiptNotes(ctx, o.Seller, "p:"+sid, chat, ph); notes != "" {
 		caption += "\n\n" + notes // a receipt sent before for another payment
 	}
@@ -543,8 +584,8 @@ func (b *Bot) repSaleDecide(ctx context.Context, chat, id int64, approve bool) {
 		kb = &Keyboard{Rows: [][]Button{{{Text: "🚀 راه‌اندازی پنل", WebApp: &WebApp{URL: u + "&v=setup"}, Style: "success"}}}}
 		setup = "\n\n🚀 با دکمهٔ «راه‌اندازی پنل» اسم و لوگو، پشتیبانی، کارت، پلن‌ها و ادمین‌های پنل را قدم‌به‌قدم داخل مینی‌اپ تنظیم کنید."
 	}
-	b.send(ctx, o.Chat, fmt.Sprintf("🎉 <b>پنل نمایندگی شما آماده است</b>\n%s\n🆔 پنل: <code>%s</code>\n💳 اعتبار: <b>%s</b>%s\n\n%s\n\n<i>ورود دستی به پنل وب (اختیاری): %s، نام کاربری: <code>%s</code>، رمز موقت: <code>%s</code>؛ بعد از اولین ورود رمز را عوض کنید.</i>",
-		line, esc(o.RepID), gbWord(o.GB), setup, tail, esc(strings.TrimRight(b.SubBase, "/")), esc(o.RepID), esc(res.Password)), kb)
+	b.send(ctx, o.Chat, fmt.Sprintf("🎉 <b>پنل نمایندگی شما آماده است</b>\n%s\n🆔 پنل: <code>%s</code>\n💳 اعتبار: <b>%s</b>\n⚙️ نوع پنل: <b>%s</b>%s\n\n%s\n\n<i>ورود دستی به پنل وب (اختیاری): %s، نام کاربری: <code>%s</code>، رمز موقت: <code>%s</code>؛ بعد از اولین ورود رمز را عوض کنید.</i>",
+		line, esc(o.RepID), gbWord(o.GB), billingWord(o.Billing == "usage"), setup, tail, esc(strings.TrimRight(b.SubBase, "/")), esc(o.RepID), esc(res.Password)), kb)
 }
 
 // ---- the owner's settings ----
@@ -877,4 +918,12 @@ func panelCapText(err error) string {
 		return fmt.Sprintf("⛔️ ظرفیت فروش پنل این ربات (<b>%s</b> پنل) پر شده است. لطفاً با پشتیبانی در تماس باشید.", faInt(v))
 	}
 	return ""
+}
+
+// panelTypeFact is a new panel's type on the approver's card.
+func panelTypeFact(o hubcore.RepOrder) string {
+	if o.Kind != "new" {
+		return ""
+	}
+	return fact("⚙️", "نوع پنل", billingWord(o.Billing == "usage"))
 }

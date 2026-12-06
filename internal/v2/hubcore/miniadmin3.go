@@ -200,16 +200,17 @@ func registerMiniAdmin3(mux *http.ServeMux, s *Store,
 			Name    string `json:"name"`
 			Buyer   string `json:"buyer"`
 			Package string `json:"package"`
+			Billing string `json:"billing"` // "usage": the new panel pays by its users' traffic
 		}
 		if !read(w, r, &in) {
 			return
 		}
-		res, err := s.SellPanel(r.Context(), m.P.User, m.Seller, in.Target, strings.ToLower(strings.TrimSpace(in.Name)), strings.TrimSpace(in.Buyer), in.Package)
+		res, err := s.SellPanelAs(r.Context(), m.P.User, m.Seller, in.Target, strings.ToLower(strings.TrimSpace(in.Name)), strings.TrimSpace(in.Buyer), in.Package, in.Billing == "usage")
 		if err != nil {
 			miniErr(w, err)
 			return
 		}
-		reply(w, map[string]any{"username": res.Order.RepID, "password": res.Password, "bill": res.Bill, "cost": res.Order.Cost, "address": miniBase}, nil)
+		reply(w, map[string]any{"username": res.Order.RepID, "password": res.Password, "bill": res.Bill, "debt": res.Debt, "cost": res.Order.Cost, "address": miniBase, "usage": res.Order.Billing == "usage"}, nil)
 	})
 	mux.HandleFunc("POST /app/api/m/resale/prices", func(w http.ResponseWriter, r *http.Request) {
 		m, okm := mgr(w, r)
@@ -527,7 +528,8 @@ func registerMiniAdmin3(mux *http.ServeMux, s *Store,
 		var in struct {
 			Package string `json:"package"`
 			Name    string `json:"name"`
-			Rep     string `json:"rep"` // volume for a panel of this account instead of a new one
+			Rep     string `json:"rep"`     // volume for a panel of this account instead of a new one
+			Billing string `json:"billing"` // a new panel: "usage" = pays by its users' traffic
 		}
 		if !read(w, r, &in) {
 			return
@@ -543,6 +545,9 @@ func registerMiniAdmin3(mux *http.ServeMux, s *Store,
 		}
 		name := strings.TrimSpace(u.FirstName)
 		o, err := s.CreateRepOrder(ctx, seller, u.ID, name, in.Rep, strings.ToLower(strings.TrimSpace(in.Name)), in.Package)
+		if err == nil && o.Kind == "new" && in.Billing == "usage" {
+			err = s.SetRepOrderBilling(ctx, o.ID, u.ID, true)
+		}
 		if err != nil {
 			miniErr(w, err)
 			return

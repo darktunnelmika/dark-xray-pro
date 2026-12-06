@@ -115,6 +115,13 @@ function walletView() {
         w.units ? h("div", { class: "end" }, h("div", { class: "muted small" }, "واحد نامحدود"), h("div", { class: "big" }, num(w.units))) : null),
       f.days_left >= 0 ? h("div", { class: `fc ${f.days_left <= 3 ? "bad" : ""}` }, mic("gauge"),
         h("span", {}, `با سرعت ${w.usage_billing ? "مصرف" : "فروش"} این هفته حدود `, h("b", {}, f.days_left < 1 ? "کمتر از یک روز" : `${num(Math.floor(f.days_left))} روز`), " کافی است.")) : null)];
+  // The panel's type: by volume or by its users' traffic; its owner or
+  // manager may switch it.
+  if (!M.home.owner && (M.home.role === "owner" || M.home.role === "manager")) {
+    const [label, about] = BILLING_INFO[w.usage_billing ? "usage" : "volume"];
+    out.push(h("div", { class: "card row between" }, h("div", {}, h("div", { class: "muted small" }, "نوع پنل"), h("b", {}, label), h("div", { class: "muted small" }, about)),
+      btn("تغییر", "", () => billingSheet(!!w.usage_billing), "gear")));
+  }
   const pk = w.packages || [];
   if (pk.length) {
     out.push(h("div", { class: "section-title" }, "شارژ اعتبار"),
@@ -154,6 +161,23 @@ function walletView() {
     }));
   }
   return out;
+}
+
+// billingSheet switches the panel between volume and usage billing.
+function billingSheet(usage) {
+  const to = usage ? "volume" : "usage";
+  const close = sheet(h("h2", {}, `⚙️ ${BILLING_INFO[to][0]} شود؟`), h("p", {}, BILLING_INFO[to][1]),
+    h("p", { class: "muted small" }, usage ? "با برگشت به حجمی، حجم مصرف‌نشدهٔ کاربرهای فعال دوباره از اعتبار کم می‌شود؛ اگر اعتبار کافی نباشد انجام نمی‌شود."
+      : "با رفتن به مصرفی، حجم مصرف‌نشدهٔ کاربرهای فعال به اعتبار برمی‌گردد."),
+    h("div", { class: "row" }, btn("بله، عوض شود", "primary", async (e) => {
+      e.currentTarget.disabled = true;
+      try {
+        const r = await api("POST", "m/billing", { usage: to === "usage" });
+        close(); haptic("success");
+        toast(`نوع پنل: ${BILLING_INFO[r.usage_billing ? "usage" : "volume"][0]}${r.back_gb ? ` · ${num(r.back_gb)} گیگ برگشت` : ""}${r.taken_gb ? ` · ${num(r.taken_gb)} گیگ کم شد` : ""}`);
+        m2Reload();
+      } catch (x) { e.currentTarget.disabled = false; toast(x.message); }
+    }, "gear"), btn("انصراف", "", () => close())));
 }
 
 async function buyCredit(p) {
@@ -654,15 +678,18 @@ function sellPanelSheet(target) {
   const pk = pkgSelect(v.packages || []);
   const name = h("input", { class: "ltr", placeholder: "مثلاً reza-shop", autocapitalize: "off", autocomplete: "off", spellcheck: "false" });
   const buyer = h("input", { placeholder: "اسم خریدار (اختیاری)" });
+  const bill = target ? null : billingPick();
   const go = btn(target ? "شارژ پنل" : "بفروش", "primary block big", async () => {
     go.disabled = true;
     try {
-      const r = await api("POST", "m/resale/sell", { target: target || "", name: name.value.trim().toLowerCase(), buyer: buyer.value, package: pk.value });
+      const r = await api("POST", "m/resale/sell", { target: target || "", name: name.value.trim().toLowerCase(), buyer: buyer.value, package: pk.value, billing: bill && bill.get() === "usage" ? "usage" : "" });
       close(); haptic("success");
       if (target) { celebrate("پنل شارژ شد"); m2Reload(); return; }
       const txt = `🌐 ${r.address}\n👤 ${r.username}\n🔑 ${r.password}`;
       sheet(h("h2", {}, "✅ پنل ساخته شد"),
-        r.bill ? h("p", { class: "small bad" }, `کیف پول کافی نبود؛ صورتحساب #${num(r.bill)} صادر شد و تا ۲۴ ساعت باید پرداخت شود.`) : h("p", { class: "muted small" }, `قیمت عمده (${toman(r.cost)} تومان) از کیف پول کم شد.`),
+        r.debt ? h("p", { class: "small" }, `💳 قیمت عمده (${toman(r.cost)} تومان) به حساب اعتباری شما اضافه شد.`)
+          : r.bill ? h("p", { class: "small bad" }, `کیف پول کافی نبود؛ صورتحساب #${num(r.bill)} صادر شد و تا ۲۴ ساعت باید پرداخت شود.`) : h("p", { class: "muted small" }, `قیمت عمده (${toman(r.cost)} تومان) از کیف پول کم شد.`),
+        h("div", { class: "kv" }, h("span", {}, "نوع پنل"), h("b", {}, BILLING_INFO[r.usage ? "usage" : "volume"][0])),
         h("div", { class: "kv" }, h("span", {}, "آدرس"), h("b", { class: "ltr" }, r.address)),
         h("div", { class: "kv" }, h("span", {}, "نام کاربری"), h("b", { class: "ltr" }, r.username)),
         h("div", { class: "kv" }, h("span", {}, "رمز"), h("b", { class: "ltr" }, r.password)),
@@ -671,7 +698,7 @@ function sellPanelSheet(target) {
     } catch (e) { go.disabled = false; haptic("error"); toast(e.message); }
   }, "check");
   const close = sheet(h("h2", {}, target ? `شارژ پنل ${target}` : "فروش پنل نمایندگی"), field("بسته", pk),
-    target ? null : field("نام کاربری پنل (انگلیسی)", name), target ? null : field("خریدار", buyer), go);
+    target ? null : field("نام کاربری پنل (انگلیسی)", name), target ? null : field("خریدار", buyer), bill ? bill.el : null, go);
 }
 
 function soldPanelSheet(x) {
