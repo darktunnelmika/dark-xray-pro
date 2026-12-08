@@ -609,15 +609,58 @@ sub_token=excluded.sub_token`,
 	if err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, `DELETE FROM client_inbounds WHERE email=?`, c.Email); err != nil {
+	if bad, err := setClientInbounds(ctx, tx, c.Email, c.Inbounds); err != nil {
+		if bad != "" {
+			return fmt.Errorf("%w: inbound %q", ErrInvalid, bad)
+		}
 		return err
 	}
-	for _, tag := range c.Inbounds {
-		if _, err = tx.ExecContext(ctx, `INSERT INTO client_inbounds(email,tag) VALUES(?,?)`, c.Email, tag); err != nil {
-			return fmt.Errorf("%w: inbound %q", ErrInvalid, tag)
+	return nil
+}
+
+// setClientInbounds makes a client's inbounds exactly tags, writing only the
+// rows that change: rewriting unchanged rows (a renewal, say) would count as
+// a config change (configgen.go) and make every node render again. bad names
+// a tag that could not be added (no such inbound).
+func setClientInbounds(ctx context.Context, tx *sql.Tx, email string, tags []string) (bad string, err error) {
+	rows, err := tx.QueryContext(ctx, `SELECT tag FROM client_inbounds WHERE email=?`, email)
+	if err != nil {
+		return "", err
+	}
+	have := map[string]bool{}
+	for rows.Next() {
+		var t string
+		if err := rows.Scan(&t); err != nil {
+			rows.Close()
+			return "", err
+		}
+		have[t] = true
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return "", err
+	}
+	want := map[string]bool{}
+	for _, t := range tags {
+		want[t] = true
+	}
+	for t := range have {
+		if !want[t] {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM client_inbounds WHERE email=? AND tag=?`, email, t); err != nil {
+				return "", err
+			}
 		}
 	}
-	return nil
+	for _, t := range tags {
+		if have[t] {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO client_inbounds(email,tag) VALUES(?,?)`, email, t); err != nil {
+			return t, err
+		}
+		have[t] = true
+	}
+	return "", nil
 }
 
 // PutInbound stores an Xray inbound template for one node. The HUB fills

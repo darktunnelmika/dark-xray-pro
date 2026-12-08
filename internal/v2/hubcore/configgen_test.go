@@ -2,6 +2,7 @@ package hubcore
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -51,6 +52,14 @@ func TestSyncReusesConfigUntilItChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	expect("after usage and a limit change", 0, 1, "")
+	// A renewal saves the whole client again, with the same inbounds.
+	if err := s.PutClient(ctx, Client{Email: "alice", Enabled: true, VolumeBytes: 5000, DurationSeconds: 86400, Inbounds: []string{"de-vless"}}); err != nil {
+		t.Fatal(err)
+	}
+	expect("renewal", 0, 1, "")
+	if err := s.PutClient(ctx, Client{Email: "bob", Enabled: true, VolumeBytes: -1, Inbounds: []string{"de-vless", "no-such-inbound"}}); err == nil || !errors.Is(err, ErrInvalid) {
+		t.Fatalf("an unknown inbound must be refused, got %v", err)
+	}
 
 	if err := s.PutClient(ctx, Client{Email: "carol", Enabled: true, VolumeBytes: -1, Inbounds: []string{"de-vless"}}); err != nil {
 		t.Fatal(err)

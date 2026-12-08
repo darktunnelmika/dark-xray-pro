@@ -216,13 +216,11 @@ func (s *Store) repEditClient(ctx context.Context, repID, email string, e client
 				return false, fmt.Errorf("%w: inbound %q is not allowed", ErrPolicy, t)
 			}
 		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM client_inbounds WHERE email=?`, email); err != nil {
-			return false, err
-		}
-		for _, t := range tags {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO client_inbounds(email,tag) VALUES(?,?)`, email, t); err != nil {
-				return false, fmt.Errorf("%w: inbound %q does not exist", ErrInvalid, t)
+		if bad, err := setClientInbounds(ctx, tx, email, tags); err != nil {
+			if bad != "" {
+				return false, fmt.Errorf("%w: inbound %q does not exist", ErrInvalid, bad)
 			}
+			return false, err
 		}
 	}
 	return true, tx.Commit()
