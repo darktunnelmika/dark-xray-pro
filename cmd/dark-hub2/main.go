@@ -126,6 +126,9 @@ func main() {
 				if r, u := s.TakeRenderStats(); r+u > 0 {
 					log.Printf("node configs in the last hour: %d rendered, %d reused", r, u)
 				}
+				if r, u := s.TakeLimitsStats(); r+u > 0 {
+					log.Printf("node limit lists in the last hour: %d read, %d shared", r, u)
+				}
 			}
 		}()
 		go func() {

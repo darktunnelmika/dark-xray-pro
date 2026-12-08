@@ -136,6 +136,7 @@ type Store struct {
 	status   statusCache // customers' live server status (statuspage.go)
 	site     siteState   // the public sales website (site.go)
 	rendered renderCache // nodes' last configs, reused while unchanged (configgen.go)
+	limitsC  limitsCache // the last limits list, shared between nodes' polls (limitscache.go)
 }
 
 // tmpDir is next to the database, so snapshots stay on the same disk.

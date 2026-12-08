@@ -79,7 +79,9 @@ tx_rate=MAX(tx_rate,excluded.tx_rate), online=MAX(online,excluded.online)`,
 	if req.AgentSHA != "" && len(req.AgentSHA) <= 64 {
 		_, _ = s.db.ExecContext(ctx, `UPDATE nodes SET agent_sha=? WHERE id=? AND agent_sha<>?`, req.AgentSHA, nodeID, req.AgentSHA)
 	}
-	users, err := s.limits(ctx, nodeID)
+	// The limits and the usage sequence they include go together; a list
+	// another node's poll just read can be shared (limitscache.go).
+	users, usageSeq, err := s.nodeLimits(ctx, nodeID)
 	if err != nil {
 		return wire.SyncResponse{}, err
 	}
