@@ -122,6 +122,9 @@ func main() {
 				if err := s.Prune(ctx, 400); err != nil {
 					log.Printf("prune: %v", err)
 				}
+				if r, u := s.TakeRenderStats(); r+u > 0 {
+					log.Printf("node configs in the last hour: %d rendered, %d reused", r, u)
+				}
 			}
 		}()
 		go func() {

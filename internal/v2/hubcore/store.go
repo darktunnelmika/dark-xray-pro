@@ -133,8 +133,9 @@ type Store struct {
 	distSHA string
 	distMod time.Time
 
-	status statusCache // customers' live server status (statuspage.go)
-	site   siteState   // the public sales website (site.go)
+	status   statusCache // customers' live server status (statuspage.go)
+	site     siteState   // the public sales website (site.go)
+	rendered renderCache // nodes' last configs, reused while unchanged (configgen.go)
 }
 
 // tmpDir is next to the database, so snapshots stay on the same disk.
@@ -421,6 +422,11 @@ func Open(path string) (*Store, error) {
 	}
 	// Last: its first fill reads tables the steps above create.
 	if err := st.ensureTgBotUsers(); err != nil {
+		st.Close()
+		return nil, err
+	}
+	// After every table exists: its triggers watch them.
+	if err := st.ensureConfigGenSchema(); err != nil {
 		st.Close()
 		return nil, err
 	}

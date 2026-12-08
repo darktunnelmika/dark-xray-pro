@@ -17,11 +17,10 @@ const PollSeconds = 5
 // Sync records a node's report and returns its desired state. The config
 // revision only moves when the rendered config actually changes.
 func (s *Store) Sync(ctx context.Context, nodeID string, req wire.SyncRequest) (wire.SyncResponse, error) {
-	cfg, err := s.RenderNode(ctx, nodeID)
+	cfg, digest, err := s.nodeConfig(ctx, nodeID)
 	if err != nil {
 		return wire.SyncResponse{}, err
 	}
-	digest := sha(cfg)
 	now := s.now().Unix()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {

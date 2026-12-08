@@ -10,7 +10,7 @@ import (
 func TestLinksRealityDirectAndTunnel(t *testing.T) {
 	in := Inbound{Tag: "de-vless", Template: []byte(`{"protocol":"vless","settings":{"flow":"xtls-rprx-vision"},
 "streamSettings":{"network":"tcp","security":"reality","realitySettings":{"serverNames":["akam.bing.com"],"shortIds":["ab12"]}}}`),
-		Meta: Meta{PublicKey: "PUB", Remark: "Dark VPN", Endpoints: []Endpoint{{Name: "Direct", Address: "203.0.113.10", Port: 18580}, {Name: "Tunnel", Address: "5.202.75.85", Port: 2400}}}}
+		Meta: Meta{PublicKey: "PUB", Remark: "Dark VPN", Endpoints: []Endpoint{{Name: "Direct", Address: "203.0.113.10", Port: 18580}, {Name: "Tunnel", Address: "198.51.100.85", Port: 2400}}}}
 	links, err := Links(Account{Email: "a", UUID: "u-1"}, []Inbound{in})
 	if err != nil || len(links) != 2 {
 		t.Fatalf("links %v %v", links, err)
@@ -20,7 +20,7 @@ func TestLinksRealityDirectAndTunnel(t *testing.T) {
 			t.Fatalf("%s missing %q", links[0], want)
 		}
 	}
-	if !strings.Contains(links[1], "@5.202.75.85:2400?") {
+	if !strings.Contains(links[1], "@198.51.100.85:2400?") {
 		t.Fatalf("tunnel endpoint missing: %s", links[1])
 	}
 	body, _ := base64.StdEncoding.DecodeString(Base64(links))

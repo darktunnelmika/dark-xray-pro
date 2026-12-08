@@ -178,11 +178,11 @@ func TestTunnelMonitorBackpack(t *testing.T) {
 			`{"name":%q,"transport":"wssmux","role":"client","taken":%q,"uptime":"4h","peer":%q,"connected":%v,"runtime":{},"pool":{}}`,
 			name, time.Now().Add(-age).UTC().Format(time.RFC3339Nano), peer, connected)), 0o644)
 	}
-	writeBP("server-2443-kharej", "5.202.74.30:2443", true, 5*time.Second)
+	writeBP("server-2443-kharej", "192.0.2.30:2443", true, 5*time.Second)
 	writeBP("server-9000-kharej", "203.0.113.9:9000", false, 5*time.Second)
 	writeBP("gone", "203.0.113.8:1", true, time.Hour) // its service no longer writes
 	bpp := `[
- {"name":"fanland","service":"active","enabled":true,"health":"up","live":{"peer":"213.176.127.68:2086","snapshot":{"state":"running","connected":true,"carriers":4},"history":[{"rtt":90},{"rtt":96.9}]}},
+ {"name":"fanland","service":"active","enabled":true,"health":"up","live":{"peer":"192.0.2.68:2086","snapshot":{"state":"running","connected":true,"carriers":4},"history":[{"rtt":90},{"rtt":96.9}]}},
  {"name":"broken","service":"active","enabled":true,"live":{"peer":"198.51.100.4:2086","snapshot":{"connected":false,"carriers":0}}},
  {"name":"failed","service":"failed","enabled":true},
  {"name":"stopped","service":"inactive","enabled":false}
@@ -207,10 +207,10 @@ func TestTunnelMonitorBackpack(t *testing.T) {
 			t.Errorf("%s: %+v (want up=%v)", k, x, up)
 		}
 	}
-	if x := got["bpp:fanland"]; x.Remote != "213.176.127.68" || x.Name != "fanland" || x.RTTms != 96.9 {
+	if x := got["bpp:fanland"]; x.Remote != "192.0.2.68" || x.Name != "fanland" || x.RTTms != 96.9 {
 		t.Fatalf("fanland %+v", x)
 	}
-	if x := got["bp:server-2443-kharej"]; x.Remote != "5.202.74.30" {
+	if x := got["bp:server-2443-kharej"]; x.Remote != "192.0.2.30" {
 		t.Fatalf("backpack %+v", x)
 	}
 	// fanland drops: still listed under the same far end, down after two misses.
@@ -223,7 +223,7 @@ func TestTunnelMonitorBackpack(t *testing.T) {
 			fl = x
 		}
 	}
-	if fl.Iface == "" || fl.Up || fl.Peer != "213.176.127.68" {
+	if fl.Iface == "" || fl.Up || fl.Peer != "192.0.2.68" {
 		t.Fatalf("fanland down: %+v", fl)
 	}
 }
