@@ -117,6 +117,7 @@ func main() {
 		if err != nil {
 			log.Fatal(err)
 		}
+		servePprof(os.Getenv("DXP_PPROF"))
 		go func() {
 			for range time.Tick(time.Hour) {
 				if err := s.Prune(ctx, 400); err != nil {
