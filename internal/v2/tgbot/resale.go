@@ -192,6 +192,17 @@ func (b *Bot) repWalletOpen(ctx context.Context, chat int64, name, text string) 
 		b.send(ctx, chat, msg, &Keyboard{Rows: [][]Button{row(cbBtn("« بازگشت", "P:w"))}})
 		return
 	}
+	if box, inv, ok := b.darkpayBox(ctx, chat, hubcore.RepOrderRef(o.ID), hubcore.RepOrderTitle(o), o.Price); ok {
+		kb := &Keyboard{}
+		if inv.State == "open" {
+			kb.Rows = append(kb.Rows, darkpayCopyRow(inv))
+		}
+		kb.Rows = append(kb.Rows, row(cbBtn("« بازگشت", "P:w")))
+		b.setAwait(chat, "P:receipt:"+strconv.FormatInt(o.ID, 10))
+		b.send(ctx, chat, fmt.Sprintf("💼 <b>شارژ کیف پول #%s</b>\n%s\nپنل: <code>%s</code>\n💳 شارژ: <b>%s تومان</b>\n\n%s\n<i>با این واریز، کیف پول کامل %s تومان شارژ و فاکتور باز (اگر باشد) خودکار پرداخت می‌شود.</i>",
+			faInt(o.ID), line, esc(rep), faMoney(o.Price), box, faMoney(o.Price)), kb)
+		return
+	}
 	c := b.Store.Card(ctx)
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "💼 <b>شارژ کیف پول #%s</b>\n%s\nپنل: <code>%s</code>\n💳 مبلغ: <b>%s تومان</b>\n\n", faInt(o.ID), line, esc(rep), faMoney(o.Price))

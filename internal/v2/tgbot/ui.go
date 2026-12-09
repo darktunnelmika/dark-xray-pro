@@ -102,6 +102,7 @@ func faDate(u int64) string {
 func row(btns ...Button) []Button    { return btns }
 func cbBtn(text, data string) Button { return Button{Text: text, Data: data} }
 func urlBtn(text, u string) Button   { return Button{Text: text, URL: u} }
+func copyBtn(text, v string) Button  { return Button{Text: text, Copy: &CopyText{Text: v}} }
 
 const line = "┄┄┄┄┄┄┄┄┄┄┄┄┄┄"
 

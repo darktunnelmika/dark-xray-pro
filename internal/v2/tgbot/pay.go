@@ -26,7 +26,8 @@ func groupCard(n string) string {
 	return n
 }
 
-// invoice shows how to pay one open order.
+// invoice shows how to pay one open order: the exact amount when DarkPay
+// takes it (darkpay.go), else the card and a receipt.
 func (b *Bot) invoice(ctx context.Context, chat, id int64) {
 	o, err := b.Store.OrderByID(ctx, id)
 	if err != nil {
@@ -36,11 +37,6 @@ func (b *Bot) invoice(ctx context.Context, chat, id int64) {
 	if !b.phoneGate(ctx, chat, "inv:"+s) {
 		return
 	}
-	c, err := b.Store.CardForPay(ctx, b.Seller, hubcore.OrderRef(id), o.Amount)
-	if err != nil {
-		b.send(ctx, chat, noCardText, &Keyboard{Rows: [][]Button{row(cbBtn("✖️ لغو سفارش", "ocx:"+s), cbBtn("💬 پشتیبانی", "support"))}})
-		return
-	}
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "🧾 <b>فاکتور #%s</b>\n%s\n📦 %s\n", faInt(o.ID), line, esc(o.ProductName))
 	if o.Renew {
@@ -48,6 +44,23 @@ func (b *Bot) invoice(ctx context.Context, chat, id int64) {
 	}
 	if o.Discount > 0 {
 		fmt.Fprintf(&sb, "🎟 تخفیف (%s): <s>%s</s> − %s تومان\n", esc(o.DiscountCode), faMoney(o.Amount+o.Discount), faMoney(o.Discount))
+	}
+	if box, inv, ok := b.darkpayBox(ctx, chat, hubcore.OrderRef(id), o.ProductName, o.Amount); ok {
+		fmt.Fprintf(&sb, "🏷 قیمت: %s تومان\n\n%s", faMoney(o.Amount), box)
+		b.setAwait(chat, "receipt:"+s) // a receipt still works (another amount was paid)
+		kb := &Keyboard{}
+		if inv.State == "open" {
+			kb.Rows = append(kb.Rows, darkpayCopyRow(inv))
+		}
+		kb.Rows = append(kb.Rows, row(cbBtn("📸 مبلغ دیگری زدم، رسید می‌فرستم", "rcpt:"+s)),
+			row(cbBtn("✖️ لغو سفارش", "ocx:"+s), cbBtn("💬 پشتیبانی", "support")))
+		b.send(ctx, chat, sb.String(), kb)
+		return
+	}
+	c, err := b.Store.CardForPay(ctx, b.Seller, hubcore.OrderRef(id), o.Amount)
+	if err != nil {
+		b.send(ctx, chat, noCardText, &Keyboard{Rows: [][]Button{row(cbBtn("✖️ لغو سفارش", "ocx:"+s), cbBtn("💬 پشتیبانی", "support"))}})
+		return
 	}
 	fmt.Fprintf(&sb, "💳 مبلغ قابل پرداخت: <b>%s تومان</b>\n\n", faMoney(o.Amount))
 	fmt.Fprintf(&sb, "مبلغ را به این کارت واریز کنید (روی شماره بزنید تا کپی شود):\n<code>%s</code>\n", groupCard(c.Number))
@@ -210,6 +223,17 @@ func (b *Bot) startTopup(ctx context.Context, chat int64, text string) {
 		b.send(ctx, chat, "❌ مبلغ معتبر نیست. یک عدد بین ۱٬۰۰۰ تا ۲۰۰٬۰۰۰٬۰۰۰ تومان بفرستید.", &Keyboard{Rows: [][]Button{row(cbBtn("🔁 دوباره", "topup"), cbBtn("« منو", "home"))}})
 		return
 	}
+	if box, inv, ok := b.darkpayBox(ctx, chat, hubcore.TopupRef(id), "شارژ کیف پول", amount); ok {
+		kb := &Keyboard{}
+		if inv.State == "open" {
+			kb.Rows = append(kb.Rows, darkpayCopyRow(inv))
+		}
+		kb.Rows = append(kb.Rows, row(cbBtn("💬 پشتیبانی", "support"), cbBtn("« منو", "home")))
+		b.setAwait(chat, "topup:"+strconv.FormatInt(id, 10))
+		b.send(ctx, chat, fmt.Sprintf("➕ <b>شارژ کیف پول #%s</b>\n%s\n👛 شارژ: <b>%s تومان</b>\n\n%s\n<i>با این واریز، کیف پول شما کامل %s تومان شارژ می‌شود.</i>",
+			faInt(id), line, faMoney(amount), box, faMoney(amount)), kb)
+		return
+	}
 	c, err := b.Store.CardForPay(ctx, b.Seller, hubcore.TopupRef(id), amount)
 	if err != nil {
 		_, _ = b.Store.DecideTopup(ctx, b.Seller, id, false, "no card")
@@ -287,12 +311,18 @@ func (b *Bot) decideTopup(ctx context.Context, chat int64, idText string, approv
 		b.send(ctx, chat, "انجام نشد: "+esc(faErr(err)), nil)
 		return
 	}
-	b.logDecision(ctx, "orders", chat, approve, "شارژ کیف پول #"+faInt(t.ID), t.Amount)
+	b.topupDecided(ctx, chat, t, approve)
+}
+
+// topupDecided tells the group, the approver (0 = DarkPay, nobody) and the
+// customer how a top-up ended.
+func (b *Bot) topupDecided(ctx context.Context, by int64, t hubcore.Topup, approve bool) {
+	b.logPaid(ctx, "orders", by, approve, "شارژ کیف پول #"+faInt(t.ID), t.Amount)
 	if approve {
-		b.send(ctx, chat, fmt.Sprintf("✅ شارژ #%s تأیید شد (%s تومان).", faInt(t.ID), faMoney(t.Amount)), nil)
+		b.tellApprover(ctx, by, fmt.Sprintf("✅ شارژ #%s تأیید شد (%s تومان).", faInt(t.ID), faMoney(t.Amount)), nil)
 		b.celebrate(ctx, t.Chat, fmt.Sprintf("✅ کیف پول شما %s تومان شارژ شد.\n👛 موجودی: <b>%s تومان</b>", faMoney(t.Amount), faMoney(t.Balance)), &Keyboard{Rows: [][]Button{row(cbBtn("🛒 خرید سرویس", "shop"), cbBtn("👛 کیف پول", "wallet"))}}, EffectParty)
 	} else {
-		b.send(ctx, chat, fmt.Sprintf("شارژ #%s رد شد.", faInt(t.ID)), nil)
+		b.tellApprover(ctx, by, fmt.Sprintf("شارژ #%s رد شد.", faInt(t.ID)), nil)
 		b.send(ctx, t.Chat, "❌ رسید شارژ کیف پول تأیید نشد. اگر مبلغ را واریز کرده‌اید، با پشتیبانی در تماس باشید.", &Keyboard{Rows: [][]Button{row(cbBtn("💬 پشتیبانی", "support"), cbBtn("« منو", "home"))}})
 	}
 }

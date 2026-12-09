@@ -251,6 +251,7 @@ func registerMiniApp(mux *http.ServeMux, s *Store) {
 	}
 	owner := Principal{User: "miniapp", Role: "owner"}
 	registerMiniAdmin(mux, s, base) // management for resellers and the owner (miniadmin.go)
+	registerDarkPay(mux, s)         // the DarkPay phone and payment status (darkpayhttp.go)
 	mux.HandleFunc("GET /app/api/me", func(w http.ResponseWriter, r *http.Request) {
 		u, ok := user(w, r)
 		if !ok {
@@ -639,7 +640,9 @@ func registerMiniApp(mux *http.ServeMux, s *Store) {
 			return
 		}
 		out := map[string]any{"id": id}
-		if c, err := s.CardForPay(r.Context(), sellerOf(r), TopupRef(id), in.Amount); err == nil {
+		if dp := s.darkpayOffer(r.Context(), sellerOf(r), TopupRef(id), u.ID, "شارژ کیف پول", in.Amount); dp != nil {
+			out["darkpay"], out["card"] = dp, s.DarkPayCard(r.Context())
+		} else if c, err := s.CardForPay(r.Context(), sellerOf(r), TopupRef(id), in.Amount); err == nil {
 			out["card"] = c
 		} else {
 			_, _ = s.DecideTopup(r.Context(), sellerOf(r), id, false, "no card")
@@ -747,6 +750,10 @@ func (s *Store) miniPayInfo(ctx context.Context, seller string, chat, id int64, 
 	}
 	if !s.PhoneOK(ctx, seller, chat) {
 		out["phone_needed"] = true
+		return out
+	}
+	if dp := s.darkpayOffer(ctx, seller, OrderRef(id), chat, o.ProductName, o.Amount); dp != nil {
+		out["darkpay"], out["card"] = dp, s.DarkPayCard(ctx) // paid to the DarkPay card, confirmed by its SMS
 		return out
 	}
 	if c, err := s.CardForPay(ctx, seller, OrderRef(id), o.Amount); err == nil {

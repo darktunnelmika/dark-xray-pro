@@ -397,8 +397,12 @@ func registerMiniAdmin2(mux *http.ServeMux, s *Store, base func(*http.Request) s
 			return
 		}
 		c := s.CardFor(ctx, "")
-		reply(w, map[string]any{"id": o.ID, "gb": o.GB, "price": o.Price, "package": o.Package,
-			"card": map[string]string{"number": c.Number, "holder": c.Holder, "bank": c.Bank}, "bot": s.BotUsernameFor(ctx, "")}, nil)
+		out := map[string]any{"id": o.ID, "gb": o.GB, "price": o.Price, "package": o.Package,
+			"card": map[string]string{"number": c.Number, "holder": c.Holder, "bank": c.Bank}, "bot": s.BotUsernameFor(ctx, "")}
+		if dp := s.darkpayOffer(ctx, "", RepOrderRef(o.ID), m.Chat, RepOrderTitle(o), o.Price); dp != nil {
+			out["darkpay"], out["card"] = dp, s.DarkPayCard(ctx)
+		}
+		reply(w, out, nil)
 	})
 
 	// ---------- sub-sellers (the owner: resellers) ----------

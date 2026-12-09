@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	qrcode "github.com/skip2/go-qrcode"
@@ -58,8 +59,11 @@ type Bot struct {
 	// SyncSchedule sends scheduled broadcasts inside Tick (tests).
 	SyncSchedule bool
 
-	annMu    sync.Mutex           // one announceOrders at a time
-	rcptSeen map[string]time.Time // receipt already sent to the admins, until when
+	annMu     sync.Mutex           // one announceOrders at a time
+	dpMu      sync.Mutex           // one DarkPay run at a time (darkpay.go)
+	dpAgain   atomic.Bool          // a DarkPay wake-up came during a run
+	dpStarted bool                 // interrupted DarkPay deliveries were reported
+	rcptSeen  map[string]time.Time // receipt already sent to the admins, until when
 
 	// topicMu guards adding a missing topic to a group set up before that
 	// topic existed; topicTry is when each was last tried (forum.go).
@@ -219,6 +223,7 @@ func (b *Bot) start(ctx context.Context) {
 		if name, err := b.API.Me(ctx); err == nil && name != "" {
 			_ = b.Store.SetSetting(ctx, "tg_username", name)
 		}
+		hubcore.SetDarkPayHook(func() { b.darkpayRun(ctx) }) // a payment confirmed: deliver now
 	}
 	_ = b.API.SetCommands(ctx, 0, [][2]string{{"start", "🏠 منوی اصلی"}, {"my", "📦 سرویس‌های من"}, {"buy", "🛍 خرید اشتراک"}, {"help", "📚 آموزش اتصال"}, {"status", "🌐 وضعیت سرورها"}, {"support", "💬 پشتیبانی"}})
 	for id := range b.Owners {
@@ -261,6 +266,7 @@ func (b *Bot) Tick(ctx context.Context) {
 	b.syncMenuButton(ctx)
 	b.Store.ExpireStarsInvoices(ctx)
 	b.announceOrders(ctx)
+	b.darkpayRun(ctx)
 	b.watchNodes(ctx)
 	b.dailyReport(ctx)
 	b.scheduledBackup(ctx)
@@ -1131,6 +1137,8 @@ func (b *Bot) onCallback(ctx context.Context, q *CallbackQuery) {
 		b.decideTopup(ctx, chat, rest, verb == "tok")
 	case "dok", "dno": // a credit reseller's debt payment (repdebt.go)
 		b.decideDebtPay(ctx, chat, rest, verb == "dok")
+	case "dpa", "dpr", "dpd": // the owner's answer on a DarkPay deposit (darkpay.go)
+		b.darkpayCallback(ctx, chat, verb, rest)
 	case "tpay":
 		pid, email, _ := strings.Cut(rest, ":")
 		if email == "" || b.ownsClient(ctx, chat, email) {
@@ -1415,6 +1423,8 @@ func (b *Bot) logSale(ctx context.Context, o hubcore.Order) {
 	}
 	if o.Method == "wallet" {
 		how = "کیف پول"
+	} else if o.DoneBy == "darkpay" {
+		how = "⚡️ DarkPay · تأیید خودکار"
 	} else if who != "" {
 		how += " · تأیید: " + who
 	}
@@ -1441,6 +1451,8 @@ func (b *Bot) doneBy(ctx context.Context, by string) string {
 	switch {
 	case by == "" || by == "telegram":
 		return ""
+	case by == "darkpay":
+		return "DarkPay"
 	case strings.HasPrefix(by, "tg:"):
 		id, err := strconv.ParseInt(strings.TrimPrefix(by, "tg:"), 10, 64)
 		if err != nil {

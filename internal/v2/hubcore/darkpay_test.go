@@ -1,0 +1,271 @@
+package hubcore
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+// Bank SMS in Blu's wording (names and numbers made up).
+func bluIn(rial, balance string) string {
+	return "بلو\nواریز پول\nعلی عزیز،" + rial + " ریال به حساب\nشما نشست.\nموجودی: " + balance + " ریال\n۲۲:۴۰\n۱۴۰۵.۰۹.۱۷"
+}
+
+func bluOut(rial, balance string) string {
+	return "بلو\nبرداشت پول\nعلی عزیز، " + rial + "ریال از حساب شما\nپرید.\nموجودی: " + balance + " ریال\n۱۴:۵۳\n۱۴۰۵.۰۹.۱۸"
+}
+
+func TestParseBankSMS(t *testing.T) {
+	for _, c := range []struct {
+		body      string
+		kind      string
+		rial, bal int64
+		ok        bool
+	}{
+		{bluIn("90,000,000", "1,058,974,850"), "in", 90_000_000, 1_058_974_850, true},
+		{bluOut("30,800,000", "936,174,850"), "out", 30_800_000, 936_174_850, true},
+		{"بلو\nبرداشت پول\nعلی عزیز، 5,000,000 ریال از حساب شما\nپرید.\nموجودی: ۹۶۸,۹۷۴,۸۵۰ ریال", "out", 5_000_000, 968_974_850, true},
+		{"بلو\nعلی عزیز خوش آمدید.\n14:51:14\n1405.09.18", "", 0, 0, false},
+		{"رمز پویا: 123456", "", 0, 0, false},
+	} {
+		kind, rial, bal, ok := parseBankSMS(c.body)
+		if kind != c.kind || rial != c.rial || bal != c.bal || ok != c.ok {
+			t.Errorf("parse %q: got %q %d %d %v", c.body, kind, rial, bal, ok)
+		}
+	}
+}
+
+func darkpaySign(secret string, ts int64, body []byte) string {
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte(strconv.FormatInt(ts, 10) + "."))
+	mac.Write(body)
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+// darkpayReady sets DarkPay up with a paired phone that just reported.
+func darkpayReady(t *testing.T, s *Store) (string, string) {
+	t.Helper()
+	ctx := context.Background()
+	if err := s.PutDarkPayConfig(ctx, DarkPaySettings{On: true, Card: "6219-8610-0000-0000", Holder: "Ali", Bank: "بلو"}); err != nil {
+		t.Fatal(err)
+	}
+	id, secret, err := s.NewDarkPayDevice(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.DarkPayReady(ctx, "") {
+		t.Fatal("ready before the phone reported")
+	}
+	if err := s.darkpaySeen(ctx, id, darkpayInfo{Model: "test", App: "1.0.0", Sender: "+98900", Battery: 90}); err != nil {
+		t.Fatal(err)
+	}
+	if !s.DarkPayReady(ctx, "") || s.DarkPayReady(ctx, "rep1") {
+		t.Fatal("ready: owner only")
+	}
+	return id, secret
+}
+
+func TestDarkPaySignature(t *testing.T) {
+	s, now := newStore(t)
+	ctx := context.Background()
+	id, secret := darkpayReady(t, s)
+	body := []byte(`{"battery":80}`)
+	ts := now.Unix()
+	if err := s.darkpayVerify(ctx, id, strconv.FormatInt(ts, 10), darkpaySign(secret, ts, body), body); err != nil {
+		t.Fatalf("good signature: %v", err)
+	}
+	if err := s.darkpayVerify(ctx, id, strconv.FormatInt(ts, 10), darkpaySign("other", ts, body), body); !errors.Is(err, ErrAuth) {
+		t.Fatalf("wrong key: %v", err)
+	}
+	old := ts - 600
+	if err := s.darkpayVerify(ctx, id, strconv.FormatInt(old, 10), darkpaySign(secret, old, body), body); !errors.Is(err, ErrAuth) {
+		t.Fatalf("old time: %v", err)
+	}
+	// A new pairing code does not cut the phone off until a phone uses it.
+	id2, _, _ := s.NewDarkPayDevice(ctx)
+	if err := s.darkpayVerify(ctx, id, strconv.FormatInt(ts, 10), darkpaySign(secret, ts, body), body); err != nil {
+		t.Fatalf("old phone before the new one paired: %v", err)
+	}
+	_ = s.darkpaySeen(ctx, id2, darkpayInfo{})
+	if err := s.darkpayVerify(ctx, id, strconv.FormatInt(ts, 10), darkpaySign(secret, ts, body), body); !errors.Is(err, ErrAuth) {
+		t.Fatalf("old phone after the new one paired: %v", err)
+	}
+}
+
+func TestDarkPayMatchesExactAmountWithBalanceChain(t *testing.T) {
+	s, now := newStore(t)
+	ctx := context.Background()
+	dev, _ := darkpayReady(t, s)
+
+	a, err := s.DarkPayInvoiceFor(ctx, "o:1", 2000, "30GB", 200_000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Amount >= 200_000 || a.Amount < 199_001 || a.Card != "6219861000000000" {
+		t.Fatalf("invoice: %+v", a)
+	}
+	again, _ := s.DarkPayInvoiceFor(ctx, "o:1", 2000, "30GB", 200_000)
+	if again.ID != a.ID {
+		t.Fatal("the open invoice of a payment is reused")
+	}
+	b, _ := s.DarkPayInvoiceFor(ctx, "o:2", 2001, "30GB", 200_000)
+	if b.Amount == a.Amount {
+		t.Fatal("two open invoices share an amount")
+	}
+
+	// The phone's history gives the starting balance; it pays nothing.
+	ms := now.UnixMilli()
+	if _, err := s.DarkPayIngest(ctx, dev, []DarkPaySMSIn{{Sender: "+98900", Body: bluIn(strconv.FormatInt(a.Rial(), 10), "10,000,000"), Date: ms - 60000}}, true); err != nil {
+		t.Fatal(err)
+	}
+	if i, _ := s.DarkPayInvoiceByID(ctx, a.ID); i.State != "open" {
+		t.Fatalf("history paid an invoice: %s", i.State)
+	}
+	// A deposit of exactly a's amount whose balance follows: paid.
+	bal := int64(10_000_000) + a.Rial()
+	in := bluIn(groupThousands(a.Rial()), groupThousands(bal))
+	if n, err := s.DarkPayIngest(ctx, dev, []DarkPaySMSIn{{Sender: "+98900", Body: in, Date: ms}}, false); err != nil || n != 1 {
+		t.Fatalf("ingest: %d %v", n, err)
+	}
+	// The same message again (the phone retried) changes nothing.
+	if n, _ := s.DarkPayIngest(ctx, dev, []DarkPaySMSIn{{Sender: "+98900", Body: in, Date: ms}}, false); n != 0 {
+		t.Fatal("a repeated message was taken twice")
+	}
+	take := s.DarkPayTake(ctx)
+	if len(take) != 1 || take[0].ID != a.ID || take[0].PaidToman != a.Amount {
+		t.Fatalf("take: %+v", take)
+	}
+	if len(s.DarkPayTake(ctx)) != 0 {
+		t.Fatal("an invoice was handed over twice")
+	}
+	s.DarkPayDone(ctx, a.ID, true, "delivered")
+
+	// A message from another sender is ignored.
+	_, _ = s.DarkPayIngest(ctx, dev, []DarkPaySMSIn{{Sender: "+98111", Body: bluIn(groupThousands(b.Rial()), groupThousands(bal+b.Rial())), Date: ms + 1000}}, false)
+	if i, _ := s.DarkPayInvoiceByID(ctx, b.ID); i.State != "open" {
+		t.Fatal("another sender paid an invoice")
+	}
+
+	// A forged deposit for b's amount: the balance does not follow, so it waits.
+	forged := bluIn(groupThousands(b.Rial()), "999,999,999")
+	_, _ = s.DarkPayIngest(ctx, dev, []DarkPaySMSIn{{Sender: "+98900", Body: forged, Date: ms + 2000}}, false)
+	if i, _ := s.DarkPayInvoiceByID(ctx, b.ID); i.State != "open" {
+		t.Fatal("a deposit off the chain paid an invoice")
+	}
+	notes := s.DarkPayNotices(ctx)
+	if len(notes) != 1 || notes[0].State != "held" || notes[0].Invoice != b.ID {
+		t.Fatalf("notices: %+v", notes)
+	}
+	if len(s.DarkPayNotices(ctx)) != 0 {
+		t.Fatal("a notice came twice")
+	}
+	if _, err := s.DarkPayDecide(ctx, notes[0].ID, "reject", 0, 0, "test"); err != nil {
+		t.Fatal(err)
+	}
+
+	// The owner's withdrawal keeps the chain; a real deposit after it pays b.
+	bal -= 5_000_000
+	_, _ = s.DarkPayIngest(ctx, dev, []DarkPaySMSIn{{Sender: "+98900", Body: bluOut("5,000,000", groupThousands(bal)), Date: ms + 3000}}, false)
+	bal += b.Rial()
+	_, _ = s.DarkPayIngest(ctx, dev, []DarkPaySMSIn{{Sender: "+98900", Body: bluIn(groupThousands(b.Rial()), groupThousands(bal)), Date: ms + 4000}}, false)
+	if i, _ := s.DarkPayInvoiceByID(ctx, b.ID); i.State != "paid" {
+		t.Fatalf("b after a real deposit: %s", i.State)
+	}
+}
+
+func TestDarkPayMissedMessageAndOwnerConfirm(t *testing.T) {
+	s, now := newStore(t)
+	ctx := context.Background()
+	dev, _ := darkpayReady(t, s)
+	ms := now.UnixMilli()
+	_, _ = s.DarkPayIngest(ctx, dev, []DarkPaySMSIn{{Sender: "+98900", Body: bluOut("1,000", "5,000,000"), Date: ms - 1000}}, true)
+	a, _ := s.DarkPayInvoiceFor(ctx, "t:7", 3000, "wallet", 100_000)
+	b, _ := s.DarkPayInvoiceFor(ctx, "t:8", 3001, "wallet", 100_000)
+	// The phone missed a 2,000,000 rial deposit: the next deposits do not follow.
+	bal := int64(7_000_000) + a.Rial()
+	_, _ = s.DarkPayIngest(ctx, dev, []DarkPaySMSIn{{Sender: "+98900", Body: bluIn(groupThousands(a.Rial()), groupThousands(bal)), Date: ms}}, false)
+	bal += b.Rial()
+	_, _ = s.DarkPayIngest(ctx, dev, []DarkPaySMSIn{{Sender: "+98900", Body: bluIn(groupThousands(b.Rial()), groupThousands(bal)), Date: ms + 1000}}, false)
+	held := s.DarkPayNotices(ctx)
+	if len(held) != 2 || held[0].State != "held" || held[1].Chain == "ok" {
+		t.Fatalf("held: %+v", held)
+	}
+	// The owner confirms the first in the bank app: the second follows from
+	// it, so both pay.
+	if _, err := s.DarkPayDecide(ctx, held[0].ID, "approve", 0, 0, "test"); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []int64{a.ID, b.ID} {
+		if i, _ := s.DarkPayInvoiceByID(ctx, id); i.State != "paid" {
+			t.Fatalf("invoice %d: %s", id, i.State)
+		}
+	}
+	if an, _ := s.darkpayAnchor(ctx); an.Balance != bal {
+		t.Fatalf("anchor %d, want %d", an.Balance, bal)
+	}
+}
+
+func TestDarkPayUnmatchedToWalletAndLate(t *testing.T) {
+	s, now := newStore(t)
+	ctx := context.Background()
+	dev, _ := darkpayReady(t, s)
+	ms := now.UnixMilli()
+	_, _ = s.DarkPayIngest(ctx, dev, []DarkPaySMSIn{{Sender: "+98900", Body: bluOut("1,000", "5,000,000"), Date: ms - 1000}}, true)
+	a, _ := s.DarkPayInvoiceFor(ctx, "o:9", 4000, "x", 150_000)
+	// A round amount matches nothing.
+	_, _ = s.DarkPayIngest(ctx, dev, []DarkPaySMSIn{{Sender: "+98900", Body: bluIn("1,500,000", "6,500,000"), Date: ms}}, false)
+	n := s.DarkPayNotices(ctx)
+	if len(n) != 1 || n[0].State != "unmatched" || n[0].Chain != "ok" {
+		t.Fatalf("unmatched: %+v", n)
+	}
+	if _, err := s.DarkPayDecide(ctx, n[0].ID, "wallet", 0, 4000, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if bal := s.TomanBalance(ctx, "", 4000); bal != 150_000 {
+		t.Fatalf("wallet %d", bal)
+	}
+	// Past its time the invoice still takes a late transfer.
+	*now = now.Add(2 * time.Hour)
+	if i, _ := s.DarkPayInvoiceByID(ctx, a.ID); i.State != "expired" {
+		t.Fatalf("state %s", i.State)
+	}
+	_ = s.darkpaySeen(ctx, dev, darkpayInfo{})
+	c, _ := s.DarkPayInvoiceFor(ctx, "o:9", 4000, "x", 150_000)
+	if c.ID == a.ID || c.Amount == a.Amount {
+		t.Fatal("an expired invoice was shown again")
+	}
+	_, _ = s.DarkPayIngest(ctx, dev, []DarkPaySMSIn{{Sender: "+98900", Body: bluIn(groupThousands(a.Rial()), groupThousands(6_500_000+a.Rial())), Date: now.UnixMilli()}}, false)
+	if i, _ := s.DarkPayInvoiceByID(ctx, a.ID); i.State != "paid" {
+		t.Fatalf("late transfer: %s", i.State)
+	}
+	if i, _ := s.DarkPayInvoiceByID(ctx, c.ID); i.State != "void" {
+		t.Fatalf("the newer invoice of the paid payment: %s", i.State)
+	}
+	// The phone going quiet turns DarkPay off for new payments.
+	*now = now.Add(10 * time.Minute)
+	if s.DarkPayReady(ctx, "") {
+		t.Fatal("ready with a silent phone")
+	}
+	if _, err := s.DarkPayInvoiceFor(ctx, "o:10", 4000, "x", 150_000); !errors.Is(err, ErrDarkPayOff) {
+		t.Fatalf("offline: %v", err)
+	}
+	if got := s.DarkPayAlert(ctx); got != "down" {
+		t.Fatalf("alert %q", got)
+	}
+	if got := s.DarkPayAlert(ctx); got != "" {
+		t.Fatalf("alert again %q", got)
+	}
+}
+
+func TestDarkPayPairCode(t *testing.T) {
+	c := darkpayPairCode("https://panel.example/", "dpabc", "key")
+	if !strings.HasPrefix(c, "dpay1:") || strings.ContainsAny(c, "+/=") {
+		t.Fatalf("code %q", c)
+	}
+}

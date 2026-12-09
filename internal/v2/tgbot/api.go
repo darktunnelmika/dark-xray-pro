@@ -115,12 +115,18 @@ type Keyboard struct {
 }
 
 type Button struct {
-	Text   string  `json:"text"`
-	Data   string  `json:"callback_data,omitempty"`
-	URL    string  `json:"url,omitempty"`
-	WebApp *WebApp `json:"web_app,omitempty"` // opens a Mini App
-	Style  string  `json:"style,omitempty"`   // danger | success | primary (set automatically by meaning)
-	Icon   string  `json:"icon_custom_emoji_id,omitempty"`
+	Text   string    `json:"text"`
+	Data   string    `json:"callback_data,omitempty"`
+	URL    string    `json:"url,omitempty"`
+	WebApp *WebApp   `json:"web_app,omitempty"`   // opens a Mini App
+	Copy   *CopyText `json:"copy_text,omitempty"` // copies a text to the clipboard
+	Style  string    `json:"style,omitempty"`     // danger | success | primary (set automatically by meaning)
+	Icon   string    `json:"icon_custom_emoji_id,omitempty"`
+}
+
+// CopyText is what a copy button puts on the clipboard.
+type CopyText struct {
+	Text string `json:"text"`
 }
 
 // WebApp is a Mini App address for a button.

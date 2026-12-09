@@ -157,7 +157,14 @@ const noCardText = "💳 امروز امکان پرداخت کارت‌به‌ک
 // card it was paid to, for the admins' caption ("" when nothing to add).
 func (b *Bot) receiptNotes(ctx context.Context, seller, ref string, chat int64, ph photoRef) string {
 	var notes []string
-	if c, _ := b.Store.PaymentCard(ctx, ref); c.Number != "" {
+	if i, err := b.Store.DarkPayLatest(ctx, ref); err == nil && seller == "" {
+		switch i.State {
+		case "paid", "applying", "done":
+			notes = append(notes, "⚡️ <b>DarkPay این پرداخت را قبلاً تأیید کرده است</b> ("+faMoney(i.PaidToman)+" تومان)؛ دوباره تأیید نکنید.")
+		case "open", "expired":
+			notes = append(notes, "⚡️ مبلغ دقیق DarkPay برای این پرداخت <b>"+faMoney(i.Amount)+" تومان</b> بود؛ اگر همین مبلغ واریز شده باشد خودکار تأیید می‌شود.")
+		}
+	} else if c, _ := b.Store.PaymentCard(ctx, ref); c.Number != "" {
 		n := c.Number
 		if len(n) > 4 {
 			n = n[len(n)-4:]

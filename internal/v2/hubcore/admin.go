@@ -81,9 +81,10 @@ func AdminHandlerWith(s *Store, adminToken, subBase string, ui http.Handler, ext
 			h(w, r)
 		})
 	}
-	tenantRoutes(s, mux, subBase)    // connected shops' own API (tenantapi.go)
-	tenantAdminRoutes(s, mux, guard) // the owner's side of connected shops
-	siteAdminRoutes(s, mux, guard)   // the public sales website (site.go)
+	tenantRoutes(s, mux, subBase)              // connected shops' own API (tenantapi.go)
+	tenantAdminRoutes(s, mux, guard)           // the owner's side of connected shops
+	siteAdminRoutes(s, mux, guard)             // the public sales website (site.go)
+	darkpayAdminRoutes(s, mux, guard, subBase) // payments confirmed by the bank's SMS (darkpay.go)
 	mux.HandleFunc("POST /api/v2/auth/login", func(w http.ResponseWriter, r *http.Request) {
 		var in struct{ Username, Password, Code string }
 		if !decode(w, r, &in) {
@@ -2355,6 +2356,8 @@ func AdminHandlerWith(s *Store, adminToken, subBase string, ui http.Handler, ext
 	mux.Handle("GET /api/v1/", sh)                   // old-panel subscription URLs
 	mux.Handle("GET /app/", sh)                      // Telegram Mini App
 	mux.Handle("POST /app/", sh)
+	mux.Handle("GET /api/v2/darkpay/", sh) // the DarkPay phone (darkpayhttp.go)
+	mux.Handle("POST /api/v2/darkpay/", sh)
 	registerTgPanel(mux.ServeMux, s) // the panel as a Telegram Mini App (tgpanel.go)
 	routes := mux.apiRoutes()
 	mux.HandleFunc("GET /api/v2/admin/docs", member(func(w http.ResponseWriter, r *http.Request) {

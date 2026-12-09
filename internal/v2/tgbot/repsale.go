@@ -330,11 +330,19 @@ func (b *Bot) repSaleCard(ctx context.Context, o hubcore.RepOrder) (string, *Key
 		title = "💳 <b>شارژ پنل نمایندگی"
 	}
 	fmt.Fprintf(&sb, "%s #%s</b>\n%s\nپنل: <code>%s</code>\nبسته: <b>%s</b>\n💳 مبلغ: <b>%s تومان</b>\n\n", title, faInt(o.ID), line, esc(o.RepID), gbWord(o.GB), faMoney(o.Price))
-	fmt.Fprintf(&sb, "مبلغ را به این کارت واریز کنید (روی شماره بزنید تا کپی شود):\n<code>%s</code>\n", groupCard(c.Number))
-	if c.Holder != "" || c.Bank != "" {
-		fmt.Fprintf(&sb, "%s\n", esc(strings.TrimSpace(c.Holder+" "+c.Bank)))
-	}
 	kb := &Keyboard{}
+	box, inv, dp := b.darkpayBox(ctx, o.Chat, hubcore.RepOrderRef(o.ID), hubcore.RepOrderTitle(o), o.Price)
+	if dp {
+		sb.WriteString(box + "\n")
+		if inv.State == "open" {
+			kb.Rows = append(kb.Rows, darkpayCopyRow(inv))
+		}
+	} else {
+		fmt.Fprintf(&sb, "مبلغ را به این کارت واریز کنید (روی شماره بزنید تا کپی شود):\n<code>%s</code>\n", groupCard(c.Number))
+		if c.Holder != "" || c.Bank != "" {
+			fmt.Fprintf(&sb, "%s\n", esc(strings.TrimSpace(c.Holder+" "+c.Bank)))
+		}
+	}
 	if o.Kind == "new" {
 		usage := o.Billing == "usage"
 		fmt.Fprintf(&sb, "\n<b>نوع پنل: %s</b>\n", billingWord(usage))
@@ -356,7 +364,11 @@ func (b *Bot) repSaleCard(ctx context.Context, o hubcore.RepOrder) (string, *Key
 		}
 		kb.Rows = append(kb.Rows, row(cbBtn(vol, "P:bill:"+id+":v"), cbBtn(use, "P:bill:"+id+":u")))
 	}
-	sb.WriteString("\n📸 سپس <b>عکس رسید</b> را همین‌جا بفرستید. بعد از تأیید، پنل شما آماده می‌شود.")
+	if dp {
+		sb.WriteString("\n📸 اگر مبلغ دیگری زدید، <b>عکس رسید</b> را همین‌جا بفرستید.")
+	} else {
+		sb.WriteString("\n📸 سپس <b>عکس رسید</b> را همین‌جا بفرستید. بعد از تأیید، پنل شما آماده می‌شود.")
+	}
 	kb.Rows = append(kb.Rows, row(cbBtn("« منوی اصلی", "home")))
 	return sb.String(), kb
 }
@@ -494,23 +506,30 @@ func repOrderWhat(o hubcore.RepOrder) string {
 	return "خرید پنل نمایندگی #" + faInt(o.ID) + " (" + esc(o.RepID) + "، " + gbWord(o.GB) + ")"
 }
 
-func (b *Bot) repSaleDecide(ctx context.Context, chat, id int64, approve bool) {
+// repSaleDecide approves or rejects a reseller-panel order. chat is the
+// staff member who pressed the button, 0 for DarkPay (nobody to answer). It
+// reports whether the order was delivered.
+func (b *Bot) repSaleDecide(ctx context.Context, chat, id int64, approve bool) bool {
 	if o, err := b.Store.RepOrderByID(ctx, id); err != nil || o.Seller != b.Seller {
-		b.send(ctx, chat, "این سفارش پیدا نشد.", nil)
-		return
+		b.tellApprover(ctx, chat, "این سفارش پیدا نشد.", nil)
+		return false
 	}
 	if !approve {
 		o, err := b.Store.RejectRepOrder(ctx, "telegram", id)
 		if err != nil {
-			b.send(ctx, chat, "این سفارش قبلاً بررسی شده است.", nil)
-			return
+			b.tellApprover(ctx, chat, "این سفارش قبلاً بررسی شده است.", nil)
+			return false
 		}
-		b.logDecision(ctx, b.repSaleTopic(), chat, false, repOrderWhat(o), o.Price)
-		b.send(ctx, chat, fmt.Sprintf("❌ سفارش #%s رد شد.", faInt(o.ID)), nil)
+		b.logPaid(ctx, b.repSaleTopic(), chat, false, repOrderWhat(o), o.Price)
+		b.tellApprover(ctx, chat, fmt.Sprintf("❌ سفارش #%s رد شد.", faInt(o.ID)), nil)
 		b.send(ctx, o.Chat, fmt.Sprintf("❌ رسید سفارش <b>#%s</b> تأیید نشد. اگر اشتباهی شده، با پشتیبانی در تماس باشید.", faInt(o.ID)), homeKB)
-		return
+		return false
 	}
-	res, err := b.Store.ApproveRepOrder(ctx, "telegram", b.Seller, id)
+	actor := "telegram"
+	if chat == 0 {
+		actor = "darkpay"
+	}
+	res, err := b.Store.ApproveRepOrder(ctx, actor, b.Seller, id)
 	if err != nil {
 		msg := "تحویل نشد: " + esc(faErr(err))
 		var kb *Keyboard
@@ -535,19 +554,19 @@ func (b *Bot) repSaleDecide(ctx context.Context, chat, id int64, approve bool) {
 		} else if strings.Contains(err.Error(), "is taken now") {
 			msg = "نام کاربری این سفارش در این فاصله گرفته شده است. سفارش را رد کنید تا خریدار دوباره با نام دیگری ثبت کند."
 		}
-		b.send(ctx, chat, msg, kb)
-		return
+		b.tellApprover(ctx, chat, msg, kb)
+		return false
 	}
 	o := res.Order
-	b.logDecision(ctx, b.repSaleTopic(), chat, true, repOrderWhat(o), o.Price)
+	b.logPaid(ctx, b.repSaleTopic(), chat, true, repOrderWhat(o), o.Price)
 	if o.Kind == "wallet" {
-		b.send(ctx, chat, fmt.Sprintf("✅ کیف پول <code>%s</code> به مبلغ %s تومان شارژ شد. موجودی: %s تومان.", esc(o.RepID), faMoney(o.Price), faMoney(res.Wallet)), nil)
+		b.tellApprover(ctx, chat, fmt.Sprintf("✅ کیف پول <code>%s</code> به مبلغ %s تومان شارژ شد. موجودی: %s تومان.", esc(o.RepID), faMoney(o.Price), faMoney(res.Wallet)), nil)
 		msg := fmt.Sprintf("✅ <b>کیف پول شما شارژ شد</b>\n%s\nمبلغ: %s تومان\nموجودی: <b>%s تومان</b>", line, faMoney(o.Price), faMoney(res.Wallet))
 		for _, id := range res.Settled {
 			msg += fmt.Sprintf("\n🧾 فاکتور #%s از کیف پول پرداخت شد.", faInt(id))
 		}
 		b.send(ctx, o.Chat, msg, &Keyboard{Rows: [][]Button{row(cbBtn("💼 کیف پول", "P:w"))}})
-		return
+		return true
 	}
 	if o.Seller != "" {
 		pay := fmt.Sprintf("قیمت عمده (%s تومان) از کیف پول شما کم شد.", faMoney(o.Cost))
@@ -562,18 +581,18 @@ func (b *Bot) repSaleDecide(ctx context.Context, chat, id int64, approve bool) {
 			pay = fmt.Sprintf("⚠️ موجودی کیف پول کافی نبود؛ <b>فاکتور #%s</b> به مبلغ <b>%s تومان</b> صادر شد و تا <b>۲۴ ساعت</b> باید پرداخت شود. بعد از مهلت، فروش و ساخت کاربر تا پرداخت قفل می‌شود.", faInt(res.Bill), faMoney(o.Cost))
 			kb = b.walletLinkKB(ctx)
 		}
-		b.send(ctx, chat, pay, kb)
+		b.tellApprover(ctx, chat, pay, kb)
 	}
 	if o.Kind == "topup" {
-		b.send(ctx, chat, fmt.Sprintf("✅ سفارش #%s تحویل شد: %s به پنل <code>%s</code> اضافه شد.", faInt(o.ID), gbWord(o.GB), esc(o.RepID)), nil)
+		b.tellApprover(ctx, chat, fmt.Sprintf("✅ سفارش #%s تحویل شد: %s به پنل <code>%s</code> اضافه شد.", faInt(o.ID), gbWord(o.GB), esc(o.RepID)), nil)
 		extra := ""
 		if res.Converted {
 			extra = "\n\n🎉 پنل تستی شما <b>دائمی</b> شد و همهٔ کاربرهایش دوباره روشن شدند."
 		}
 		b.send(ctx, o.Chat, fmt.Sprintf("✅ <b>پنل شما شارژ شد</b>\n%s\n%s اضافه شد.\nاعتبار فعلی: <b>%s</b>%s", line, gbWord(o.GB), gb(b.Store.RepCredit(ctx, o.RepID)), extra), homeKB)
-		return
+		return true
 	}
-	b.send(ctx, chat, fmt.Sprintf("✅ سفارش #%s تحویل شد: پنل <code>%s</code> با %s اعتبار ساخته شد.", faInt(o.ID), esc(o.RepID), gbWord(o.GB)), nil)
+	b.tellApprover(ctx, chat, fmt.Sprintf("✅ سفارش #%s تحویل شد: پنل <code>%s</code> با %s اعتبار ساخته شد.", faInt(o.ID), esc(o.RepID), gbWord(o.GB)), nil)
 	tail := "همین ربات هم برای شما به حالت نمایندگی رفته است: /start را بزنید تا داشبورد، ساخت کاربر و تمدید را ببینید."
 	if n := len(b.Store.ChatRoles(ctx, o.Chat)); n > 1 {
 		tail = fmt.Sprintf("این پنل کنار پنل‌های قبلی شما اضافه شد (%s پنل) و ربات و مینی‌اپ الان روی همین پنل تازه‌اند. با دکمهٔ «🔁 پنل‌های من» بینشان جابه‌جا شوید.", faInt(int64(n)))
@@ -586,6 +605,7 @@ func (b *Bot) repSaleDecide(ctx context.Context, chat, id int64, approve bool) {
 	}
 	b.send(ctx, o.Chat, fmt.Sprintf("🎉 <b>پنل نمایندگی شما آماده است</b>\n%s\n🆔 پنل: <code>%s</code>\n💳 اعتبار: <b>%s</b>\n⚙️ نوع پنل: <b>%s</b>%s\n\n%s\n\n<i>ورود دستی به پنل وب (اختیاری): %s، نام کاربری: <code>%s</code>، رمز موقت: <code>%s</code>؛ بعد از اولین ورود رمز را عوض کنید.</i>",
 		line, esc(o.RepID), gbWord(o.GB), billingWord(o.Billing == "usage"), setup, tail, esc(strings.TrimRight(b.SubBase, "/")), esc(o.RepID), esc(res.Password)), kb)
+	return true
 }
 
 // ---- the owner's settings ----

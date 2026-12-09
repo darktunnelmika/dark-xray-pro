@@ -111,6 +111,17 @@ func (b *Bot) startDebtPay(ctx context.Context, chat int64, rep string, amount i
 		b.send(ctx, chat, "❌ مبلغ معتبر نیست؛ یک عدد از ۱٬۰۰۰ تومان به بالا بفرستید.", &Keyboard{Rows: [][]Button{{repBtn("🔁 دوباره", "dpay:ask"), repBtn("« حساب من", "acct")}}})
 		return
 	}
+	if box, inv, ok := b.darkpayBox(ctx, chat, hubcore.DebtPayRef(id), "پرداخت بدهی "+rep, amount); ok {
+		kb := &Keyboard{}
+		if inv.State == "open" {
+			kb.Rows = append(kb.Rows, darkpayCopyRow(inv))
+		}
+		kb.Rows = append(kb.Rows, []Button{repBtn("« حساب من", "acct")})
+		b.setAwait(chat, "dpay:"+strconv.FormatInt(id, 10))
+		b.send(ctx, chat, fmt.Sprintf("💳 <b>پرداخت بدهی #%s</b>\n%s\n💰 بدهی: <b>%s تومان</b>\n\n%s\n<i>با این واریز، کل %s تومان در حساب شما ثبت می‌شود.</i>",
+			faInt(id), line, faMoney(amount), box, faMoney(amount)), kb)
+		return
+	}
 	c, err := b.Store.CardForPay(ctx, "", hubcore.DebtPayRef(id), amount)
 	if err != nil {
 		_, _ = b.Store.DecideDebtPay(ctx, id, false, "no card")
@@ -177,13 +188,19 @@ func (b *Bot) decideDebtPay(ctx context.Context, chat int64, idText string, appr
 		b.send(ctx, chat, "انجام نشد: "+esc(faErr(err)), nil)
 		return
 	}
-	b.logDecision(ctx, "reps", chat, approve, "پرداخت بدهی #"+faInt(d.ID)+" ("+esc(firstNonEmpty(d.Name, d.Rep))+")", d.Amount)
+	b.debtPayDecided(ctx, chat, d, approve)
+}
+
+// debtPayDecided tells the group, the approver (0 = DarkPay) and the
+// reseller how a debt payment ended.
+func (b *Bot) debtPayDecided(ctx context.Context, by int64, d hubcore.DebtPay, approve bool) {
+	b.logPaid(ctx, "reps", by, approve, "پرداخت بدهی #"+faInt(d.ID)+" ("+esc(firstNonEmpty(d.Name, d.Rep))+")", d.Amount)
 	if approve {
-		b.send(ctx, chat, fmt.Sprintf("✅ پرداخت #%s از %s تأیید شد (%s تومان). بدهی فعلی: %s تومان", faInt(d.ID), esc(firstNonEmpty(d.Name, d.Rep)), faMoney(d.Amount), faMoney(d.Balance)), nil)
+		b.tellApprover(ctx, by, fmt.Sprintf("✅ پرداخت #%s از %s تأیید شد (%s تومان). بدهی فعلی: %s تومان", faInt(d.ID), esc(firstNonEmpty(d.Name, d.Rep)), faMoney(d.Amount), faMoney(d.Balance)), nil)
 		b.celebrate(ctx, d.Chat, hubcore.DebtPayDecidedText(d), &Keyboard{Rows: [][]Button{{repBtn("💳 حساب من", "acct")}}}, EffectParty)
 		return
 	}
-	b.send(ctx, chat, fmt.Sprintf("پرداخت #%s رد شد.", faInt(d.ID)), nil)
+	b.tellApprover(ctx, by, fmt.Sprintf("پرداخت #%s رد شد.", faInt(d.ID)), nil)
 	b.send(ctx, d.Chat, hubcore.DebtPayDecidedText(d), &Keyboard{Rows: [][]Button{{repBtn("💳 حساب من", "acct")}, row(cbBtn("💬 پشتیبانی", "support"))}})
 }
 

@@ -1,0 +1,252 @@
+package tgbot
+
+import (
+	"context"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/darktunnelmika/dark-xray-pro/internal/v2/hubcore"
+)
+
+// DarkPay in the main bot (hubcore/darkpay.go): when the owner's phone is
+// online, a payment shows an exact amount instead of asking for a receipt.
+// The deposit's SMS confirms it and the payment is delivered here, with the
+// same messages as an approved receipt. A receipt still works as before
+// (the customer paid another amount, or the phone is off).
+
+// darkpayCopyRow is the copy buttons of a DarkPay invoice.
+func darkpayCopyRow(i hubcore.DarkPayInvoice) []Button {
+	return row(copyBtn("📋 کپی مبلغ (ریال)", strconv.FormatInt(i.Rial(), 10)), copyBtn("📋 کپی شماره کارت", i.Card))
+}
+
+// darkpayBox is the payment part of an invoice when DarkPay takes the
+// payment: the exact amount, the card and the time left. ok=false: the
+// caller shows its card and asks for a receipt as before.
+func (b *Bot) darkpayBox(ctx context.Context, chat int64, ref, title string, price int64) (string, hubcore.DarkPayInvoice, bool) {
+	if b.Seller != "" || !b.Store.DarkPayReady(ctx, "") {
+		return "", hubcore.DarkPayInvoice{}, false
+	}
+	i, err := b.Store.DarkPayInvoiceFor(ctx, ref, chat, title, price)
+	if err != nil {
+		return "", i, false
+	}
+	switch i.State {
+	case "paid", "applying", "done", "failed":
+		return "✅ <b>این پرداخت قبلاً رسیده است.</b>\nاگر سرویس یا شارژ هنوز نرسیده، چند لحظه صبر کنید یا به پشتیبانی پیام بدهید.", i, true
+	}
+	var sb strings.Builder
+	sb.WriteString("⚡️ <b>پرداخت خودکار</b>\n")
+	sb.WriteString("دقیقاً همین مبلغ را کارت‌به‌کارت کنید:\n")
+	fmt.Fprintf(&sb, "💰 <b>%s تومان</b>\n", faMoney(i.Amount))
+	fmt.Fprintf(&sb, "      (به ریال: <code>%d</code>)\n", i.Rial())
+	fmt.Fprintf(&sb, "💳 <code>%s</code>\n", groupCard(i.Card))
+	if i.Holder != "" || i.Bank != "" {
+		fmt.Fprintf(&sb, "👤 %s\n", esc(strings.TrimSpace(i.Holder+" · "+i.Bank)))
+	}
+	left := time.Unix(i.Expires, 0)
+	fmt.Fprintf(&sb, "⏳ مهلت: تا ساعت <b>%s</b>\n\n", clockFa(left))
+	sb.WriteString("✅ بعد از واریز، پرداخت ظرف چند ثانیه <b>خودکار تأیید</b> می‌شود؛ رسید لازم نیست.\n")
+	if i.Price > i.Amount {
+		fmt.Fprintf(&sb, "🎁 %s تومان کمتر از قیمت: هدیهٔ پرداخت خودکار.\n", faMoney(i.Price-i.Amount))
+	}
+	sb.WriteString("⚠️ مبلغ را <b>گرد نکنید</b>؛ با مبلغ دیگر، رسید را بفرستید تا دستی بررسی شود.")
+	return sb.String(), i, true
+}
+
+// darkpayRun delivers the payments DarkPay confirmed, tells the owner about
+// deposits that need a look, and about the phone going quiet or back.
+func (b *Bot) darkpayRun(ctx context.Context) {
+	if b.Seller != "" {
+		return
+	}
+	if !b.dpMu.TryLock() {
+		b.dpAgain.Store(true) // the run in progress goes round once more
+		return
+	}
+	defer b.dpMu.Unlock()
+	for range 3 {
+		b.dpAgain.Store(false)
+		b.darkpayOnce(ctx)
+		if !b.dpAgain.Load() {
+			return
+		}
+	}
+}
+
+func (b *Bot) darkpayOnce(ctx context.Context) {
+	if !b.dpStarted {
+		b.dpStarted = true
+		for _, i := range b.Store.DarkPayInterrupted(ctx) {
+			b.toStaff(ctx, notice("⚠️ DarkPay · تحویل نیمه‌کاره", fact("🧾", "پرداخت", esc(i.Title)+" · "+esc(i.Ref)), fact("💰", "مبلغ", faMoney(i.PaidToman)+" تومان"),
+				fact("👤", "پرداخت‌کننده", person(b.Store.TgName(ctx, i.Chat), "", i.Chat)), tip("هاب وسط تحویل این پرداخت دوباره شروع شد. بررسی کنید تحویل شده یا نه؛ اگر نشده دستی انجام دهید.")), nil)
+		}
+	}
+	for _, i := range b.Store.DarkPayTake(ctx) {
+		ok, result := b.darkpayApply(ctx, i)
+		b.Store.DarkPayDone(ctx, i.ID, ok, result)
+	}
+	for _, m := range b.Store.DarkPayNotices(ctx) {
+		b.darkpayNotice(ctx, m)
+	}
+	switch b.Store.DarkPayAlert(ctx) {
+	case "down":
+		b.notify(ctx, "system", notice("📵 گوشی DarkPay قطع است", fact("⏱", "آخرین ارتباط", b.darkpaySeen(ctx)),
+			tip("تا گوشی برگردد، پرداخت‌ها مثل قبل با رسید و تأیید دستی است. اینترنت و شارژ گوشی و باز بودن اپ DarkPay را چک کنید.")), nil)
+	case "up":
+		b.notify(ctx, "system", "📱 <b>گوشی DarkPay دوباره وصل شد</b>\nپرداخت خودکار دوباره روشن است.", nil)
+	}
+}
+
+func (b *Bot) darkpaySeen(ctx context.Context) string {
+	d, ok := b.Store.DarkPayPhone(ctx)
+	if !ok || d.Seen == 0 {
+		return "—"
+	}
+	return clockFa(time.Unix(d.Seen, 0))
+}
+
+// darkpayApply delivers one confirmed payment through the same path as an
+// approved receipt. ok=false leaves it to the owner.
+func (b *Bot) darkpayApply(ctx context.Context, i hubcore.DarkPayInvoice) (bool, string) {
+	kind, idText, _ := strings.Cut(i.Ref, ":")
+	id, _ := strconv.ParseInt(idText, 10, 64)
+	switch kind {
+	case "o":
+		o, err := b.Store.OrderByID(ctx, id)
+		if err != nil {
+			return b.darkpayFailed(ctx, i, err)
+		}
+		if o.Status != "pending" {
+			return b.darkpayToWallet(ctx, i, fmt.Sprintf("سفارش #%s دیگر باز نبود", faInt(id)))
+		}
+		if _, err := b.Store.FulfillOrder(ctx, hubcore.Principal{User: "darkpay", Role: "owner"}, id); err != nil {
+			return b.darkpayFailed(ctx, i, err)
+		}
+		b.announceOrders(ctx) // delivers to the buyer and logs the sale
+		return true, "delivered"
+	case "t":
+		t, err := b.Store.TopupByID(ctx, id)
+		if err != nil || (t.Status != "awaiting" && t.Status != "review") {
+			return b.darkpayToWallet(ctx, i, fmt.Sprintf("شارژ #%s دیگر باز نبود", faInt(id)))
+		}
+		t, err = b.Store.DecideTopup(ctx, "", id, true, "darkpay")
+		if err != nil {
+			return b.darkpayFailed(ctx, i, err)
+		}
+		b.topupDecided(ctx, 0, t, true)
+		return true, "delivered"
+	case "d":
+		d, err := b.Store.DecideDebtPay(ctx, id, true, "darkpay")
+		if err != nil {
+			return b.darkpayFailed(ctx, i, err)
+		}
+		b.debtPayDecided(ctx, 0, d, true)
+		return true, "delivered"
+	case "p":
+		if b.repSaleDecide(ctx, 0, id, true) {
+			return true, "delivered"
+		}
+		return b.darkpayFailed(ctx, i, fmt.Errorf("تحویل سفارش پنل #%d ممکن نشد", id))
+	}
+	return b.darkpayFailed(ctx, i, fmt.Errorf("unknown payment %q", i.Ref))
+}
+
+// darkpayToWallet: the payment it was for closed meanwhile (cancelled, or
+// handled by hand), so the money goes to the payer's toman wallet.
+func (b *Bot) darkpayToWallet(ctx context.Context, i hubcore.DarkPayInvoice, why string) (bool, string) {
+	if i.Chat == 0 || i.PaidToman <= 0 {
+		return b.darkpayFailed(ctx, i, fmt.Errorf("%s", why))
+	}
+	if err := b.Store.DarkPayToWallet(ctx, i.Chat, i.PaidToman, "DarkPay "+i.Ref); err != nil {
+		return b.darkpayFailed(ctx, i, err)
+	}
+	bal := b.Store.TomanBalance(ctx, "", i.Chat)
+	b.send(ctx, i.Chat, fmt.Sprintf("💸 <b>واریز شما رسید</b>\n%s\n%s تومان از کارت‌به‌کارت شما رسید، ولی %s؛ مبلغ به <b>کیف پول</b> شما اضافه شد.\n👛 موجودی: <b>%s تومان</b>",
+		line, faMoney(i.PaidToman), why, faMoney(bal)), &Keyboard{Rows: [][]Button{row(cbBtn("🛒 خرید سرویس", "shop"), cbBtn("👛 کیف پول", "wallet"))}})
+	b.groupLog(ctx, "orders", fmt.Sprintf("💸 DarkPay · %s تومان · %s ← کیف پول %s", faMoney(i.PaidToman), why, person(b.Store.TgName(ctx, i.Chat), "", i.Chat)))
+	return true, "wallet"
+}
+
+// darkpayFailed: the money came but delivery did not go through; the
+// owner finishes it by hand and the payer hears that it is on its way.
+func (b *Bot) darkpayFailed(ctx context.Context, i hubcore.DarkPayInvoice, err error) (bool, string) {
+	b.toStaff(ctx, notice("⚠️ DarkPay · پرداخت رسید ولی تحویل نشد", fact("🧾", "برای", esc(i.Title)+" <code>"+esc(i.Ref)+"</code>"),
+		fact("💰", "مبلغ", faMoney(i.PaidToman)+" تومان"), fact("👤", "پرداخت‌کننده", person(b.Store.TgName(ctx, i.Chat), "", i.Chat)),
+		fact("❗️", "خطا", esc(faErr(err))), tip("پول به حساب رسیده؛ تحویل را دستی انجام دهید.")), nil)
+	if i.Chat != 0 {
+		b.send(ctx, i.Chat, "✅ <b>پرداخت شما رسید.</b>\nتحویل این سفارش کمی طول می‌کشد؛ پشتیبانی پیگیری می‌کند و نتیجه همین‌جا می‌آید.",
+			&Keyboard{Rows: [][]Button{row(cbBtn("💬 پشتیبانی", "support"), cbBtn("« منو", "home"))}})
+	}
+	return false, faErr(err)
+}
+
+// darkpayNotice tells the owner about a deposit DarkPay could not use alone.
+func (b *Bot) darkpayNotice(ctx context.Context, m hubcore.DarkPaySMS) {
+	id := strconv.FormatInt(m.ID, 10)
+	when := clockFa(time.Unix(m.SMSUnix, 0))
+	if m.State == "held" {
+		what := ""
+		if i, err := b.Store.DarkPayInvoiceByID(ctx, m.Invoice); err == nil {
+			what = esc(i.Title) + " · " + person(b.Store.TgName(ctx, i.Chat), "", i.Chat)
+		}
+		b.toStaff(ctx, notice("⚠️ DarkPay · واریز منتظر شما", fact("💰", "مبلغ", "<b>"+faMoney(m.Toman())+" تومان</b> · "+when), fact("🧾", "جور با", what),
+			fact("🏦", "موجودی در پیامک", faMoney(m.Balance/10)+" تومان"),
+			tip("مبلغ با یک فاکتور جور است، ولی موجودی این پیامک با پیامک‌های قبلی نمی‌خواند: یا پیامکی جا افتاده یا پیامک جعلی است. در اپ بانک نگاه کنید؛ اگر این واریز واقعاً آمده «واقعی است» را بزنید.")),
+			&Keyboard{Rows: [][]Button{row(cbBtn("✅ واقعی است، تحویل بده", "dpa:"+id), cbBtn("❌ نیامده / جعلی", "dpr:"+id))}})
+		return
+	}
+	kb := &Keyboard{Rows: [][]Button{row(cbBtn("✔️ بررسی شد", "dpd:"+id))}}
+	if m.Chain != "ok" {
+		kb.Rows = append(kb.Rows, row(cbBtn("✅ پیامک واقعی است", "dpa:"+id)))
+	}
+	b.toStaff(ctx, notice("💸 DarkPay · واریز بی‌صاحب", fact("💰", "مبلغ", "<b>"+faMoney(m.Toman())+" تومان</b> · "+when),
+		tip("با هیچ فاکتوری جور نشد (مبلغ گرد یا دیر). اگر مشتری رسید فرستاد، رسیدش را تأیید کنید و بعد «بررسی شد». از پنل ← تنظیمات ← DarkPay هم می‌شود آن را به یک فاکتور یا کیف پول مشتری داد.")), kb)
+}
+
+// darkpayCallback is the owner's answer on a DarkPay notice: dpa (real),
+// dpr (not real), dpd (handled).
+func (b *Bot) darkpayCallback(ctx context.Context, chat int64, verb, rest string) {
+	if b.Seller != "" || !b.Owners[chat] {
+		return
+	}
+	id, _ := strconv.ParseInt(rest, 10, 64)
+	action := map[string]string{"dpa": "approve", "dpr": "reject", "dpd": "dismiss"}[verb]
+	m, err := b.Store.DarkPayDecide(ctx, id, action, 0, 0, "tg:"+strconv.FormatInt(chat, 10))
+	if err != nil {
+		b.send(ctx, chat, "انجام نشد: "+esc(faErr(err)), nil)
+		return
+	}
+	switch action {
+	case "approve":
+		msg := "✅ ثبت شد؛ این پیامک و پیامک‌های بعدی‌اش که با آن جورند معتبر شدند."
+		if m.State == "matched" {
+			msg = "✅ تأیید شد؛ پرداخت همین الان تحویل می‌شود."
+		}
+		b.send(ctx, chat, msg, nil)
+		b.darkpayRun(ctx)
+	case "reject":
+		b.send(ctx, chat, "❌ ثبت شد؛ این واریز چیزی پرداخت نکرد.", nil)
+	default:
+		b.send(ctx, chat, "✔️ ثبت شد.", nil)
+	}
+}
+
+// logPaid records a payment's decision in the group: a receipt approved or
+// rejected by someone, or (by 0) confirmed by DarkPay.
+func (b *Bot) logPaid(ctx context.Context, topic string, by int64, approve bool, what string, amount int64) {
+	if by != 0 {
+		b.logDecision(ctx, topic, by, approve, what, amount)
+		return
+	}
+	b.groupLog(ctx, topic, fmt.Sprintf("⚡️ DarkPay · %s · %s تومان · تأیید خودکار", what, faMoney(amount)))
+}
+
+// tellApprover answers the staff member who pressed a button; DarkPay (0)
+// has nobody to answer.
+func (b *Bot) tellApprover(ctx context.Context, by int64, text string, kb *Keyboard) {
+	if by != 0 {
+		b.send(ctx, by, text, kb)
+	}
+}

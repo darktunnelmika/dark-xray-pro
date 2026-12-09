@@ -1,0 +1,175 @@
+package tgbot
+
+import (
+	"context"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/darktunnelmika/dark-xray-pro/internal/v2/hubcore"
+)
+
+func groupRial(n int64) string {
+	s := strconv.FormatInt(n, 10)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s
+}
+
+func bluDeposit(rial, balance int64) string {
+	return "بلو\nواریز پول\nعلی عزیز،" + groupRial(rial) + " ریال به حساب\nشما نشست.\nموجودی: " + groupRial(balance) + " ریال\n۲۲:۴۰\n۱۴۰۵.۰۹.۱۷"
+}
+
+// darkpayStore is a store with a product, a card and DarkPay on with a
+// phone that reported, starting at a balance of 10,000,000 rial.
+func darkpayStore(t *testing.T) (*hubcore.Store, string) {
+	t.Helper()
+	s, err := hubcore.Open(filepath.Join(t.TempDir(), "v2.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	ctx := context.Background()
+	if _, err := s.CreateNode(ctx, "n1", "N"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutInbound(ctx, "in1", "n1", []byte(`{"protocol":"vless","port":443,"settings":{}}`), true); err != nil {
+		t.Fatal(err)
+	}
+	owner := hubcore.Principal{User: "o", Role: "owner"}
+	if err := s.PutProduct(ctx, owner, hubcore.Product{ID: "p30", Name: "30GB", Plan: "volume", GB: 30, Days: 30, Inbounds: []string{"in1"}, Price: 120000, Status: "published", FirstUse: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutCard(ctx, hubcore.CardInfo{Number: "6037-9911-2233-4455", Holder: "Ali", Bank: "Melli"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutDarkPayConfig(ctx, hubcore.DarkPaySettings{On: true, Card: "6219861011112222", Holder: "Ali", Bank: "بلو"}); err != nil {
+		t.Fatal(err)
+	}
+	dev, _, err := s.NewDarkPayDevice(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DarkPayHeard(ctx, dev, "Blu"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DarkPayIngest(ctx, dev, []hubcore.DarkPaySMSIn{{Sender: "Blu", Body: bluDeposit(1000, 10_000_000), Date: time.Now().Add(-time.Hour).UnixMilli()}}, true); err != nil {
+		t.Fatal(err)
+	}
+	return s, dev
+}
+
+func TestDarkPayBotOrderDelivered(t *testing.T) {
+	s, dev := darkpayStore(t)
+	ctx := context.Background()
+	api := &fakeAPI{}
+	b := &Bot{Store: s, API: api, Owners: map[int64]bool{ownerID: true}, SubBase: "https://sub.example", Now: time.Now, Logf: t.Logf}
+	b.Tick(ctx)
+	b.Handle(ctx, msg(buyerID, "/start"))
+	api.take()
+
+	b.Handle(ctx, cb(buyerID, "buy:p30"))
+	out := api.take()
+	inv := find(t, out, buyerID, "پرداخت خودکار")
+	i, err := s.DarkPayLatest(ctx, "o:1")
+	if err != nil || i.State != "open" || i.Amount >= 120000 {
+		t.Fatalf("invoice %+v %v", i, err)
+	}
+	if !strings.Contains(inv.text, faMoney(i.Amount)) || !strings.Contains(inv.text, strconv.FormatInt(i.Rial(), 10)) || !strings.Contains(inv.text, "6219-8610-1111-2222") {
+		t.Fatalf("invoice text: %s", inv.text)
+	}
+	copied := false
+	for _, r := range inv.kb.Rows {
+		for _, x := range r {
+			copied = copied || (x.Copy != nil && x.Copy.Text == strconv.FormatInt(i.Rial(), 10))
+		}
+	}
+	if !copied {
+		t.Fatalf("no copy button: %+v", inv.kb)
+	}
+	for _, m := range out {
+		if m.chat == ownerID {
+			t.Fatalf("the owner heard about an unpaid DarkPay order: %s", m.text)
+		}
+	}
+
+	// The deposit's SMS arrives: delivered with no receipt and no button.
+	if _, err := s.DarkPayIngest(ctx, dev, []hubcore.DarkPaySMSIn{{Sender: "Blu", Body: bluDeposit(i.Rial(), 10_000_000+i.Rial()), Date: time.Now().UnixMilli()}}, false); err != nil {
+		t.Fatal(err)
+	}
+	b.Tick(ctx)
+	out = api.take()
+	find(t, out, buyerID, "آماده شد")
+	find(t, out, buyerID, "https://sub.example/sub/")
+	o, _ := s.OrderByID(ctx, 1)
+	if o.Status != "fulfilled" || o.DoneBy != "darkpay" {
+		t.Fatalf("order %+v", o)
+	}
+	if got, _ := s.DarkPayInvoiceByID(ctx, i.ID); got.State != "done" {
+		t.Fatalf("invoice state %s", got.State)
+	}
+
+}
+
+func TestDarkPayBotTopupAndHeldDeposit(t *testing.T) {
+	s, dev := darkpayStore(t)
+	ctx := context.Background()
+	api := &fakeAPI{}
+	b := &Bot{Store: s, API: api, Owners: map[int64]bool{ownerID: true}, SubBase: "https://sub.example", Now: time.Now, Logf: t.Logf}
+	b.Tick(ctx)
+	b.Handle(ctx, msg(buyerID, "/start"))
+	api.take()
+
+	b.Handle(ctx, cb(buyerID, "tamt:200000"))
+	find(t, api.take(), buyerID, "پرداخت خودکار")
+	i, err := s.DarkPayLatest(ctx, "t:1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A deposit whose balance does not follow the last one waits for the owner.
+	if _, err := s.DarkPayIngest(ctx, dev, []hubcore.DarkPaySMSIn{{Sender: "Blu", Body: bluDeposit(i.Rial(), 50_000_000), Date: time.Now().UnixMilli()}}, false); err != nil {
+		t.Fatal(err)
+	}
+	b.Tick(ctx)
+	out := api.take()
+	held := find(t, out, ownerID, "واریز منتظر شما")
+	if held.kb == nil || !strings.HasPrefix(held.kb.Rows[0][0].Data, "dpa:") {
+		t.Fatalf("held buttons: %+v", held.kb)
+	}
+	if s.TomanBalance(ctx, "", buyerID) != 0 {
+		t.Fatal("a deposit off the chain was credited")
+	}
+	// A customer cannot press it.
+	b.Handle(ctx, cb(buyerID, held.kb.Rows[0][0].Data))
+	if s.TomanBalance(ctx, "", buyerID) != 0 {
+		t.Fatal("a customer approved a deposit")
+	}
+	b.Handle(ctx, cb(ownerID, held.kb.Rows[0][0].Data))
+	b.Tick(ctx)
+	out = api.take()
+	find(t, out, buyerID, "شارژ شد")
+	if bal := s.TomanBalance(ctx, "", buyerID); bal != 200000 {
+		t.Fatalf("wallet %d (the full top-up, not the slightly lower transfer)", bal)
+	}
+}
+
+func TestDarkPayBotOffFallsBackToReceipt(t *testing.T) {
+	s, _ := darkpayStore(t)
+	ctx := context.Background()
+	cfg := s.DarkPayConfig(ctx)
+	cfg.On = false
+	if err := s.PutDarkPayConfig(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	api := &fakeAPI{}
+	b := &Bot{Store: s, API: api, Owners: map[int64]bool{ownerID: true}, SubBase: "https://sub.example", Now: time.Now, Logf: t.Logf}
+	b.Tick(ctx)
+	b.Handle(ctx, cb(buyerID, "buy:p30"))
+	m := find(t, api.take(), buyerID, "عکس رسید")
+	if strings.Contains(m.text, "پرداخت خودکار") || !strings.Contains(m.text, "6037-9911-2233-4455") {
+		t.Fatalf("invoice with DarkPay off: %s", m.text)
+	}
+}

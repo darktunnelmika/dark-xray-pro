@@ -344,7 +344,11 @@ func registerMiniAdmin3(mux *http.ServeMux, s *Store,
 			return
 		}
 		c := s.CardFor(ctx, "")
-		reply(w, map[string]any{"id": o.ID, "price": o.Price, "card": map[string]string{"number": c.Number, "holder": c.Holder, "bank": c.Bank}, "bot": s.BotUsernameFor(ctx, "")}, nil)
+		out := map[string]any{"id": o.ID, "price": o.Price, "card": map[string]string{"number": c.Number, "holder": c.Holder, "bank": c.Bank}, "bot": s.BotUsernameFor(ctx, "")}
+		if dp := s.darkpayOffer(ctx, "", RepOrderRef(o.ID), m.Chat, RepOrderTitle(o), o.Price); dp != nil {
+			out["darkpay"], out["card"] = dp, s.DarkPayCard(ctx)
+		}
+		reply(w, out, nil)
 	})
 	// The owner's panel packages: on/off, name, GB and price (the rest of
 	// each package's settings are kept; new ones start from the defaults).
@@ -553,8 +557,12 @@ func registerMiniAdmin3(mux *http.ServeMux, s *Store,
 			return
 		}
 		c := s.CardFor(ctx, seller)
-		reply(w, map[string]any{"id": o.ID, "gb": o.GB, "price": o.Price, "username": o.RepID,
-			"card": map[string]string{"number": c.Number, "holder": c.Holder, "bank": c.Bank}, "bot": s.BotUsernameFor(ctx, seller)}, nil)
+		out := map[string]any{"id": o.ID, "gb": o.GB, "price": o.Price, "username": o.RepID,
+			"card": map[string]string{"number": c.Number, "holder": c.Holder, "bank": c.Bank}, "bot": s.BotUsernameFor(ctx, seller)}
+		if dp := s.darkpayOffer(ctx, seller, RepOrderRef(o.ID), u.ID, RepOrderTitle(o), o.Price); dp != nil {
+			out["darkpay"], out["card"] = dp, s.DarkPayCard(ctx)
+		}
+		reply(w, out, nil)
 	})
 	registerAppReceipt(mux, s)
 	registerPanelPromo(mux, s, mgr, deny)
