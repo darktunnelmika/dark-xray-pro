@@ -98,12 +98,11 @@ func (s *Store) ensureDarkPaySchema() error {
 
 // DarkPay timings.
 const (
-	darkpayOnline     = 3 * time.Minute  // a phone not heard from for longer is offline
-	darkpayHold       = 24 * time.Hour   // an amount stays reserved this long after its invoice expires
-	darkpayClockSkew  = 5 * time.Minute  // signed requests: allowed difference from the hub's clock
-	darkpayDefaultMin = 30               // minutes to pay, unless set
-	darkpayMaxBatch   = 200              // SMS per request
-	darkpayApplyStuck = 10 * time.Minute // a payment being applied longer than this was interrupted
+	darkpayOnline     = 3 * time.Minute // a phone not heard from for longer is offline
+	darkpayHold       = 24 * time.Hour  // an amount stays reserved this long after its invoice expires
+	darkpayClockSkew  = 5 * time.Minute // signed requests: allowed difference from the hub's clock
+	darkpayDefaultMin = 30              // minutes to pay, unless set
+	darkpayMaxBatch   = 200             // SMS per request
 )
 
 // ErrDarkPayOff: DarkPay cannot take this payment now (off, no phone online,
@@ -661,6 +660,11 @@ func (s *Store) DarkPayIngest(ctx context.Context, device string, msgs []DarkPay
 		}
 		sum := sha256.Sum256([]byte(m.Sender + "\n" + strconv.FormatInt(m.Date, 10) + "\n" + m.Body))
 		hash := hex.EncodeToString(sum[:])
+		var dup int
+		_ = s.ro.QueryRowContext(ctx, `SELECT COUNT(*) FROM darkpay_sms WHERE body=? AND sms_unix BETWEEN ? AND ?`, m.Body, m.Date/1000-180, m.Date/1000+180).Scan(&dup)
+		if dup > 0 {
+			continue // the same message again under another time (the phone stored it twice)
+		}
 		kind, rial, bal, isTx := parseBankSMS(m.Body)
 		state := ""
 		switch {
@@ -940,11 +944,11 @@ func (s *Store) DarkPayDone(ctx context.Context, id int64, ok bool, result strin
 	_, _ = s.db.ExecContext(ctx, `UPDATE darkpay_invoices SET state=?, result=? WHERE id=?`, state, result, id)
 }
 
-// DarkPayInterrupted returns paid invoices whose delivery was cut off (the
-// hub stopped meanwhile) and marks them failed: the owner checks them, since
-// delivering again could deliver twice.
+// DarkPayInterrupted returns paid invoices whose delivery was cut off and
+// marks them failed: the owner checks them, since delivering again could
+// deliver twice. The main bot calls it once when it starts, when nothing
+// can be in the middle of a delivery.
 func (s *Store) DarkPayInterrupted(ctx context.Context) []DarkPayInvoice {
-	cut := s.now().Add(-darkpayApplyStuck).Unix()
 	rows, err := s.ro.QueryContext(ctx, `SELECT `+darkpayInvCols+` FROM darkpay_invoices WHERE state='applying'`)
 	if err != nil {
 		return nil
@@ -952,9 +956,7 @@ func (s *Store) DarkPayInterrupted(ctx context.Context) []DarkPayInvoice {
 	var out []DarkPayInvoice
 	for rows.Next() {
 		if i, err := scanDarkPayInvoice(rows); err == nil {
-			if t, _ := strconv.ParseInt(i.Result, 10, 64); t <= cut {
-				out = append(out, i)
-			}
+			out = append(out, i)
 		}
 	}
 	rows.Close()
