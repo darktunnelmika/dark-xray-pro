@@ -176,9 +176,8 @@ func darkpayAdminRoutes(s *Store, mux *docMux, guard func(http.HandlerFunc) http
 		msgs, _ := s.DarkPayMessages(ctx, "", 80)
 		wait, _ := s.DarkPayMessages(ctx, "attention", 50)
 		n, toman := s.DarkPayStats(ctx)
-		anchor, _ := s.darkpayAnchor(ctx)
 		out := map[string]any{"config": s.DarkPayConfig(ctx), "ready": s.DarkPayReady(ctx, ""), "paired": paired, "invoices": inv, "messages": msgs,
-			"attention": wait, "today": map[string]int64{"count": n, "toman": toman}, "balance": anchor.Balance,
+			"attention": wait, "today": map[string]int64{"count": n, "toman": toman},
 			"app": map[string]string{"version": DarkPayAppVersion(), "url": base(r) + "/api/v2/darkpay/app.apk"}}
 		if DarkPayAppVersion() != "" {
 			out["app_qr"] = darkpayQR(base(r)+"/api/v2/darkpay/app.apk", 280)

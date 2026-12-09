@@ -5337,7 +5337,6 @@ function darkpayCards() {
       if (ph.sender) facts.push(h("div", {}, "✉️ ", T("پیامک بانک از: ", "Bank SMS from: "), h("code", { dir: "ltr" }, ph.sender)));
       (ph.warnings || []).forEach((w) => facts.push(h("div", { class: "error" }, "⚠️ ", w)));
     }
-    if (v.balance > 0) facts.push(h("div", { class: "muted small" }, T("موجودی آخرین پیامک: ", "Balance in the last SMS: "), tomanTxt(Math.floor(v.balance / 10))));
     const today = v.today || {};
     const on = h("input", { type: "checkbox", checked: !!c.on });
     const card = h("input", { dir: "ltr", inputmode: "numeric", value: c.card || "", placeholder: "6219 8610 …" });
@@ -5414,12 +5413,13 @@ function darkpayCards() {
     const invoices = h("div", { class: "card form" }, h("h2", {}, "🧾 ", T("فاکتورهای اخیر", "Recent invoices")),
       invRows.length ? h("div", { class: "table-wrap" }, h("table", { class: "dtable" }, h("thead", {}, h("tr", {}, h("th", {}, "#"), h("th", {}, T("برای", "For")), h("th", {}, T("مبلغ (تومان)", "Amount (toman)")), h("th", {}, T("وضعیت", "State")), h("th", {}, T("زمان", "Time")))), h("tbody", {}, invRows)))
         : h("p", { class: "muted small" }, T("هنوز فاکتوری نیست.", "No invoices yet.")));
-    const smsRows = (v.messages || []).map((m) => h("tr", {}, h("td", { class: "muted small" }, when(m.sms_unix)), h("td", {}, m.kind === "out" ? T("برداشت", "out") : T("واریز", "in")),
+    const smsRows = (v.messages || []).map((m) => h("tr", {}, h("td", { class: "muted small" }, when(m.sms_unix)),
       h("td", { dir: "ltr" }, fmtNum(Math.floor(m.rial / 10))), h("td", {}, m.chain === "ok" ? "✓" : m.state === "history" ? "·" : "✗"), h("td", {}, SMS[m.state] || m.state, m.invoice ? ` · #${fmtNum(m.invoice)}` : "")));
-    const msgs = h("div", { class: "card form" }, h("h2", {}, "✉️ ", T("پیامک‌های بانک", "Bank SMS")),
-      h("p", { class: "small muted" }, T("✓ یعنی موجودی پیامک با پیامک قبلی جور است.", "✓ means the SMS's balance follows the previous one.")),
-      smsRows.length ? h("div", { class: "table-wrap" }, h("table", { class: "dtable" }, h("thead", {}, h("tr", {}, h("th", {}, T("زمان", "Time")), h("th", {}, T("نوع", "Kind")), h("th", {}, T("تومان", "Toman")), h("th", {}, T("زنجیره", "Chain")), h("th", {}, T("نتیجه", "Result")))), h("tbody", {}, smsRows)))
-        : h("p", { class: "muted small" }, T("هنوز پیامکی نرسیده.", "No SMS yet.")));
+    const msgs = h("div", { class: "card form" }, h("h2", {}, "✉️ ", T("واریزها", "Deposits")),
+      h("p", { class: "small muted" }, T("فقط واریزها. برداشت‌های شما هیچ‌جا نمایش داده یا ذخیره نمی‌شوند؛ از آن‌ها فقط دو عدد (مبلغ و موجودی) برای چک پیامک جعلی نگه داشته می‌شود. ✓ یعنی موجودی پیامک با پیامک قبلی جور است.",
+        "Deposits only. Your withdrawals are never shown or stored; only two numbers (amount and balance) are kept for the forgery check. ✓ means the SMS's balance follows the previous one.")),
+      smsRows.length ? h("div", { class: "table-wrap" }, h("table", { class: "dtable" }, h("thead", {}, h("tr", {}, h("th", {}, T("زمان", "Time")), h("th", {}, T("تومان", "Toman")), h("th", {}, T("زنجیره", "Chain")), h("th", {}, T("نتیجه", "Result")))), h("tbody", {}, smsRows)))
+        : h("p", { class: "muted small" }, T("هنوز واریزی نرسیده.", "No deposits yet.")));
     fill(wrap, setup, attention, phone, invoices, msgs);
   };
   load();

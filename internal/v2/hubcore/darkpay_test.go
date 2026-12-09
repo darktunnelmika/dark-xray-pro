@@ -331,8 +331,8 @@ func TestDarkPayHTTP(t *testing.T) {
 		t.Fatalf("sms: %d %s", code, body)
 	}
 	code, body = call("GET", "/api/v2/admin/pay/darkpay", "admintok", nil, nil)
-	if code != 200 || !strings.Contains(body, `"battery":77`) || !strings.Contains(body, `"balance":5000000`) {
-		t.Fatalf("owner page: %d %s", code, body)
+	if code != 200 || !strings.Contains(body, `"battery":77`) || strings.Contains(body, "برداشت") || strings.Contains(body, `"balance"`) {
+		t.Fatalf("owner page (no withdrawals, no balance): %d %s", code, body)
 	}
 	// No app in a developer build: the download is a 404, not an error page.
 	if DarkPayAppVersion() == "" {
@@ -366,5 +366,31 @@ func TestDarkPayFirstBatchAfterPairing(t *testing.T) {
 	}
 	if an, _ := s.darkpayAnchor(ctx); an.Balance != 857_649_850+a.Rial() {
 		t.Fatalf("anchor %d", an.Balance)
+	}
+}
+
+// The owner's withdrawals keep only the numbers the balance check needs:
+// no text, never listed.
+func TestDarkPayWithdrawalsHidden(t *testing.T) {
+	s, now := newStore(t)
+	ctx := context.Background()
+	dev, _ := darkpayReady(t, s)
+	ms := now.UnixMilli()
+	_, _ = s.DarkPayIngest(ctx, dev, []DarkPaySMSIn{{Sender: "+98900", Body: bluOut("1,000", "5,000,000"), Date: ms - 1000}}, true)
+	_, _ = s.DarkPayIngest(ctx, dev, []DarkPaySMSIn{{Sender: "+98900", Body: bluOut("2,000,000", "3,000,000"), Date: ms}}, false)
+	var n int
+	_ = s.ro.QueryRowContext(ctx, `SELECT COUNT(*) FROM darkpay_sms WHERE body<>''`).Scan(&n)
+	if n != 0 {
+		t.Fatalf("%d withdrawals kept their text", n)
+	}
+	if list, _ := s.DarkPayMessages(ctx, "", 50); len(list) != 0 {
+		t.Fatalf("withdrawals listed: %+v", list)
+	}
+	if an, _ := s.darkpayAnchor(ctx); an.Balance != 3_000_000 {
+		t.Fatalf("the chain lost the withdrawal: %d", an.Balance)
+	}
+	// The same withdrawal under another time is still dropped.
+	if k, _ := s.DarkPayIngest(ctx, dev, []DarkPaySMSIn{{Sender: "+98900", Body: bluOut("2,000,000", "3,000,000"), Date: ms + 5000}}, false); k != 0 {
+		t.Fatal("a repeated withdrawal was taken again")
 	}
 }

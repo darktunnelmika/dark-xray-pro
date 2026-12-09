@@ -43,7 +43,8 @@ jobs:
         if: steps.v.outputs.skip != '1'
         run: |
           set -euo pipefail
-          if ! (cd android/darkpay && gradle --no-daemon assembleRelease > /tmp/gradle.log 2>&1); then
+          # Maven downloads fail now and then: one retry before giving up.
+          if ! (cd android/darkpay && { gradle --no-daemon assembleRelease > /tmp/gradle.log 2>&1 || { sleep 20; gradle --no-daemon assembleRelease > /tmp/gradle.log 2>&1; }; }); then
             msg=$(grep -E -A4 "error:|What went wrong|e: |FAILURE" /tmp/gradle.log | tail -c 6000 | sed ':a;N;$!ba;s/%/%25/g;s/\r/%0D/g;s/\n/%0A/g')
             echo "::error title=DarkPay app build::$msg"
             exit 1

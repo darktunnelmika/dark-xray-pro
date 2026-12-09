@@ -92,7 +92,17 @@ CREATE INDEX IF NOT EXISTS darkpay_sms_state ON darkpay_sms(state, id);
 `
 
 func (s *Store) ensureDarkPaySchema() error {
-	_, err := s.db.Exec(darkpaySchema)
+	if _, err := s.db.Exec(darkpaySchema); err != nil {
+		return err
+	}
+	if !s.hasColumn("darkpay_sms", "body_sum") {
+		if _, err := s.db.Exec(`ALTER TABLE darkpay_sms ADD COLUMN body_sum TEXT NOT NULL DEFAULT ''`); err != nil {
+			return err
+		}
+	}
+	// Only deposits keep their text: the owner's withdrawals (and anything
+	// else) keep just the numbers the balance check needs.
+	_, err := s.db.Exec(`UPDATE darkpay_sms SET body='' WHERE kind<>'in' AND body<>''`)
 	return err
 }
 
@@ -590,13 +600,14 @@ func (s *Store) DarkPaySMSByID(ctx context.Context, id int64) (DarkPaySMS, error
 	return scanDarkPaySMS(s.ro.QueryRowContext(ctx, `SELECT `+darkpaySMSCols+` FROM darkpay_sms WHERE id=?`, id))
 }
 
-// DarkPayMessages lists bank messages, newest first; state "" = all,
-// "attention" = the ones that wait for the owner.
+// DarkPayMessages lists the deposits, newest first (the owner's
+// withdrawals are never listed); state "" = all, "attention" = the ones
+// that wait for the owner.
 func (s *Store) DarkPayMessages(ctx context.Context, state string, limit int) ([]DarkPaySMS, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
-	q, args := `SELECT `+darkpaySMSCols+` FROM darkpay_sms WHERE state NOT IN ('ignored')`, []any{}
+	q, args := `SELECT `+darkpaySMSCols+` FROM darkpay_sms WHERE kind='in' AND state NOT IN ('ignored')`, []any{}
 	switch state {
 	case "":
 	case "attention":
@@ -665,8 +676,10 @@ func (s *Store) DarkPayIngest(ctx context.Context, device string, msgs []DarkPay
 		}
 		sum := sha256.Sum256([]byte(m.Sender + "\n" + strconv.FormatInt(m.Date, 10) + "\n" + m.Body))
 		hash := hex.EncodeToString(sum[:])
+		bsum := sha256.Sum256([]byte(m.Body))
+		bodySum := hex.EncodeToString(bsum[:])
 		var dup int
-		_ = s.ro.QueryRowContext(ctx, `SELECT COUNT(*) FROM darkpay_sms WHERE body=? AND sms_unix BETWEEN ? AND ?`, m.Body, m.Date/1000-180, m.Date/1000+180).Scan(&dup)
+		_ = s.ro.QueryRowContext(ctx, `SELECT COUNT(*) FROM darkpay_sms WHERE body_sum=? AND sms_unix BETWEEN ? AND ?`, bodySum, m.Date/1000-180, m.Date/1000+180).Scan(&dup)
 		if dup > 0 {
 			continue // the same message again under another time (the phone stored it twice)
 		}
@@ -683,8 +696,8 @@ func (s *Store) DarkPayIngest(ctx context.Context, device string, msgs []DarkPay
 		if !isTx {
 			kind, rial, bal = "", 0, -1
 		}
-		r, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO darkpay_sms(hash,device,sender,body,sms_unix,got_unix,kind,rial,balance,state) VALUES(?,?,?,?,?,?,?,?,?,?)`,
-			hash, device, m.Sender, m.Body, m.Date/1000, s.now().Unix(), kind, rial, bal, state)
+		r, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO darkpay_sms(hash,device,sender,body,body_sum,sms_unix,got_unix,kind,rial,balance,state) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+			hash, device, m.Sender, m.Body, bodySum, m.Date/1000, s.now().Unix(), kind, rial, bal, state)
 		if err != nil {
 			return n, err
 		}
@@ -695,14 +708,15 @@ func (s *Store) DarkPayIngest(ctx context.Context, device string, msgs []DarkPay
 		id, _ := r.LastInsertId()
 		switch state {
 		case "ignored":
-			continue
 		case "history":
 			s.setDarkPayAnchor(ctx, darkpayAnchor{Balance: bal, SMS: id})
-			continue
+		default:
+			if s.darkpayProcess(ctx, id) {
+				woke = true
+			}
 		}
-		if s.darkpayProcess(ctx, id) {
-			woke = true
-		}
+		// Only a deposit keeps its text; a withdrawal keeps the numbers.
+		_, _ = s.db.ExecContext(ctx, `UPDATE darkpay_sms SET body='' WHERE id=? AND kind<>'in'`, id)
 	}
 	if woke {
 		darkpayWake()
