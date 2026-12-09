@@ -172,12 +172,32 @@ func darkpayAdminRoutes(s *Store, mux *docMux, guard func(http.HandlerFunc) http
 	mux.HandleFunc("GET /api/v2/admin/pay/darkpay", guard(func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		phone, paired := s.DarkPayPhone(ctx)
-		inv, _ := s.DarkPayRecent(ctx, 40)
+		inv, _ := s.DarkPayRecent(ctx, 60)
+		for k := range inv {
+			inv[k].Name = s.TgName(ctx, inv[k].Chat)
+		}
 		msgs, _ := s.DarkPayMessages(ctx, "", 80)
-		wait, _ := s.DarkPayMessages(ctx, "attention", 50)
-		n, toman := s.DarkPayStats(ctx)
+		attention, _ := s.DarkPayMessages(ctx, "attention", 50)
+		type wait struct {
+			DarkPaySMS
+			For     *DarkPayInvoice  `json:"for,omitempty"`     // a held deposit: the invoice it matches
+			Suggest []DarkPayInvoice `json:"suggest,omitempty"` // an unmatched one: what it most likely pays
+		}
+		waits := make([]wait, 0, len(attention))
+		for _, m := range attention {
+			w := wait{DarkPaySMS: m}
+			if m.State == "held" && m.Invoice != 0 {
+				if i, err := s.DarkPayInvoiceByID(ctx, m.Invoice); err == nil {
+					i.Name = s.TgName(ctx, i.Chat)
+					w.For = &i
+				}
+			} else {
+				w.Suggest = s.DarkPaySuggest(ctx, m, 3)
+			}
+			waits = append(waits, w)
+		}
 		out := map[string]any{"config": s.DarkPayConfig(ctx), "ready": s.DarkPayReady(ctx, ""), "paired": paired, "invoices": inv, "messages": msgs,
-			"attention": wait, "today": map[string]int64{"count": n, "toman": toman},
+			"attention": waits, "today": s.DarkPayTodayStats(ctx), "week": s.DarkPayWeek(ctx), "now": s.now().Unix(),
 			"app": map[string]string{"version": DarkPayAppVersion(), "url": base(r) + "/api/v2/darkpay/app.apk"}}
 		if DarkPayAppVersion() != "" {
 			out["app_qr"] = darkpayQR(base(r)+"/api/v2/darkpay/app.apk", 280)
@@ -210,6 +230,30 @@ func darkpayAdminRoutes(s *Store, mux *docMux, guard func(http.HandlerFunc) http
 	mux.HandleFunc("POST /api/v2/admin/pay/darkpay/unpair", guard(func(w http.ResponseWriter, r *http.Request) {
 		err := s.RevokeDarkPay(r.Context())
 		reply(w, map[string]bool{"ok": err == nil}, err)
+	}))
+	mux.HandleFunc("POST /api/v2/admin/pay/darkpay/invoices/{id}", guard(func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Action string `json:"action"` // paid (settle by hand) | cancel
+		}
+		if !decode(w, r, &in) {
+			return
+		}
+		id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		var i DarkPayInvoice
+		var err error
+		switch in.Action {
+		case "paid":
+			i, err = s.DarkPayMarkPaid(r.Context(), id)
+		case "cancel":
+			i, err = s.DarkPayCancel(r.Context(), id, Principal{User: "panel:" + who(r).User, Role: "owner"})
+		default:
+			err = ErrInvalid
+		}
+		if errors.Is(err, ErrNotFound) {
+			http.NotFound(w, r)
+			return
+		}
+		reply(w, i, err)
 	}))
 	mux.HandleFunc("POST /api/v2/admin/pay/darkpay/sms/{id}", guard(func(w http.ResponseWriter, r *http.Request) {
 		var in struct {

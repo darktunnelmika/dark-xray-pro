@@ -394,3 +394,92 @@ func TestDarkPayWithdrawalsHidden(t *testing.T) {
 		t.Fatal("a repeated withdrawal was taken again")
 	}
 }
+
+func TestDarkPayOwnerTools(t *testing.T) {
+	s, now := newStore(t)
+	ctx := context.Background()
+	dev, _ := darkpayReady(t, s)
+	ms := now.UnixMilli()
+	_, _ = s.DarkPayIngest(ctx, dev, []DarkPaySMSIn{{Sender: "+98900", Body: bluOut("1,000", "5,000,000"), Date: ms - 1000}}, true)
+	a, _ := s.DarkPayInvoiceFor(ctx, "o:1", 4000, "60GB", 120_000)
+	b, _ := s.DarkPayInvoiceFor(ctx, "o:2", 4001, "60GB", 120_000)
+	c, _ := s.DarkPayInvoiceFor(ctx, "t:3", 4002, "wallet", 500_000)
+
+	// The buyer paid the round price: no match, but a and b are suggested.
+	_, _ = s.DarkPayIngest(ctx, dev, []DarkPaySMSIn{{Sender: "+98900", Body: bluIn("1,200,000", "6,200,000"), Date: ms}}, false)
+	stray := s.DarkPayNotices(ctx)
+	if len(stray) != 1 || stray[0].State != "unmatched" {
+		t.Fatalf("stray: %+v", stray)
+	}
+	sug := s.DarkPaySuggest(ctx, stray[0], 3)
+	if len(sug) != 2 || (sug[0].ID != a.ID && sug[0].ID != b.ID) {
+		t.Fatalf("suggestions: %+v", sug)
+	}
+	if m, ok := s.DarkPayStrayFor(ctx, b); !ok || m.ID != stray[0].ID {
+		t.Fatalf("stray for b: %v %+v", ok, m)
+	}
+	if _, ok := s.DarkPayStrayFor(ctx, c); ok {
+		t.Fatal("a 120,000 deposit suggested for a 500,000 top-up")
+	}
+	if _, err := s.DarkPayDecide(ctx, stray[0].ID, "assign", b.ID, 0, "test"); err != nil {
+		t.Fatal(err)
+	}
+	// a: settled by hand; c: cancelled.
+	if i, err := s.DarkPayMarkPaid(ctx, a.ID); err != nil || i.State != "paid" || i.PaidToman != a.Amount || i.How != "manual" {
+		t.Fatalf("by hand: %+v %v", i, err)
+	}
+	if _, err := s.DarkPayMarkPaid(ctx, a.ID); err == nil {
+		t.Fatal("settled twice")
+	}
+	if i, err := s.DarkPayCancel(ctx, c.ID, Principal{User: "o", Role: "owner"}); err != nil || i.State != "void" {
+		t.Fatalf("cancel: %+v %v", i, err)
+	}
+	// One more by the SMS alone, then the day's numbers.
+	d, _ := s.DarkPayInvoiceFor(ctx, "o:4", 4003, "60GB", 120_000)
+	*now = now.Add(5 * time.Second)
+	_, _ = s.DarkPayIngest(ctx, dev, []DarkPaySMSIn{{Sender: "+98900", Body: bluIn(groupThousands(d.Rial()), groupThousands(6_200_000+d.Rial())), Date: now.UnixMilli() - 3000}}, false)
+	st := s.DarkPayTodayStats(ctx)
+	if st.Count != 3 || st.Auto != 1 || st.Manual != 2 || st.Toman != a.Amount+120_000+d.Amount || st.AvgSecs != 3 || st.Stray != 1 {
+		t.Fatalf("today: %+v", st)
+	}
+	week := s.DarkPayWeek(ctx)
+	if len(week) != 7 || week[6].Count != 3 || week[0].Count != 0 {
+		t.Fatalf("week: %+v", week)
+	}
+}
+
+func TestDarkPayPowerAndSummary(t *testing.T) {
+	s, now := newStore(t)
+	ctx := context.Background()
+	dev, _ := darkpayReady(t, s)
+	seen := func(bat int, charging bool) string {
+		_ = s.darkpaySeen(ctx, dev, darkpayInfo{Battery: bat, Charging: charging, Sender: "+98900"})
+		a, _ := s.DarkPayPowerAlert(ctx)
+		return a
+	}
+	for _, c := range []struct {
+		bat      int
+		charging bool
+		want     string
+	}{{60, true, ""}, {60, true, ""}, {58, false, "unplugged"}, {40, false, ""}, {19, false, "low"}, {15, false, ""}, {16, true, ""}, {80, false, "unplugged"}} {
+		if got := seen(c.bat, c.charging); got != c.want {
+			t.Fatalf("battery %d charging %v: %q, want %q", c.bat, c.charging, got, c.want)
+		}
+	}
+	// The summary comes once, after 23:30 Tehran time, when something happened.
+	day := tehranDayStart(*now)
+	*now = time.Unix(day+23*3600, 0)
+	_ = s.darkpaySeen(ctx, dev, darkpayInfo{})
+	if _, ok := s.DarkPaySummaryDue(ctx); ok {
+		t.Fatal("summary before 23:30")
+	}
+	i, _ := s.DarkPayInvoiceFor(ctx, "o:9", 1, "x", 50_000)
+	_, _ = s.DarkPayMarkPaid(ctx, i.ID)
+	*now = time.Unix(day+23*3600+40*60, 0)
+	if sum, ok := s.DarkPaySummaryDue(ctx); !ok || sum.Count != 1 {
+		t.Fatalf("summary: %+v %v", sum, ok)
+	}
+	if _, ok := s.DarkPaySummaryDue(ctx); ok {
+		t.Fatal("summary twice")
+	}
+}

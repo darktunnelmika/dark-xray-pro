@@ -163,6 +163,9 @@ func (b *Bot) receiptNotes(ctx context.Context, seller, ref string, chat int64, 
 			notes = append(notes, "⚡️ <b>DarkPay این پرداخت را قبلاً تأیید کرده است</b> ("+faMoney(i.PaidToman)+" تومان)؛ دوباره تأیید نکنید.")
 		case "open", "expired":
 			notes = append(notes, "⚡️ مبلغ دقیق DarkPay برای این پرداخت <b>"+faMoney(i.Amount)+" تومان</b> بود؛ اگر همین مبلغ واریز شده باشد خودکار تأیید می‌شود.")
+			if note, _ := b.darkpayStray(ctx, seller, ref); note != "" {
+				notes = append(notes, note)
+			}
 		}
 	} else if c, _ := b.Store.PaymentCard(ctx, ref); c.Number != "" {
 		n := c.Number

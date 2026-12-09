@@ -95,6 +95,12 @@ func (s *Store) ensureDarkPaySchema() error {
 	if _, err := s.db.Exec(darkpaySchema); err != nil {
 		return err
 	}
+	if !s.hasColumn("darkpay_invoices", "how") {
+		// How a paid invoice was confirmed: auto | approved | assigned | manual.
+		if _, err := s.db.Exec(`ALTER TABLE darkpay_invoices ADD COLUMN how TEXT NOT NULL DEFAULT ''`); err != nil {
+			return err
+		}
+	}
 	if !s.hasColumn("darkpay_sms", "body_sum") {
 		if _, err := s.db.Exec(`ALTER TABLE darkpay_sms ADD COLUMN body_sum TEXT NOT NULL DEFAULT ''`); err != nil {
 			return err
@@ -340,6 +346,8 @@ type DarkPayInvoice struct {
 	PaidToman int64  `json:"paid_toman,omitempty"`
 	SMS       int64  `json:"sms,omitempty"`
 	Result    string `json:"result,omitempty"`
+	How       string `json:"how,omitempty"`  // how a paid one was confirmed: auto | approved | assigned | manual
+	Name      string `json:"name,omitempty"` // the payer's Telegram name (owner's page)
 	Card      string `json:"card,omitempty"`
 	Holder    string `json:"holder,omitempty"`
 	Bank      string `json:"bank,omitempty"`
@@ -368,11 +376,11 @@ func RepOrderTitle(o RepOrder) string {
 // Rial is the amount in rial (what most bank apps ask for).
 func (i DarkPayInvoice) Rial() int64 { return i.Amount * 10 }
 
-const darkpayInvCols = `id,ref,chat,title,price,amount,state,created_unix,expires_unix,paid_unix,paid_toman,sms_id,result`
+const darkpayInvCols = `id,ref,chat,title,price,amount,state,created_unix,expires_unix,paid_unix,paid_toman,sms_id,result,how`
 
 func scanDarkPayInvoice(r interface{ Scan(...any) error }) (DarkPayInvoice, error) {
 	var i DarkPayInvoice
-	err := r.Scan(&i.ID, &i.Ref, &i.Chat, &i.Title, &i.Price, &i.Amount, &i.State, &i.Created, &i.Expires, &i.Paid, &i.PaidToman, &i.SMS, &i.Result)
+	err := r.Scan(&i.ID, &i.Ref, &i.Chat, &i.Title, &i.Price, &i.Amount, &i.State, &i.Created, &i.Expires, &i.Paid, &i.PaidToman, &i.SMS, &i.Result, &i.How)
 	if errors.Is(err, sql.ErrNoRows) {
 		return i, ErrNotFound
 	}
@@ -771,15 +779,15 @@ func (s *Store) darkpayPlace(ctx context.Context, m DarkPaySMS, chain string) bo
 	}
 	_, _ = s.db.ExecContext(ctx, `UPDATE darkpay_sms SET kind='in', chain=?, state=?, invoice=? WHERE id=?`, chain, state, inv, m.ID)
 	if state == "matched" {
-		return s.darkpayMarkPaid(ctx, inv, m)
+		return s.darkpayMarkPaid(ctx, inv, m, "auto")
 	}
 	return true // the owner hears about it
 }
 
 // darkpayMarkPaid records that a deposit paid an invoice; the bot then
 // delivers. Other open invoices of the same payment are dropped.
-func (s *Store) darkpayMarkPaid(ctx context.Context, inv int64, m DarkPaySMS) bool {
-	r, err := s.db.ExecContext(ctx, `UPDATE darkpay_invoices SET state='paid', paid_unix=?, paid_toman=?, sms_id=? WHERE id=? AND state='open'`, s.now().Unix(), m.Toman(), m.ID, inv)
+func (s *Store) darkpayMarkPaid(ctx context.Context, inv int64, m DarkPaySMS, how string) bool {
+	r, err := s.db.ExecContext(ctx, `UPDATE darkpay_invoices SET state='paid', paid_unix=?, paid_toman=?, sms_id=?, how=? WHERE id=? AND state='open'`, s.now().Unix(), m.Toman(), m.ID, how, inv)
 	if err != nil {
 		return false
 	}
@@ -865,7 +873,7 @@ func (s *Store) DarkPayDecide(ctx context.Context, id int64, action string, inv,
 			if err := done("matched", "approved", m.Invoice); err != nil {
 				return m, err
 			}
-			if !s.darkpayMarkPaid(ctx, m.Invoice, m) {
+			if !s.darkpayMarkPaid(ctx, m.Invoice, m, "approved") {
 				_, _ = s.db.ExecContext(ctx, `UPDATE darkpay_sms SET state='unmatched', note='invoice closed' WHERE id=?`, id)
 			}
 		} else {
@@ -890,7 +898,7 @@ func (s *Store) DarkPayDecide(ctx context.Context, id int64, action string, inv,
 			return m, err
 		}
 		_, _ = s.db.ExecContext(ctx, `UPDATE darkpay_invoices SET state='open' WHERE id=? AND state='open'`, inv)
-		if !s.darkpayMarkPaid(ctx, inv, m) {
+		if !s.darkpayMarkPaid(ctx, inv, m, "assigned") {
 			return m, fmt.Errorf("%w: that invoice is not waiting for a payment", ErrInvalid)
 		}
 		darkpayWake()
@@ -1038,13 +1046,6 @@ func (s *Store) DarkPayAlert(ctx context.Context) string {
 	}
 	_ = s.SetSetting(ctx, "darkpay_alert", now)
 	return now
-}
-
-// DarkPayStats sums today's deposits that DarkPay delivered (Tehran day).
-func (s *Store) DarkPayStats(ctx context.Context) (count, toman int64) {
-	from := tehranDayStart(s.now())
-	_ = s.ro.QueryRowContext(ctx, `SELECT COUNT(*),COALESCE(SUM(paid_toman),0) FROM darkpay_invoices WHERE state IN ('paid','applying','done','failed') AND paid_unix>=?`, from).Scan(&count, &toman)
-	return
 }
 
 func tehranDayStart(t time.Time) int64 {

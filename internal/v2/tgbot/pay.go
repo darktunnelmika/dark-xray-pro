@@ -114,7 +114,7 @@ func (b *Bot) onReceipt(ctx context.Context, chat int64, name string, ph photoRe
 	}
 	defer b.askLast4(ctx, o.Seller, hubcore.OrderRef(o.ID), chat)
 	if o.Seller == b.Seller {
-		b.notifyReceipt(ctx, fileID, caption, receiptButtons(o.ID))
+		b.notifyReceipt(ctx, fileID, caption, b.withStray(ctx, o.Seller, hubcore.OrderRef(o.ID), receiptButtons(o.ID)))
 	} else {
 		for _, c := range b.Store.TgRepChats(ctx, o.Seller) {
 			if err := b.API.SendPhotoID(ctx, c, fileID, caption, receiptButtons(o.ID)); err != nil {
@@ -280,7 +280,7 @@ func (b *Bot) onTopupReceipt(ctx context.Context, chat int64, name string, ph ph
 	}
 	defer b.askLast4(ctx, t.Seller, hubcore.TopupRef(t.ID), chat)
 	kb := &Keyboard{Rows: [][]Button{row(cbBtn("✅ تأیید شارژ", "tok:"+strconv.FormatInt(t.ID, 10)), cbBtn("❌ رد", "tno:"+strconv.FormatInt(t.ID, 10)))}}
-	b.notifyReceipt(ctx, fileID, caption, kb)
+	b.notifyReceipt(ctx, fileID, caption, b.withStray(ctx, t.Seller, hubcore.TopupRef(t.ID), kb))
 	return true
 }
 

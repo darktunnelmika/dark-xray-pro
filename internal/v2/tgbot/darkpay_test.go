@@ -173,3 +173,76 @@ func TestDarkPayBotOffFallsBackToReceipt(t *testing.T) {
 		t.Fatalf("invoice with DarkPay off: %s", m.text)
 	}
 }
+
+// A buyer pays the round price: the owner links the deposit with one button.
+func TestDarkPayBotStrayDepositLinked(t *testing.T) {
+	s, dev := darkpayStore(t)
+	ctx := context.Background()
+	api := &fakeAPI{}
+	b := &Bot{Store: s, API: api, Owners: map[int64]bool{ownerID: true}, SubBase: "https://sub.example", Now: time.Now, Logf: t.Logf}
+	b.Tick(ctx)
+	b.Handle(ctx, msg(buyerID, "/start"))
+	b.Handle(ctx, cb(buyerID, "buy:p30"))
+	api.take()
+	i, _ := s.DarkPayLatest(ctx, "o:1")
+	if _, err := s.DarkPayIngest(ctx, dev, []hubcore.DarkPaySMSIn{{Sender: "Blu", Body: bluDeposit(1_200_000, 11_200_000), Date: time.Now().UnixMilli()}}, false); err != nil {
+		t.Fatal(err)
+	}
+	b.Tick(ctx)
+	n := find(t, api.take(), ownerID, "واریز بی‌صاحب")
+	link := ""
+	for _, r := range n.kb.Rows {
+		for _, x := range r {
+			if strings.HasPrefix(x.Data, "dpl:") && strings.HasSuffix(x.Data, ":"+strconv.FormatInt(i.ID, 10)) {
+				link = x.Data
+			}
+		}
+	}
+	if link == "" {
+		t.Fatalf("no link to the invoice: %+v", n.kb)
+	}
+	// The buyer also sends a receipt: it carries the same link.
+	b.Handle(ctx, photoMsg(buyerID))
+	rc := api.take()
+	var receipt sent
+	for _, m := range rc {
+		if m.chat == ownerID && m.photo {
+			receipt = m
+		}
+	}
+	if receipt.kb == nil || receipt.kb.Rows[0][0].Data != link || !strings.Contains(receipt.text, "بی‌صاحب") {
+		t.Fatalf("receipt without the deposit link: %+v", receipt)
+	}
+	b.Handle(ctx, cb(ownerID, link))
+	b.Tick(ctx)
+	out := api.take()
+	find(t, out, buyerID, "آماده شد")
+	o, _ := s.OrderByID(ctx, 1)
+	if o.Status != "fulfilled" || o.DoneBy != "darkpay-manual" {
+		t.Fatalf("order %+v", o)
+	}
+	if st := s.DarkPayTodayStats(ctx); st.Manual != 1 || st.Toman != 120_000 {
+		t.Fatalf("today %+v", st)
+	}
+}
+
+// The owner settles an invoice by hand from the panel; the bot delivers it.
+func TestDarkPayBotSettledByHand(t *testing.T) {
+	s, _ := darkpayStore(t)
+	ctx := context.Background()
+	api := &fakeAPI{}
+	b := &Bot{Store: s, API: api, Owners: map[int64]bool{ownerID: true}, SubBase: "https://sub.example", Now: time.Now, Logf: t.Logf}
+	b.Tick(ctx)
+	b.Handle(ctx, msg(buyerID, "/start"))
+	b.Handle(ctx, cb(buyerID, "tamt:300000"))
+	api.take()
+	i, _ := s.DarkPayLatest(ctx, "t:1")
+	if _, err := s.DarkPayMarkPaid(ctx, i.ID); err != nil {
+		t.Fatal(err)
+	}
+	b.Tick(ctx)
+	find(t, api.take(), buyerID, "شارژ شد")
+	if bal := s.TomanBalance(ctx, "", buyerID); bal != 300000 {
+		t.Fatalf("wallet %d", bal)
+	}
+}

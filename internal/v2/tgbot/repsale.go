@@ -458,7 +458,7 @@ func (b *Bot) repSaleReceipt(ctx context.Context, chat int64, name string, ph ph
 	}
 	b.send(ctx, chat, fmt.Sprintf("✅ رسید سفارش <b>#%s</b> دریافت شد.\nبعد از بررسی، نتیجه همین‌جا برایتان می‌آید.", faInt(o.ID)), homeKB)
 	sid := strconv.FormatInt(o.ID, 10)
-	kb := &Keyboard{Rows: [][]Button{row(cbBtn("✅ تأیید و تحویل", "P:ok:"+sid), cbBtn("❌ رد", "P:no:"+sid))}}
+	kb := b.withStray(ctx, o.Seller, hubcore.RepOrderRef(o.ID), &Keyboard{Rows: [][]Button{row(cbBtn("✅ تأیید و تحویل", "P:ok:"+sid), cbBtn("❌ رد", "P:no:"+sid))}})
 	if o.Kind == "wallet" {
 		caption := notice("💼 رسید شارژ کیف پول نماینده · #"+faInt(o.ID), fact("👤", "نماینده", person(name, "", chat)), fact("🆔", "پنل", "<code>"+esc(o.RepID)+"</code>"),
 			fact("💳", "مبلغ", "<b>"+faMoney(o.Price)+" تومان</b>"), tip("مبلغ را با حساب خود تطبیق دهید، بعد تأیید یا رد کنید."))

@@ -63,6 +63,7 @@ type Bot struct {
 	dpMu      sync.Mutex           // one DarkPay run at a time (darkpay.go)
 	dpAgain   atomic.Bool          // a DarkPay wake-up came during a run
 	dpStarted bool                 // interrupted DarkPay deliveries were reported
+	dpHow     string               // how the DarkPay payment being delivered was confirmed (logs)
 	rcptSeen  map[string]time.Time // receipt already sent to the admins, until when
 
 	// topicMu guards adding a missing topic to a group set up before that
@@ -1137,7 +1138,7 @@ func (b *Bot) onCallback(ctx context.Context, q *CallbackQuery) {
 		b.decideTopup(ctx, chat, rest, verb == "tok")
 	case "dok", "dno": // a credit reseller's debt payment (repdebt.go)
 		b.decideDebtPay(ctx, chat, rest, verb == "dok")
-	case "dpa", "dpr", "dpd": // the owner's answer on a DarkPay deposit (darkpay.go)
+	case "dpa", "dpr", "dpd", "dpl", "dpw": // the owner's answer on a DarkPay deposit (darkpay.go)
 		b.darkpayCallback(ctx, chat, verb, rest)
 	case "dpo": // the buyer's own open order: show how to pay it again
 		id, _ := strconv.ParseInt(rest, 10, 64)
@@ -1432,6 +1433,8 @@ func (b *Bot) logSale(ctx context.Context, o hubcore.Order) {
 		how = "کیف پول"
 	} else if o.DoneBy == "darkpay" {
 		how = "⚡️ DarkPay · تأیید خودکار"
+	} else if o.DoneBy == "darkpay-manual" {
+		how = "⚡️ DarkPay · تأیید دستی"
 	} else if who != "" {
 		how += " · تأیید: " + who
 	}
@@ -1458,7 +1461,7 @@ func (b *Bot) doneBy(ctx context.Context, by string) string {
 	switch {
 	case by == "" || by == "telegram":
 		return ""
-	case by == "darkpay":
+	case by == "darkpay" || by == "darkpay-manual":
 		return "DarkPay"
 	case strings.HasPrefix(by, "tg:"):
 		id, err := strconv.ParseInt(strings.TrimPrefix(by, "tg:"), 10, 64)

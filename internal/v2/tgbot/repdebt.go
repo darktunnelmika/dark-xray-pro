@@ -173,7 +173,7 @@ func (b *Bot) onDebtReceipt(ctx context.Context, chat int64, name string, ph pho
 		caption += "\n" + notes
 	}
 	kb := &Keyboard{Rows: [][]Button{row(cbBtn("✅ تأیید پرداخت", "dok:"+strconv.FormatInt(d.ID, 10)), cbBtn("❌ رد", "dno:"+strconv.FormatInt(d.ID, 10)))}}
-	b.notifyReceipt(ctx, ph.ID, caption, kb)
+	b.notifyReceipt(ctx, ph.ID, caption, b.withStray(ctx, "", hubcore.DebtPayRef(d.ID), kb))
 	return true
 }
 
