@@ -1139,6 +1139,13 @@ func (b *Bot) onCallback(ctx context.Context, q *CallbackQuery) {
 		b.decideDebtPay(ctx, chat, rest, verb == "dok")
 	case "dpa", "dpr", "dpd": // the owner's answer on a DarkPay deposit (darkpay.go)
 		b.darkpayCallback(ctx, chat, verb, rest)
+	case "dpo": // the buyer's own open order: show how to pay it again
+		id, _ := strconv.ParseInt(rest, 10, 64)
+		if o, err := b.Store.OrderByID(ctx, id); err == nil && o.Buyer == hubcore.TgBuyer(chat) && o.Status == "pending" {
+			b.invoice(ctx, chat, id)
+		} else {
+			b.send(ctx, chat, "این سفارش دیگر باز نیست.", homeKB)
+		}
 	case "tpay":
 		pid, email, _ := strings.Cut(rest, ":")
 		if email == "" || b.ownsClient(ctx, chat, email) {

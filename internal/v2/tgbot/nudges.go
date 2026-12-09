@@ -14,6 +14,13 @@ func (b *Bot) nudgeUnpaid(ctx context.Context) {
 	for _, o := range b.Store.UnpaidToNudge(ctx, b.Seller) {
 		b.Store.OrderNudged(ctx, o.ID)
 		s := strconv.FormatInt(o.ID, 10)
+		if b.Seller == "" && b.Store.DarkPayReady(ctx, "") {
+			// DarkPay: no receipt is expected; offer the payment again.
+			b.send(ctx, o.Chat, fmt.Sprintf("⏳ <b>سفارش #%s هنوز پرداخت نشده</b>\n%s\n📦 %s، %s تومان\n\nبا «پرداخت» مبلغ دقیق را ببینید؛ واریز همان مبلغ خودکار تأیید می‌شود. سفارش پرداخت‌نشده ۲۴ ساعت بعد از ثبت خودکار لغو می‌شود.",
+				faInt(o.ID), line, esc(o.Product), faMoney(o.Amount)),
+				&Keyboard{Rows: [][]Button{row(cbBtn("⚡️ پرداخت", "dpo:"+s), cbBtn("✖️ لغو سفارش", "ocx:"+s)), row(cbBtn("💬 پشتیبانی", "support"))}})
+			continue
+		}
 		b.send(ctx, o.Chat, fmt.Sprintf("⏳ <b>سفارش #%s هنوز رسید ندارد</b>\n%s\n📦 %s، %s تومان\n\nاگر کارت‌به‌کارت کرده‌اید، عکس رسید را بفرستید تا سرویس‌تان فعال شود. سفارش بدون رسید ۲۴ ساعت بعد از ثبت خودکار لغو می‌شود.",
 			faInt(o.ID), line, esc(o.Product), faMoney(o.Amount)),
 			&Keyboard{Rows: [][]Button{row(cbBtn("📸 ارسال رسید", "rcpt:"+s), cbBtn("✖️ لغو سفارش", "ocx:"+s)), row(cbBtn("💬 پشتیبانی", "support"))}})

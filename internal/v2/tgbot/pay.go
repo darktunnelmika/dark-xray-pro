@@ -53,6 +53,7 @@ func (b *Bot) invoice(ctx context.Context, chat, id int64) {
 			kb.Rows = append(kb.Rows, darkpayCopyRow(inv))
 		}
 		kb.Rows = append(kb.Rows, row(cbBtn("📸 مبلغ دیگری زدم، رسید می‌فرستم", "rcpt:"+s)),
+			row(cbBtn("🔄 مهلت تمام شد؟ مبلغ تازه", "dpo:"+s)),
 			row(cbBtn("✖️ لغو سفارش", "ocx:"+s), cbBtn("💬 پشتیبانی", "support")))
 		b.send(ctx, chat, sb.String(), kb)
 		return
