@@ -49,6 +49,12 @@ jobs:
             echo "::error title=go test::$msg"
             exit 1
           fi
+      - name: DarkPay app signature (Android's apksigner on the hub-signed app)
+        run: |
+          set -o pipefail
+          out=$(go test -count=1 -run 'TestSignAPKv2Apksigner$' -v ./internal/v2/hubcore/ 2>&1 | grep -E '^(--- |ok|FAIL)' | tr '\n' ' ')
+          echo "::notice title=DarkPay apksigner::$out"
+          echo "$out" | grep -q -- '--- PASS: TestSignAPKv2Apksigner'
       - name: Bot transcript (review aid)
         run: |
           DARK_TRANSCRIPT=/tmp/customer.txt go test -count=1 -run 'TestCustomerTranscript$' ./internal/v2/tgbot/ && cat /tmp/customer.txt || true
