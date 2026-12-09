@@ -1,11 +1,17 @@
 package hubcore
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
@@ -267,5 +273,71 @@ func TestDarkPayPairCode(t *testing.T) {
 	c, link := darkpayPairCode("https://panel.example/", "dpabc", "key")
 	if !strings.HasPrefix(c, "dpay1:") || strings.ContainsAny(c, "+/=") || link != "darkpay://pair/"+strings.TrimPrefix(c, "dpay1:") {
 		t.Fatalf("code %q link %q", c, link)
+	}
+}
+
+// The phone's API and the owner's page through the real handler.
+func TestDarkPayHTTP(t *testing.T) {
+	s, now := newStore(t)
+	ctx := context.Background()
+	srv := httptest.NewServer(AdminHandlerWith(s, "admintok", "https://hub.example", nil))
+	defer srv.Close()
+	call := func(method, path, auth string, body []byte, hdr map[string]string) (int, string) {
+		req, _ := http.NewRequest(method, srv.URL+path, bytes.NewReader(body))
+		if auth != "" {
+			req.Header.Set("Authorization", "Bearer "+auth)
+		}
+		for k, v := range hdr {
+			req.Header.Set(k, v)
+		}
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		return res.StatusCode, string(b)
+	}
+	if code, _ := call("PUT", "/api/v2/admin/pay/darkpay", "admintok", []byte(`{"on":true,"card":"6219861011112222","holder":"Ali"}`), nil); code != 200 {
+		t.Fatalf("settings: %d", code)
+	}
+	code, body := call("POST", "/api/v2/admin/pay/darkpay/pair", "admintok", nil, nil)
+	if code != 200 || !strings.Contains(body, "darkpay://pair/") || !strings.Contains(body, "data:image/png;base64,") {
+		t.Fatalf("pair: %d %s", code, body)
+	}
+	var pr struct{ Code string }
+	_ = json.Unmarshal([]byte(body), &pr)
+	raw, _ := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(pr.Code, "dpay1:"))
+	var pc struct{ U, D, K string }
+	if err := json.Unmarshal(raw, &pc); err != nil || pc.U != "https://hub.example" || pc.D == "" || pc.K == "" {
+		t.Fatalf("pair code: %s %v", raw, err)
+	}
+	signed := func(path string, payload string, key string) (int, string) {
+		ts := strconv.FormatInt(now.Unix(), 10)
+		return call("POST", path, "", []byte(payload), map[string]string{"X-DarkPay-Device": pc.D, "X-DarkPay-Time": ts,
+			"X-DarkPay-Sign": darkpaySign(key, now.Unix(), []byte(payload))})
+	}
+	if code, _ := signed("/api/v2/darkpay/ping", `{"model":"x","sender":"+98900"}`, "wrong"); code != 401 {
+		t.Fatalf("bad signature: %d", code)
+	}
+	if code, body := signed("/api/v2/darkpay/ping", `{"model":"x","sender":"+98900","battery":77}`, pc.K); code != 200 || !strings.Contains(body, `"on":true`) {
+		t.Fatalf("ping: %d %s", code, body)
+	}
+	if !s.DarkPayReady(ctx, "") {
+		t.Fatal("not ready after the ping")
+	}
+	msg, _ := json.Marshal(map[string]any{"history": true, "messages": []DarkPaySMSIn{{Sender: "+98900", Body: bluOut("1,000", "5,000,000"), Date: now.UnixMilli()}}})
+	if code, body := signed("/api/v2/darkpay/sms", string(msg), pc.K); code != 200 || !strings.Contains(body, `"new":1`) {
+		t.Fatalf("sms: %d %s", code, body)
+	}
+	code, body = call("GET", "/api/v2/admin/pay/darkpay", "admintok", nil, nil)
+	if code != 200 || !strings.Contains(body, `"battery":77`) || !strings.Contains(body, `"balance":5000000`) {
+		t.Fatalf("owner page: %d %s", code, body)
+	}
+	// No app in a developer build: the download is a 404, not an error page.
+	if DarkPayAppVersion() == "" {
+		if code, _ := call("GET", "/api/v2/darkpay/app.apk", "", nil, nil); code != 404 {
+			t.Fatalf("app without a build: %d", code)
+		}
 	}
 }
