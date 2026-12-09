@@ -5322,6 +5322,7 @@ function darkpayCards() {
   const clock = (u) => new Date(u * 1000).toLocaleTimeString(fa ? "fa-IR" : "en-GB", { hour: "2-digit", minute: "2-digit" });
   const L = { never: T("هرگز", "never"), now: T("همین حالا", "just now"), ago: T("{t} پیش", "{t} ago") };
   const toman = (m) => Math.floor(m.rial / 10);
+  const pct = fa ? "٪" : "%";
   const who = (i) => i.chat ? h("a", { href: `tg://user?id=${i.chat}`, title: String(i.chat) }, i.name || String(i.chat)) : h("span", { class: "muted" }, "—");
   let v = null, tab = "", skew = 0, phoneSig = "", waitSig = "";
   const hero = h("div", { class: "card form dp-hero" }), stats = h("div", { class: "form" }), attention = h("div", { class: "form" });
@@ -5364,9 +5365,9 @@ function darkpayCards() {
           app.version && ph.app && ph.app !== app.version ? h("span", { class: "badge warn" }, T(`نسخهٔ ${app.version} آماده است`, `${app.version} available`)) : null),
           h("div", { class: "small muted" }, ph.online ? T("آنلاین · ", "online · ") : T("قطع · ", "offline · "), T("آخرین ارتباط ", "last seen "), relTime(ph.seen, L),
             ph.queued ? ` · ${T("در صف ارسال", "queued")}: ${fmtNum(ph.queued)}` : "",
-            ph.sender ? h("span", {}, " · ✉️ ", h("code", { dir: "ltr" }, ph.sender)) : null)),
+            ph.sender ? h("span", {}, " · ✉️ ", h("bdi", { dir: "ltr" }, ph.sender)) : null)),
         ph.battery >= 0 ? h("div", { class: "dp-bat" + (low ? " low" : "") },
-          h("div", { class: "row small" }, h("b", {}, `${ph.charging ? "⚡ " : "🔋 "}${fmtNum(ph.battery)}٪`), h("span", { class: "muted" }, ph.charging ? T("در حال شارژ", "charging") : low ? T("کم؛ به شارژ بزنید", "low, plug it in") : T("بدون شارژر", "on battery"))),
+          h("div", { class: "row small" }, h("b", {}, `${ph.charging ? "⚡ " : "🔋 "}${fmtNum(ph.battery)}${pct}`), h("span", { class: "muted" }, ph.charging ? T("در حال شارژ", "charging") : low ? T("کم؛ به شارژ بزنید", "low, plug it in") : T("بدون شارژر", "on battery"))),
           h("div", { class: "bar" }, h("i", { class: low ? "bad" : ph.battery <= 40 && !ph.charging ? "warn" : "", style: `inline-size:${Math.max(3, ph.battery)}%` }))) : null));
       (ph.warnings || []).forEach((w) => rows.push(h("div", { class: "error small" }, "⚠️ ", w)));
     } else if (c.on) {
@@ -5385,7 +5386,7 @@ function darkpayCards() {
       h("div", { class: "grid" },
         tile("💸", fmtNum(d.count || 0), T("پرداخت امروز", "payments today")),
         tile("💰", fmtNum(d.toman || 0), T("تومان امروز", "toman today")),
-        tile("⚡", both ? `${fmtNum(Math.round((100 * (d.auto || 0)) / both))}٪` : "—", T(`خودکار (${fmtNum(d.auto || 0)}) · دستی (${fmtNum(d.manual || 0)})`, `auto (${d.auto || 0}) · by hand (${d.manual || 0})`)),
+        tile("⚡", both ? `${fmtNum(Math.round((100 * (d.auto || 0)) / both))}${pct}` : "—", T(`خودکار (${fmtNum(d.auto || 0)}) · دستی (${fmtNum(d.manual || 0)})`, `auto (${d.auto || 0}) · by hand (${d.manual || 0})`)),
         tile("⏱", d.avg_secs ? T(`${fmtNum(Math.round(d.avg_secs))} ثانیه`, `${Math.round(d.avg_secs)} s`) : "—", T("میانگین تأیید خودکار", "average auto confirm")),
         tile("⚠️", fmtNum(d.waiting || 0), T("منتظر شما", "waiting for you"), d.waiting ? "warn" : "")),
       week.length ? h("div", { class: "card form" }, h("div", { class: "row spread" }, h("b", {}, "📊 ", T("۷ روز اخیر", "Last 7 days")),
@@ -5457,7 +5458,7 @@ function darkpayCards() {
     const list = all.filter(groups[tab].has);
     const state = (i) => {
       if (i.state === "open") return h("div", {}, h("span", { class: "badge trial" }, INV.open), " ", h("span", { class: "small muted", "data-exp": String(i.expires) }, left(i.expires)));
-      if (i.state === "expired") return h("div", {}, h("span", { class: "badge" }, INV.expired), h("div", { class: "small muted" }, T(`واریز دقیق تا ${clock(i.expires + 86400)} فردا هنوز پذیرفته می‌شود`, `an exact deposit is still taken until ${clock(i.expires + 86400)} tomorrow`)));
+      if (i.state === "expired") return h("div", {}, h("span", { class: "badge" }, INV.expired), h("div", { class: "small muted" }, T(`واریز دقیق تا ${when(i.expires + 86400)} هنوز پذیرفته می‌شود`, `an exact deposit is still taken until ${when(i.expires + 86400)}`)));
       if (i.state === "failed") return h("div", {}, h("span", { class: "badge bad" }, INV.failed), i.result ? h("div", { class: "small error" }, i.result) : null);
       if (i.state === "void") return h("div", {}, h("span", { class: "badge" }, INV.void), i.result ? h("div", { class: "small muted" }, i.result === "cancelled" ? T("لغو شد", "cancelled") : i.result) : null);
       return h("div", {}, h("span", { class: "badge good" }, INV[i.state] || i.state), " ", i.how ? h("span", { class: "small muted" }, HOW[i.how] || i.how) : null,

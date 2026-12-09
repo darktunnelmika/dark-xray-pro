@@ -210,7 +210,7 @@ func TestDarkPayBotStrayDepositLinked(t *testing.T) {
 			receipt = m
 		}
 	}
-	if receipt.kb == nil || receipt.kb.Rows[0][0].Data != link || !strings.Contains(receipt.text, "بی‌صاحب") {
+	if receipt.kb == nil || receipt.kb.Rows[0][0].Data != link || !strings.Contains(receipt.text, "وصل به همین واریز") {
 		t.Fatalf("receipt without the deposit link: %+v", receipt)
 	}
 	b.Handle(ctx, cb(ownerID, link))
