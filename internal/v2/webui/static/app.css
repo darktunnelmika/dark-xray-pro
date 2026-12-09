@@ -1427,3 +1427,20 @@ fieldset.scopes legend { padding: 0 4px; font-size: 13px; }
 .mt-v { font-size: 1.7rem; font-weight: 700; letter-spacing: -.01em; line-height: 1.2; margin-block: 2px; text-align: start; }
 .mt-dot { display: inline-block; inline-size: 8px; block-size: 8px; border-radius: 50%; margin-inline-end: 6px; vertical-align: middle; }
 @media (max-width: 520px) { .mt-grid { grid-template-columns: 1fr; } }
+
+/* DarkPay dashboard */
+.dpx .dp-hero { gap: 12px; }
+.dpx .dp-phone { display: grid; grid-template-columns: 1fr minmax(150px, 220px); gap: 14px; align-items: center; }
+.dpx .dp-bat .bar { margin-block-start: 6px; }
+.dpx .dp-bat.low b { color: var(--bad); }
+.dpx .dp-week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; align-items: end; min-block-size: 130px; }
+.dpx .dp-day { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px; }
+.dpx .dp-day > i { display: block; inline-size: 70%; max-inline-size: 38px; border-radius: 6px 6px 2px 2px; background: var(--neon); box-shadow: 0 0 10px color-mix(in oklab, var(--cyan) 35%, transparent); }
+.dpx .dp-wait { border-color: color-mix(in oklab, var(--warn) 45%, transparent); }
+.dpx .dp-amt { font-size: 20px; }
+.dpx .dp-sug { display: grid; gap: 6px; }
+.dpx .dp-sug > .row { padding: 8px 10px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--glass-line); }
+.dpx details.card > summary { cursor: pointer; display: flex; gap: 8px; align-items: center; }
+.dpx details.card[open] > summary { margin-block-end: 12px; }
+.dpx td .row.tight { flex-wrap: nowrap; }
+@media (max-width: 640px) { .dpx .dp-phone { grid-template-columns: 1fr; } }

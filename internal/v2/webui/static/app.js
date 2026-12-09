@@ -5312,117 +5312,261 @@ function multiCardCard(path) {
 function darkpayCards() {
   const fa = lang === "fa";
   const T = (a, b) => (fa ? a : b);
-  const wrap = h("div", { class: "form" }, h("p", { class: "muted small" }, "…"));
-  const INV = { open: T("در انتظار واریز", "waiting"), expired: T("مهلت گذشته (تا ۲۴ ساعت هنوز می‌پذیرد)", "expired (still taken for 24h)"), paid: T("پرداخت شد", "paid"),
-    applying: T("در حال تحویل", "delivering"), done: T("تحویل شد", "delivered"), failed: T("پرداخت شد؛ تحویل دستی", "paid; deliver by hand"), void: T("جایگزین شد", "replaced") };
-  const SMS = { matched: T("پرداخت کرد", "paid"), held: T("منتظر تأیید شما", "waits for you"), unmatched: T("بی‌صاحب", "unmatched"), out: T("برداشت", "withdrawal"),
-    history: T("سابقه", "history"), assigned: T("وصل شد", "assigned"), wallet: T("به کیف پول", "to wallet"), dismissed: T("بررسی شد", "handled"), rejected: T("رد شد", "rejected") };
+  const wrap = h("div", { class: "form dpx" }, h("p", { class: "muted small" }, "…"));
+  const INV = { open: T("در انتظار واریز", "waiting"), expired: T("مهلت گذشته", "expired"), paid: T("پرداخت شد", "paid"),
+    applying: T("در حال تحویل", "delivering"), done: T("تحویل شد", "delivered"), failed: T("پرداخت شد؛ تحویل نشد", "paid; not delivered"), void: T("بسته شد", "closed") };
+  const HOW = { auto: T("⚡ خودکار", "⚡ auto"), approved: T("✅ تأیید شما", "✅ you approved"), assigned: T("🔗 وصل شد", "🔗 linked"), manual: T("✋ دستی", "✋ by hand") };
+  const SMS = { matched: T("پرداخت کرد", "paid"), held: T("منتظر تأیید شما", "waits for you"), unmatched: T("بی‌صاحب", "unmatched"),
+    history: T("سابقه", "history"), assigned: T("وصل شد", "linked"), wallet: T("به کیف پول", "to wallet"), dismissed: T("بررسی شد", "handled"), rejected: T("رد شد", "rejected") };
   const when = (u) => (u ? new Date(u * 1000).toLocaleString(fa ? "fa-IR" : "en-GB", { hour: "2-digit", minute: "2-digit", day: "numeric", month: "short" }) : "—");
+  const clock = (u) => new Date(u * 1000).toLocaleTimeString(fa ? "fa-IR" : "en-GB", { hour: "2-digit", minute: "2-digit" });
   const L = { never: T("هرگز", "never"), now: T("همین حالا", "just now"), ago: T("{t} پیش", "{t} ago") };
-  const load = async () => {
-    let v;
-    try { v = await api("GET", "/api/v2/admin/pay/darkpay"); } catch (e) { fill(wrap, h("p", { class: "error" }, e.message)); return; }
+  const toman = (m) => Math.floor(m.rial / 10);
+  const who = (i) => i.chat ? h("a", { href: `tg://user?id=${i.chat}`, title: String(i.chat) }, i.name || String(i.chat)) : h("span", { class: "muted" }, "—");
+  let v = null, tab = "", skew = 0, phoneSig = "", waitSig = "";
+  const hero = h("div", { class: "card form dp-hero" }), stats = h("div", { class: "form" }), attention = h("div", { class: "form" });
+  const invoices = h("div", { class: "card form" }), deposits = h("div", { class: "card form" }), phoneBox = h("div", {}), setupBox = h("div", {});
+  const run = async (path, body, okMsg) => {
+    try { await api("POST", path, body); toast(okMsg || t("saved")); await refresh(); } catch (e) { toast(t("failed", { e: e.message })); }
+  };
+  const decide = (m, action, extra) => run(`/api/v2/admin/pay/darkpay/sms/${m.id}`, { action, ...(extra || {}) });
+  const invAct = (i, action) => {
+    const q = action === "paid"
+      ? T(`مطمئنید ${fmtNum(i.amount)} تومان برای فاکتور #${fmtNum(i.id)} (${i.name || i.chat}) به کارت رسیده؟ همین الان تحویل می‌شود.`, `Sure ${fmtNum(i.amount)} toman for invoice #${i.id} reached the card? It is delivered now.`)
+      : T(`فاکتور #${fmtNum(i.id)} لغو شود؟ سفارش یا شارژ مشتری هم لغو می‌شود و دیگر واریزی به آن وصل نمی‌شود.`, `Cancel invoice #${i.id}? The customer's order or top-up is cancelled too.`);
+    if (!confirm(q)) return;
+    run(`/api/v2/admin/pay/darkpay/invoices/${i.id}`, { action }, action === "paid" ? T("ثبت شد؛ چند ثانیه دیگر تحویل می‌شود.", "Done; delivered in a few seconds.") : T("لغو شد.", "Cancelled."));
+  };
+  // the countdown of open invoices, from the hub's clock
+  const left = (exp) => {
+    const s = exp - (Date.now() / 1000 + skew);
+    if (s <= 0) return T("مهلت گذشت", "expired");
+    const m = Math.floor(s / 60), r = Math.floor(s % 60);
+    return T(`${fmtNum(m)}:${String(r).padStart(2, "0").replace(/\d/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[d])} مانده`, `${m}:${String(r).padStart(2, "0")} left`);
+  };
+  const tick = setInterval(() => {
+    if (!wrap.isConnected) { clearInterval(tick); return; }
+    wrap.querySelectorAll("[data-exp]").forEach((e) => { e.textContent = left(+e.dataset.exp); });
+  }, 1000);
+
+  const renderHero = () => {
     const c = v.config || {}, ph = v.phone, app = v.app || {};
-    // status
-    let state = T("⏸ خاموش: پرداخت‌ها مثل قبل با رسید و تأیید دستی.", "⏸ Off: payments use receipts and your approval as before.");
-    if (c.on && v.ready) state = T("✅ فعال: پرداخت‌های ربات اصلی و مینی‌اپ خودکار تأیید می‌شوند.", "✅ On: main bot and Mini App payments are confirmed automatically.");
-    else if (c.on && !v.paired) state = T("⏳ روشن است ولی هنوز گوشی‌ای وصل نشده.", "⏳ On, but no phone is paired yet.");
-    else if (c.on) state = T("📵 گوشی قطع است: تا برگردد، پرداخت‌ها با رسید و تأیید دستی است.", "📵 The phone is offline: receipts until it is back.");
-    const facts = [];
+    let dot = "", state = T("خاموش: پرداخت‌ها مثل قبل با رسید و تأیید دستی", "Off: payments use receipts and your approval");
+    if (c.on && v.ready) { dot = "on"; state = T("فعال: پرداخت‌های ربات اصلی و مینی‌اپ خودکار تأیید می‌شوند", "On: main bot and Mini App payments are confirmed automatically"); }
+    else if (c.on && !v.paired) { dot = "warn"; state = T("روشن است ولی هنوز گوشی‌ای وصل نشده", "On, but no phone is paired yet"); }
+    else if (c.on) { dot = "warn"; state = T("گوشی قطع است: تا برگردد، پرداخت‌ها با رسید و تأیید دستی است", "The phone is offline: receipts until it is back"); }
+    const rows = [h("div", { class: "row" }, h("span", { class: "dot " + dot }), h("b", {}, "⚡️ DarkPay · ", state))];
     if (ph) {
-      facts.push(h("div", {}, "📱 ", `${ph.model || "?"} · Android ${ph.android || "?"} · ${T("اپ", "app")} ${ph.app || "?"}`,
-        app.version && ph.app && ph.app !== app.version ? h("span", { class: "badge warn" }, T(`نسخهٔ ${app.version} آماده است`, `${app.version} available`)) : null));
-      facts.push(h("div", {}, ph.online ? "🟢 " : "🔴 ", T("آخرین ارتباط: ", "Last seen: "), relTime(ph.seen, L),
-        ph.battery >= 0 ? ` · 🔋 ${fmtNum(ph.battery)}٪${ph.charging ? " ⚡" : ""}` : "", ph.queued ? ` · ${T("در صف", "queued")}: ${fmtNum(ph.queued)}` : ""));
-      if (ph.sender) facts.push(h("div", {}, "✉️ ", T("پیامک بانک از: ", "Bank SMS from: "), h("code", { dir: "ltr" }, ph.sender)));
-      (ph.warnings || []).forEach((w) => facts.push(h("div", { class: "error" }, "⚠️ ", w)));
+      const low = ph.battery >= 0 && ph.battery <= 20 && !ph.charging;
+      rows.push(h("div", { class: "dp-phone" },
+        h("div", {}, h("div", { class: "row" }, h("span", { class: "dot" + (ph.online ? " on" : "") }), h("b", {}, ph.model || T("گوشی", "Phone")),
+          h("span", { class: "muted small" }, `Android ${ph.android || "?"} · ${T("اپ", "app")} ${ph.app || "?"}`),
+          app.version && ph.app && ph.app !== app.version ? h("span", { class: "badge warn" }, T(`نسخهٔ ${app.version} آماده است`, `${app.version} available`)) : null),
+          h("div", { class: "small muted" }, ph.online ? T("آنلاین · ", "online · ") : T("قطع · ", "offline · "), T("آخرین ارتباط ", "last seen "), relTime(ph.seen, L),
+            ph.queued ? ` · ${T("در صف ارسال", "queued")}: ${fmtNum(ph.queued)}` : "",
+            ph.sender ? h("span", {}, " · ✉️ ", h("code", { dir: "ltr" }, ph.sender)) : null)),
+        ph.battery >= 0 ? h("div", { class: "dp-bat" + (low ? " low" : "") },
+          h("div", { class: "row small" }, h("b", {}, `${ph.charging ? "⚡ " : "🔋 "}${fmtNum(ph.battery)}٪`), h("span", { class: "muted" }, ph.charging ? T("در حال شارژ", "charging") : low ? T("کم؛ به شارژ بزنید", "low, plug it in") : T("بدون شارژر", "on battery"))),
+          h("div", { class: "bar" }, h("i", { class: low ? "bad" : ph.battery <= 40 && !ph.charging ? "warn" : "", style: `inline-size:${Math.max(3, ph.battery)}%` }))) : null));
+      (ph.warnings || []).forEach((w) => rows.push(h("div", { class: "error small" }, "⚠️ ", w)));
+    } else if (c.on) {
+      rows.push(h("p", { class: "small muted" }, T("پایین همین صفحه در بخش «گوشی» اپ را نصب و گوشی را وصل کنید.", "Install the app and pair the phone in the Phone section below.")));
     }
-    const today = v.today || {};
+    fill(hero, ...rows);
+  };
+
+  const renderStats = () => {
+    const d = v.today || {}, week = v.week || [];
+    const both = (d.auto || 0) + (d.manual || 0);
+    const tile = (ic, val, key, cls) => h("div", { class: "card stat" + (cls ? " " + cls : "") }, h("div", { class: "v" }, val), h("div", { class: "k" }, ic, " ", key));
+    const max = Math.max(1, ...week.map((x) => x.toman));
+    const dayName = (s) => new Date(s + "T12:00:00").toLocaleDateString(fa ? "fa-IR" : "en-GB", { weekday: "short" });
+    fill(stats,
+      h("div", { class: "grid" },
+        tile("💸", fmtNum(d.count || 0), T("پرداخت امروز", "payments today")),
+        tile("💰", fmtNum(d.toman || 0), T("تومان امروز", "toman today")),
+        tile("⚡", both ? `${fmtNum(Math.round((100 * (d.auto || 0)) / both))}٪` : "—", T(`خودکار (${fmtNum(d.auto || 0)}) · دستی (${fmtNum(d.manual || 0)})`, `auto (${d.auto || 0}) · by hand (${d.manual || 0})`)),
+        tile("⏱", d.avg_secs ? T(`${fmtNum(Math.round(d.avg_secs))} ثانیه`, `${Math.round(d.avg_secs)} s`) : "—", T("میانگین تأیید خودکار", "average auto confirm")),
+        tile("⚠️", fmtNum(d.waiting || 0), T("منتظر شما", "waiting for you"), d.waiting ? "warn" : "")),
+      week.length ? h("div", { class: "card form" }, h("div", { class: "row spread" }, h("b", {}, "📊 ", T("۷ روز اخیر", "Last 7 days")),
+        h("span", { class: "muted small" }, `${fmtNum(week.reduce((a, x) => a + x.count, 0))} ${T("پرداخت", "payments")} · ${tomanTxt(week.reduce((a, x) => a + x.toman, 0))}`)),
+        h("div", { class: "dp-week" }, week.map((x) => h("div", { class: "dp-day", title: `${x.day} · ${fmtNum(x.count)} · ${tomanTxt(x.toman)}` },
+          h("span", { class: "small muted" }, x.count ? fmtNum(x.count) : ""),
+          h("i", { style: `block-size:${Math.max(x.toman ? 6 : 2, Math.round((x.toman / max) * 90))}px` }),
+          h("span", { class: "small muted" }, dayName(x.day)))))) : null);
+  };
+
+  const renderAttention = () => {
+    const list = v.attention || [];
+    const sig = list.map((m) => `${m.id}:${m.state}:${(m.suggest || []).map((i) => i.id).join(",")}`).join("|");
+    if (sig === waitSig && attention.childNodes.length) return; // keep what the owner is typing
+    waitSig = sig;
+    if (!list.length) { fill(attention); return; }
+    const invOpen = (v.invoices || []).filter((i) => i.state === "open" || i.state === "expired");
+    const cards = list.map((m) => {
+      const head = h("div", { class: "row" }, h("b", { class: "dp-amt" }, tomanTxt(toman(m))), h("span", { class: "badge warn" }, SMS[m.state] || m.state), h("span", { class: "muted small" }, when(m.sms_unix)));
+      const text = h("details", {}, h("summary", { class: "small muted" }, T("متن پیامک", "SMS text")), h("pre", { style: "white-space:pre-wrap" }, m.body));
+      if (m.state === "held") {
+        const i = m.for;
+        return h("div", { class: "card form dp-wait" }, head,
+          i ? h("div", { class: "small" }, T("برای فاکتور ", "For invoice "), h("b", {}, `#${fmtNum(i.id)}`), " · ", who(i), ` · ${i.title}`) : null,
+          h("span", { class: "small muted" }, T("مبلغش دقیقاً با فاکتور جور است ولی موجودی پیامک با پیامک قبلی نمی‌خواند (یک پیامک جا افتاده یا این پیامک جعلی است). در اپ بانک ببینید این واریز آمده یا نه.",
+            "Its amount matches the invoice, but its balance does not follow the last SMS (one was missed, or this one is forged). Check the bank app.")),
+          text, h("div", { class: "row" }, h("button", { type: "button", class: "primary", onclick: () => decide(m, "approve") }, T("✅ آمده، تحویل بده", "✅ It came, deliver")),
+            h("button", { type: "button", class: "danger", onclick: () => decide(m, "reject") }, T("❌ نیامده / جعلی", "❌ Not real"))));
+      }
+      const sug = m.suggest || [];
+      const pick = h("select", {}, h("option", { value: "" }, T("فاکتور باز دیگر…", "Another open invoice…")),
+        invOpen.map((i) => h("option", { value: String(i.id) }, `#${i.id} · ${i.name || i.chat} · ${i.title} · ${fmtNum(i.amount)}`)));
+      const chat = h("input", { dir: "ltr", inputmode: "numeric", placeholder: T("آیدی عددی تلگرام", "Telegram id") });
+      return h("div", { class: "card form dp-wait" }, head,
+        h("span", { class: "small muted" }, sug.length
+          ? T("با هیچ فاکتوری دقیق جور نشد (مبلغ گرد یا دیر). این‌ها احتمالاً همین واریزند؛ با «همین است» وصل و تحویل می‌شود:", "Matched no invoice exactly (round amount, or late). These are likely it; “This one” links and delivers:")
+          : T("با هیچ فاکتوری جور نشد و فاکتور نزدیکی هم پیدا نشد. اگر می‌دانید مال کیست، از پایین وصلش کنید یا به کیف پولش بریزید.", "Matched no invoice and none is close. If you know whose it is, link it below or put it in their wallet.")),
+        sug.length ? h("div", { class: "dp-sug" }, sug.map((i) => h("div", { class: "row" },
+          h("b", {}, `#${fmtNum(i.id)}`), who(i), h("span", { class: "small" }, i.title), h("span", { class: "small muted", dir: "ltr" }, fmtNum(i.amount)),
+          h("span", { class: "small muted" }, INV[i.state] || i.state, " · ", relTime(i.created, L)),
+          h("span", { class: "spacer" }),
+          h("button", { type: "button", class: "primary", onclick: () => decide(m, "assign", { invoice: i.id }) }, T("🔗 همین است، تحویل بده", "🔗 This one, deliver"))))) : null,
+        h("div", { class: "row" },
+          sug[0] && sug[0].chat ? h("button", { type: "button", onclick: () => confirm(T(`${fmtNum(toman(m))} تومان به کیف پول ${sug[0].name || sug[0].chat} برود؟`, `Put it in ${sug[0].name || sug[0].chat}'s wallet?`)) && decide(m, "wallet", { chat: sug[0].chat }) }, "👛 ", T(`به کیف پول ${sug[0].name || sug[0].chat}`, `To ${sug[0].name || sug[0].chat}'s wallet`)) : null,
+          m.chain !== "ok" ? h("button", { type: "button", onclick: () => decide(m, "approve") }, T("✅ پیامک واقعی است", "✅ The SMS is real")) : null,
+          h("button", { type: "button", class: "ghost", onclick: () => decide(m, "dismiss") }, T("✔️ بررسی شد (کاری لازم نیست)", "✔️ Handled"))),
+        h("details", {}, h("summary", { class: "small" }, T("وصل به فاکتور یا مشتری دیگر", "Another invoice or customer")),
+          h("div", { class: "form" }, h("div", { class: "row tight" }, pick, h("button", { type: "button", onclick: () => pick.value && decide(m, "assign", { invoice: +pick.value }) }, T("پرداخت این فاکتور", "Pays this invoice"))),
+            h("div", { class: "row tight" }, chat, h("button", { type: "button", onclick: () => +chat.value && decide(m, "wallet", { chat: +chat.value }) }, T("به کیف پول این آیدی", "To this id's wallet"))))),
+        text);
+    });
+    fill(attention, h("h2", { class: "section" }, "⚠️ ", T("منتظر شما", "Waiting for you"), " ", h("span", { class: "badge warn" }, fmtNum(list.length))), ...cards);
+  };
+
+  const groups = {
+    open: { label: T("در انتظار واریز", "Waiting"), has: (i) => i.state === "open" || i.state === "expired" },
+    failed: { label: T("تحویل نشده", "Not delivered"), has: (i) => i.state === "failed" },
+    paid: { label: T("پرداخت‌شده", "Paid"), has: (i) => i.state === "paid" || i.state === "applying" || i.state === "done" },
+    all: { label: T("همه", "All"), has: (i) => i.state !== "void" || i.result },
+  };
+  const renderInvoices = () => {
+    const all = v.invoices || [];
+    if (!tab) tab = all.some(groups.failed.has) ? "failed" : "open";
+    const chips = h("div", { class: "chips" }, Object.entries(groups).map(([k, g]) => {
+      const n = all.filter(g.has).length;
+      if (k === "failed" && !n) return null;
+      return h("button", { type: "button", class: "chip" + (tab === k ? " on" : "") + (k === "failed" ? " bad" : ""), onclick: () => { tab = k; renderInvoices(); } }, g.label, h("span", { class: "count" }, fmtNum(n)));
+    }));
+    const list = all.filter(groups[tab].has);
+    const state = (i) => {
+      if (i.state === "open") return h("div", {}, h("span", { class: "badge trial" }, INV.open), " ", h("span", { class: "small muted", "data-exp": String(i.expires) }, left(i.expires)));
+      if (i.state === "expired") return h("div", {}, h("span", { class: "badge" }, INV.expired), h("div", { class: "small muted" }, T(`واریز دقیق تا ${clock(i.expires + 86400)} فردا هنوز پذیرفته می‌شود`, `an exact deposit is still taken until ${clock(i.expires + 86400)} tomorrow`)));
+      if (i.state === "failed") return h("div", {}, h("span", { class: "badge bad" }, INV.failed), i.result ? h("div", { class: "small error" }, i.result) : null);
+      if (i.state === "void") return h("div", {}, h("span", { class: "badge" }, INV.void), i.result ? h("div", { class: "small muted" }, i.result === "cancelled" ? T("لغو شد", "cancelled") : i.result) : null);
+      return h("div", {}, h("span", { class: "badge good" }, INV[i.state] || i.state), " ", i.how ? h("span", { class: "small muted" }, HOW[i.how] || i.how) : null,
+        i.paid ? h("div", { class: "small muted" }, clock(i.paid), i.paid_toman && i.paid_toman !== i.amount ? ` · ${fmtNum(i.paid_toman)}` : "") : null);
+    };
+    const acts = (i) => i.state === "open" || i.state === "expired"
+      ? h("div", { class: "row tight" }, h("button", { type: "button", class: "small", title: T("واریز را خودتان در اپ بانک دیدید", "You saw the deposit yourself"), onclick: () => invAct(i, "paid") }, T("✅ پرداخت شد", "✅ Paid")),
+        h("button", { type: "button", class: "small ghost", onclick: () => invAct(i, "cancel") }, T("❌ لغو", "❌ Cancel")))
+      : null;
+    const rows = list.map((i) => h("tr", {}, h("td", {}, `#${fmtNum(i.id)}`), h("td", {}, who(i)), h("td", { class: "small" }, i.title || i.ref),
+      h("td", { dir: "ltr" }, h("b", {}, fmtNum(i.amount)), i.price !== i.amount ? h("div", { class: "small muted" }, fmtNum(i.price)) : null),
+      h("td", {}, state(i)), h("td", { class: "muted small" }, when(i.created)), h("td", {}, acts(i))));
+    fill(invoices, h("div", { class: "row spread" }, h("h2", {}, "🧾 ", T("فاکتورها", "Invoices")),
+      h("span", { class: "small muted" }, T("مبلغ دقیق = چیزی که مشتری باید واریز کند (زیرش قیمت)", "Exact amount = what the customer transfers (the price under it)"))),
+      chips,
+      rows.length ? h("div", { class: "table-wrap" }, h("table", { class: "dtable" }, h("thead", {}, h("tr", {}, h("th", {}, "#"), h("th", {}, T("مشتری", "Customer")), h("th", {}, T("برای", "For")),
+        h("th", {}, T("مبلغ دقیق", "Exact amount")), h("th", {}, T("وضعیت", "State")), h("th", {}, T("ساخته شد", "Created")), h("th", {}, ""))), h("tbody", {}, rows)))
+        : h("p", { class: "muted small" }, tab === "open" ? T("الان فاکتور بازی نیست.", "No open invoices now.") : T("چیزی نیست.", "Nothing here.")),
+      tab === "open" && rows.length ? h("p", { class: "small muted" }, T("«پرداخت شد» برای وقتی است که واریز را خودتان در اپ بانک دیدید ولی خودکار جور نشد؛ «لغو» فاکتور و سفارش را می‌بندد.",
+        "“Paid” is for when you saw the deposit in the bank app but it did not match by itself; “Cancel” closes the invoice and its order.")) : null);
+  };
+
+  const renderDeposits = () => {
+    const ms = v.messages || [];
+    const rows = ms.map((m) => h("tr", {}, h("td", { class: "muted small" }, when(m.sms_unix)), h("td", { dir: "ltr" }, fmtNum(toman(m))),
+      h("td", { title: m.chain === "ok" ? T("موجودی با پیامک قبلی جور است", "the balance follows the last SMS") : "" }, m.chain === "ok" ? "✓" : m.state === "history" ? "·" : "✗"),
+      h("td", {}, SMS[m.state] || m.state, m.invoice ? ` · #${fmtNum(m.invoice)}` : "", m.done_by ? h("span", { class: "small muted" }, " · ", m.done_by) : null)));
+    const was = deposits.querySelector("details");
+    fill(deposits, h("details", { open: was ? was.open : !!rows.length && rows.length <= 12 },
+      h("summary", {}, h("b", {}, "✉️ ", T("واریزهای اخیر", "Recent deposits")), " ", h("span", { class: "badge" }, fmtNum(rows.length))),
+      h("p", { class: "small muted" }, T("فقط واریزها. برداشت‌های شما هیچ‌جا نمایش داده یا ذخیره نمی‌شوند؛ از آن‌ها فقط دو عدد (مبلغ و موجودی) برای چک پیامک جعلی نگه داشته می‌شود. ✓ یعنی موجودی پیامک با پیامک قبلی جور است.",
+        "Deposits only. Your withdrawals are never shown or stored; only two numbers (amount and balance) are kept for the forgery check. ✓ means the SMS's balance follows the previous one.")),
+      rows.length ? h("div", { class: "table-wrap" }, h("table", { class: "dtable" }, h("thead", {}, h("tr", {}, h("th", {}, T("زمان", "Time")), h("th", {}, T("تومان", "Toman")), h("th", {}, T("زنجیره", "Chain")), h("th", {}, T("نتیجه", "Result")))), h("tbody", {}, rows)))
+        : h("p", { class: "muted small" }, T("هنوز واریزی نرسیده.", "No deposits yet."))));
+  };
+
+  const renderPhone = () => {
+    const app = v.app || {};
+    const pairOut = h("div", { class: "form" });
+    fill(phoneBox, h("details", { class: "card", open: !v.paired },
+      h("summary", {}, h("b", {}, "📱 ", T("گوشی و اپ DarkPay", "Phone and the DarkPay app")), v.paired ? h("span", { class: "badge good" }, T("وصل است", "paired")) : h("span", { class: "badge warn" }, T("وصل نیست", "not paired"))),
+      h("div", { class: "form" },
+        h("p", { class: "small muted" }, T("سیم‌کارت شماره‌ای که به حساب وصل است باید در همین گوشی باشد و در اپ بانک (بلو: تنظیمات ← اطلاع‌رسانی‌ها) اطلاع‌رسانی تراکنش روی «پیامک» باشد، نه نوتیفیکیشن.",
+          "The SIM of the number on the account must be in this phone, with the bank app's transaction notices set to SMS, not push.")),
+        app.version ? h("div", { class: "row" }, v.app_qr ? h("img", { src: v.app_qr, width: 140, height: 140, alt: "QR", style: "background:#fff;border-radius:8px;padding:6px" }) : null,
+          h("div", { class: "form" }, h("b", {}, T(`۱. نصب اپ (نسخهٔ ${app.version})`, `1. Install the app (${app.version})`)),
+            h("span", { class: "small muted" }, T("کیوآر را با دوربین گوشی بزنید یا لینک را روی گوشی باز کنید. این اپ با کلید خود پنل شما امضا شده است.", "Scan with the phone's camera or open the link on the phone. The app is signed with your panel's own key.")),
+            h("div", { class: "row" }, h("a", { class: "btn", href: app.url, dir: "ltr" }, T("دانلود اپ", "Download")),
+              h("button", { type: "button", class: "ghost", onclick: () => copy(app.url) }, icon("copy"), T("کپی لینک دانلود", "Copy download link")))))
+          : h("p", { class: "error small" }, T("این نسخهٔ هاب اپ DarkPay را همراه ندارد.", "This hub build carries no DarkPay app.")),
+        h("b", {}, T("۲. اتصال گوشی به پنل", "2. Pair the phone")),
+        h("div", { class: "row" },
+          h("button", { type: "button", class: v.paired ? "" : "primary", onclick: async () => {
+            if (v.paired && !confirm(T("با اتصال گوشی تازه، گوشی فعلی (وقتی گوشی تازه وصل شد) قطع می‌شود. ادامه؟", "When the new phone connects, the current one is cut off. Go on?"))) return;
+            let r;
+            try { r = await api("POST", "/api/v2/admin/pay/darkpay/pair"); } catch (e) { toast(e.message); return; }
+            fill(pairOut, h("div", { class: "row" }, h("img", { src: r.qr, width: 200, height: 200, alt: "QR", style: "background:#fff;border-radius:8px;padding:6px" }),
+              h("div", { class: "form" }, h("span", { class: "small" }, T("در اپ DarkPay: این کیوآر را با دوربین گوشی بزنید (لینک در اپ باز می‌شود)، یا کد را کپی کنید و در اپ «چسباندن» را بزنید.", "In DarkPay: scan this QR with the phone's camera (it opens in the app), or copy the code and paste it in the app.")),
+                h("code", { dir: "ltr", style: "word-break:break-all;font-size:11px" }, r.code),
+                h("div", { class: "row" }, h("button", { type: "button", onclick: () => copy(r.code) }, icon("copy"), T("کپی کد", "Copy code")), h("a", { class: "btn ghost", href: r.link }, T("باز کردن در اپ (روی همان گوشی)", "Open in the app (on the phone)"))),
+                h("span", { class: "small muted" }, T("این کد فقط همین یک بار نشان داده می‌شود. اگر لازم شد دوباره «اتصال گوشی» را بزنید.", "This code is shown only now; press Pair again if you need another.")))));
+          } }, v.paired ? T("اتصال گوشی دیگر", "Pair another phone") : T("اتصال گوشی", "Pair a phone")),
+          v.paired ? h("button", { type: "button", class: "danger", onclick: async () => {
+            if (!confirm(T("گوشی از پنل جدا شود؟ تا گوشی تازه وصل نشود پرداخت‌ها با رسید است.", "Unpair the phone? Payments use receipts until a phone is paired again."))) return;
+            await guarded(() => api("POST", "/api/v2/admin/pay/darkpay/unpair")); refresh();
+          } }, T("قطع اتصال گوشی", "Unpair")) : null),
+        pairOut)));
+  };
+
+  const renderSetup = () => {
+    const c = v.config || {};
     const on = h("input", { type: "checkbox", checked: !!c.on });
     const card = h("input", { dir: "ltr", inputmode: "numeric", value: c.card || "", placeholder: "6219 8610 …" });
     const holder = h("input", { value: c.holder || "" }), bank = h("input", { value: c.bank || "" });
     const mins = h("input", { type: "number", min: "5", max: "180", dir: "ltr", value: String(c.minutes || 30) });
-    const setup = h("form", { class: "card form", onsubmit: async (e) => {
-      e.preventDefault();
-      await guarded(() => api("PUT", "/api/v2/admin/pay/darkpay", { on: on.checked, card: card.value, holder: holder.value, bank: bank.value, minutes: Math.round(+mins.value || 30) }));
-      load();
-    } },
-      h("h2", {}, "⚡️ DarkPay"),
-      h("p", { class: "small muted" }, T("اپ DarkPay روی گوشی اندرویدی شما پیامک واریز بانک را به پنل می‌فرستد. هر پرداخت در ربات اصلی و مینی‌اپ مبلغ دقیق خودش را دارد (چند صد تومان کمتر از قیمت)؛ واریز همان مبلغ، بدون رسید و بدون دکمهٔ تأیید، تحویل می‌شود. موجودی هر پیامک باید با پیامک قبلی جور باشد، پس پیامک جعلی چیزی پرداخت نمی‌کند و منتظر شما می‌ماند. فقط فروش خود شما (نه ربات نماینده‌ها).",
-        "The DarkPay app on your Android phone forwards the bank's deposit SMS to the panel. Each payment in the main bot and Mini App gets its own exact amount (a little under the price); a deposit of that amount is delivered with no receipt and no Approve. Each SMS's balance must follow from the last one, so a forged SMS pays nothing and waits for you. Your own sales only (not resellers' bots).")),
-      h("p", {}, h("b", {}, state)),
-      today.count ? h("p", { class: "small" }, T("امروز: ", "Today: "), `${fmtNum(today.count)} ${T("پرداخت", "payments")} · ${tomanTxt(today.toman)}`) : null,
-      ...facts,
-      h("label", { class: "check" }, on, h("span", {}, T("روشن", "On"))),
-      h("label", {}, h("span", {}, T("شماره کارتی که پیامکش به گوشی می‌آید", "Card whose SMS reach the phone")), card),
-      h("div", { class: "two" }, h("label", {}, h("span", {}, T("به نام", "Holder")), holder), h("label", {}, h("span", {}, T("بانک", "Bank")), bank)),
-      h("label", {}, h("span", {}, T("مهلت پرداخت (دقیقه)", "Time to pay (minutes)")), mins),
-      h("div", { class: "row" }, h("button", { class: "primary", type: "submit" }, t("save"))));
-    // the phone
-    const pairOut = h("div", { class: "form" });
-    const phone = h("div", { class: "card form" }, h("h2", {}, "📱 ", T("گوشی", "Phone")),
-      h("p", { class: "small muted" }, T("سیم‌کارت شماره‌ای که به حساب وصل است باید در همین گوشی باشد و در اپ بانک (بلو: تنظیمات ← اطلاع‌رسانی‌ها) اطلاع‌رسانی تراکنش روی «پیامک» باشد، نه نوتیفیکیشن.",
-        "The SIM of the number on the account must be in this phone, with the bank app's transaction notices set to SMS, not push.")),
-      app.version ? h("div", { class: "row" }, v.app_qr ? h("img", { src: v.app_qr, width: 140, height: 140, alt: "QR", style: "background:#fff;border-radius:8px;padding:6px" }) : null,
-        h("div", { class: "form" }, h("b", {}, T(`۱. نصب اپ (نسخهٔ ${app.version})`, `1. Install the app (${app.version})`)),
-          h("span", { class: "small muted" }, T("کیوآر را با دوربین گوشی بزنید یا لینک را روی گوشی باز کنید. این اپ با کلید خود پنل شما امضا شده است.", "Scan with the phone's camera or open the link on the phone. The app is signed with your panel's own key.")),
-          h("a", { class: "btn", href: app.url, dir: "ltr" }, T("دانلود اپ", "Download")),
-          h("button", { type: "button", class: "ghost", onclick: () => copy(app.url) }, icon("copy"), T("کپی لینک دانلود", "Copy download link"))))
-        : h("p", { class: "error small" }, T("این نسخهٔ هاب اپ DarkPay را همراه ندارد.", "This hub build carries no DarkPay app.")),
-      h("b", {}, T("۲. اتصال گوشی به پنل", "2. Pair the phone")),
-      h("div", { class: "row" },
-        h("button", { type: "button", class: v.paired ? "" : "primary", onclick: async () => {
-          if (v.paired && !confirm(T("با اتصال گوشی تازه، گوشی فعلی (وقتی گوشی تازه وصل شد) قطع می‌شود. ادامه؟", "When the new phone connects, the current one is cut off. Go on?"))) return;
-          let r;
-          try { r = await api("POST", "/api/v2/admin/pay/darkpay/pair"); } catch (e) { toast(e.message); return; }
-          fill(pairOut, h("div", { class: "row" }, h("img", { src: r.qr, width: 200, height: 200, alt: "QR", style: "background:#fff;border-radius:8px;padding:6px" }),
-            h("div", { class: "form" }, h("span", { class: "small" }, T("در اپ DarkPay: این کیوآر را با دوربین گوشی بزنید (لینک در اپ باز می‌شود)، یا کد را کپی کنید و در اپ «چسباندن» را بزنید.", "In DarkPay: scan this QR with the phone's camera (it opens in the app), or copy the code and paste it in the app.")),
-              h("code", { dir: "ltr", style: "word-break:break-all;font-size:11px" }, r.code),
-              h("div", { class: "row" }, h("button", { type: "button", onclick: () => copy(r.code) }, icon("copy"), T("کپی کد", "Copy code")), h("a", { class: "btn ghost", href: r.link }, T("باز کردن در اپ (روی همان گوشی)", "Open in the app (on the phone)"))),
-              h("span", { class: "small muted" }, T("این کد فقط همین یک بار نشان داده می‌شود. اگر لازم شد دوباره «اتصال گوشی» را بزنید.", "This code is shown only now; press Pair again if you need another.")))));
-        } }, v.paired ? T("اتصال گوشی دیگر", "Pair another phone") : T("اتصال گوشی", "Pair a phone")),
-        v.paired ? h("button", { type: "button", class: "danger", onclick: async () => {
-          if (!confirm(T("گوشی از پنل جدا شود؟ تا گوشی تازه وصل نشود پرداخت‌ها با رسید است.", "Unpair the phone? Payments use receipts until a phone is paired again."))) return;
-          await guarded(() => api("POST", "/api/v2/admin/pay/darkpay/unpair")); load();
-        } }, T("قطع اتصال گوشی", "Unpair")) : null),
-      pairOut);
-    // deposits that wait for the owner
-    const invOpen = (v.invoices || []).filter((i) => i.state === "open" || i.state === "expired");
-    const decide = async (m, action, extra) => {
-      try { await api("POST", `/api/v2/admin/pay/darkpay/sms/${m.id}`, { action, ...(extra || {}) }); toast(t("saved")); load(); } catch (e) { toast(t("failed", { e: e.message })); }
-    };
-    const wait = (v.attention || []).map((m) => {
-      const pick = h("select", {}, h("option", { value: "" }, T("یک فاکتور باز…", "An open invoice…")),
-        invOpen.map((i) => h("option", { value: String(i.id) }, `#${fmtNum(i.id)} · ${i.title} · ${tomanTxt(i.amount)}`)));
-      const chat = h("input", { dir: "ltr", inputmode: "numeric", placeholder: T("آیدی عددی تلگرام", "Telegram id") });
-      const acts = m.state === "held"
-        ? [h("button", { type: "button", class: "primary", onclick: () => decide(m, "approve") }, T("✅ واقعی است، تحویل بده", "✅ Real, deliver")), h("button", { type: "button", class: "danger", onclick: () => decide(m, "reject") }, T("❌ نیامده / جعلی", "❌ Not real"))]
-        : [h("div", { class: "row" }, pick, h("button", { type: "button", onclick: () => pick.value && decide(m, "assign", { invoice: +pick.value }) }, T("پرداخت این فاکتور", "Pays this invoice"))),
-          h("div", { class: "row" }, chat, h("button", { type: "button", onclick: () => +chat.value && decide(m, "wallet", { chat: +chat.value }) }, T("به کیف پول این مشتری", "To this customer's wallet"))),
-          h("div", { class: "row" }, m.chain !== "ok" ? h("button", { type: "button", onclick: () => decide(m, "approve") }, T("✅ پیامک واقعی است", "✅ The SMS is real")) : null,
-            h("button", { type: "button", class: "ghost", onclick: () => decide(m, "dismiss") }, T("✔️ بررسی شد", "✔️ Handled")))];
-      return h("div", { class: "card form" }, h("div", { class: "row" }, h("b", {}, tomanTxt(Math.floor(m.rial / 10))), h("span", { class: "badge warn" }, SMS[m.state] || m.state), h("span", { class: "muted small" }, when(m.sms_unix))),
-        h("span", { class: "small muted" }, m.state === "held"
-          ? T("با یک فاکتور جور است ولی موجودی پیامک با پیامک قبلی نمی‌خواند (پیامک جاافتاده یا جعلی). در اپ بانک نگاه کنید.", "Matches an invoice, but its balance does not follow the last SMS (missed or forged). Check in the bank app.")
-          : T("با هیچ فاکتوری جور نشد (مبلغ گرد یا دیر).", "Matched no invoice (a round amount, or late).")),
-        h("details", {}, h("summary", { class: "small" }, T("متن پیامک", "SMS text")), h("pre", { style: "white-space:pre-wrap" }, m.body)), ...acts);
-    });
-    const attention = wait.length ? h("div", { class: "form" }, h("h2", { class: "section" }, "⚠️ ", T("منتظر شما", "Waiting for you"), " ", h("span", { class: "badge warn" }, fmtNum(wait.length))), ...wait) : null;
-    const invRows = (v.invoices || []).map((i) => h("tr", {}, h("td", {}, `#${fmtNum(i.id)}`), h("td", {}, i.title || i.ref), h("td", { dir: "ltr" }, fmtNum(i.amount)),
-      h("td", {}, INV[i.state] || i.state, i.result && i.state === "failed" ? h("div", { class: "small error" }, i.result) : null), h("td", { class: "muted small" }, when(i.created))));
-    const invoices = h("div", { class: "card form" }, h("h2", {}, "🧾 ", T("فاکتورهای اخیر", "Recent invoices")),
-      invRows.length ? h("div", { class: "table-wrap" }, h("table", { class: "dtable" }, h("thead", {}, h("tr", {}, h("th", {}, "#"), h("th", {}, T("برای", "For")), h("th", {}, T("مبلغ (تومان)", "Amount (toman)")), h("th", {}, T("وضعیت", "State")), h("th", {}, T("زمان", "Time")))), h("tbody", {}, invRows)))
-        : h("p", { class: "muted small" }, T("هنوز فاکتوری نیست.", "No invoices yet.")));
-    const smsRows = (v.messages || []).map((m) => h("tr", {}, h("td", { class: "muted small" }, when(m.sms_unix)),
-      h("td", { dir: "ltr" }, fmtNum(Math.floor(m.rial / 10))), h("td", {}, m.chain === "ok" ? "✓" : m.state === "history" ? "·" : "✗"), h("td", {}, SMS[m.state] || m.state, m.invoice ? ` · #${fmtNum(m.invoice)}` : "")));
-    const msgs = h("div", { class: "card form" }, h("h2", {}, "✉️ ", T("واریزها", "Deposits")),
-      h("p", { class: "small muted" }, T("فقط واریزها. برداشت‌های شما هیچ‌جا نمایش داده یا ذخیره نمی‌شوند؛ از آن‌ها فقط دو عدد (مبلغ و موجودی) برای چک پیامک جعلی نگه داشته می‌شود. ✓ یعنی موجودی پیامک با پیامک قبلی جور است.",
-        "Deposits only. Your withdrawals are never shown or stored; only two numbers (amount and balance) are kept for the forgery check. ✓ means the SMS's balance follows the previous one.")),
-      smsRows.length ? h("div", { class: "table-wrap" }, h("table", { class: "dtable" }, h("thead", {}, h("tr", {}, h("th", {}, T("زمان", "Time")), h("th", {}, T("تومان", "Toman")), h("th", {}, T("زنجیره", "Chain")), h("th", {}, T("نتیجه", "Result")))), h("tbody", {}, smsRows)))
-        : h("p", { class: "muted small" }, T("هنوز واریزی نرسیده.", "No deposits yet.")));
-    fill(wrap, setup, attention, phone, invoices, msgs);
+    fill(setupBox, h("details", { class: "card", open: !c.on || !c.card },
+      h("summary", {}, h("b", {}, "⚙️ ", T("تنظیمات DarkPay", "DarkPay settings")), h("span", { class: "badge" + (c.on ? " good" : "") }, c.on ? T("روشن", "on") : T("خاموش", "off"))),
+      h("form", { class: "form", onsubmit: async (e) => {
+        e.preventDefault();
+        await guarded(() => api("PUT", "/api/v2/admin/pay/darkpay", { on: on.checked, card: card.value, holder: holder.value, bank: bank.value, minutes: Math.round(+mins.value || 30) }));
+        await refresh(); renderSetup();
+      } },
+        h("p", { class: "small muted" }, T("اپ DarkPay روی گوشی اندرویدی شما پیامک واریز بانک را به پنل می‌فرستد. هر پرداخت در ربات اصلی و مینی‌اپ مبلغ دقیق خودش را دارد (چند صد تومان کمتر از قیمت)؛ واریز همان مبلغ، بدون رسید و بدون دکمهٔ تأیید، تحویل می‌شود. موجودی هر پیامک باید با پیامک قبلی جور باشد، پس پیامک جعلی چیزی پرداخت نمی‌کند و منتظر شما می‌ماند. فقط فروش خود شما (نه ربات نماینده‌ها).",
+          "The DarkPay app on your Android phone forwards the bank's deposit SMS to the panel. Each payment in the main bot and Mini App gets its own exact amount (a little under the price); a deposit of that amount is delivered with no receipt and no Approve. Each SMS's balance must follow from the last one, so a forged SMS pays nothing and waits for you. Your own sales only (not resellers' bots).")),
+        h("label", { class: "check" }, on, h("span", {}, T("روشن", "On"))),
+        h("label", {}, h("span", {}, T("شماره کارتی که پیامکش به گوشی می‌آید", "Card whose SMS reach the phone")), card),
+        h("div", { class: "two" }, h("label", {}, h("span", {}, T("به نام", "Holder")), holder), h("label", {}, h("span", {}, T("بانک", "Bank")), bank)),
+        h("label", {}, h("span", {}, T("مهلت پرداخت (دقیقه)", "Time to pay (minutes)")), mins),
+        h("p", { class: "small muted" }, T("هشدارها: قطع/وصل گوشی، باتری زیر ۲۰٪ و جدا شدن شارژر در تاپیک «سیستم»؛ خلاصهٔ هر شب (۲۳:۳۰) در تاپیک «گزارش‌ها».",
+          "Alerts: phone down/up, battery under 20% and charger unplugged go to the System topic; a nightly summary (23:30) goes to Reports.")),
+        h("div", { class: "row" }, h("button", { class: "primary", type: "submit" }, t("save"))))));
   };
-  load();
+
+  const refresh = async () => {
+    let x;
+    try { x = await api("GET", "/api/v2/admin/pay/darkpay"); } catch (e) { if (!v) fill(wrap, h("p", { class: "error" }, e.message)); return; }
+    const first = !v;
+    v = x;
+    skew = (v.now || Date.now() / 1000) - Date.now() / 1000;
+    renderHero(); renderStats(); renderAttention(); renderInvoices(); renderDeposits();
+    const ps = `${v.paired}:${v.phone ? v.phone.id : ""}`;
+    if (ps !== phoneSig) { phoneSig = ps; renderPhone(); }
+    if (first) { renderSetup(); fill(wrap, hero, stats, attention, invoices, deposits, phoneBox, setupBox); }
+  };
+  const live = setInterval(() => {
+    if (!wrap.isConnected) { clearInterval(live); return; }
+    if (!document.hidden) refresh();
+  }, 8000);
+  refresh();
   return wrap;
 }
 

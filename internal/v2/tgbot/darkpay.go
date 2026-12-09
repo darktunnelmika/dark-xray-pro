@@ -215,10 +215,10 @@ func (b *Bot) darkpayNotice(ctx context.Context, m hubcore.DarkPaySMS) {
 	kb := &Keyboard{}
 	sug := b.Store.DarkPaySuggest(ctx, m, 3)
 	for _, i := range sug {
-		kb.Rows = append(kb.Rows, row(cbBtn(fmt.Sprintf("🔗 #%s · %s · %s", faInt(i.ID), shortName(i.Name, i.Chat), faMoney(i.Amount)), fmt.Sprintf("dpl:%s:%d", id, i.ID))))
+		kb.Rows = append(kb.Rows, row(cbBtn(fmt.Sprintf("🔗 #%s · %s · %s", faInt(i.ID), dpName(i.Name, i.Chat), faMoney(i.Amount)), fmt.Sprintf("dpl:%s:%d", id, i.ID))))
 	}
 	if len(sug) > 0 && sug[0].Chat != 0 {
-		kb.Rows = append(kb.Rows, row(cbBtn("👛 به کیف پول "+shortName(sug[0].Name, sug[0].Chat), fmt.Sprintf("dpw:%s:%d", id, sug[0].Chat))))
+		kb.Rows = append(kb.Rows, row(cbBtn("👛 به کیف پول "+dpName(sug[0].Name, sug[0].Chat), fmt.Sprintf("dpw:%s:%d", id, sug[0].Chat))))
 	}
 	last := row(cbBtn("✔️ بررسی شد", "dpd:"+id))
 	if m.Chain != "ok" {
@@ -234,8 +234,8 @@ func (b *Bot) darkpayNotice(ctx context.Context, m hubcore.DarkPaySMS) {
 	b.toStaff(ctx, notice("💸 DarkPay · واریز بی‌صاحب", fact("💰", "مبلغ", "<b>"+faMoney(m.Toman())+" تومان</b> · "+when), tip(hint)), kb)
 }
 
-// shortName is a payer's name short enough for a button.
-func shortName(name string, chat int64) string {
+// dpName is a payer's name short enough for a button.
+func dpName(name string, chat int64) string {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return strconv.FormatInt(chat, 10)
