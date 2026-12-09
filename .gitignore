@@ -35,3 +35,10 @@ lab-state/
 
 # Python bytecode
 __pycache__/
+
+# DarkPay app: built by CI
+android/darkpay/.gradle/
+android/darkpay/build/
+android/darkpay/app/build/
+internal/v2/hubcore/darkpayapp/*.apk
+internal/v2/hubcore/darkpayapp/version.txt

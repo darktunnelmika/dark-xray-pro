@@ -1,0 +1,40 @@
+plugins {
+    id 'com.android.application'
+}
+
+// The version is in ../version.txt; CI copies it next to the APK for the hub.
+def appVersion = file('../version.txt').text.trim()
+def parts = appVersion.tokenize('.').collect { it as int }
+
+android {
+    namespace 'pro.darkxray.darkpay'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'pro.darkxray.darkpay'
+        minSdk 24
+        targetSdk 34
+        versionCode parts[0] * 10000 + parts[1] * 100 + parts[2]
+        versionName appVersion
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}

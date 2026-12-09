@@ -20,9 +20,10 @@ import (
 //go:embed darkpayapp
 var darkpayAppFS embed.FS
 
-// DarkPayAppVersion is the app version shipped with this hub ("" = none).
+// DarkPayAppVersion is the app version shipped with this hub ("" = none:
+// a build without the Android app, like a developer's).
 func DarkPayAppVersion() string {
-	if _, err := darkpayAppFS.ReadFile("darkpayapp/darkpay.apk"); err != nil {
+	if _, err := darkpayAppFS.ReadFile("darkpayapp/darkpay-unsigned.apk"); err != nil {
 		return ""
 	}
 	v, _ := darkpayAppFS.ReadFile("darkpayapp/version.txt")
@@ -90,9 +91,13 @@ func registerDarkPay(mux *http.ServeMux, s *Store) {
 		reply(w, out, err)
 	})
 	mux.HandleFunc("GET /api/v2/darkpay/app.apk", func(w http.ResponseWriter, r *http.Request) {
-		apk, err := darkpayAppFS.ReadFile("darkpayapp/darkpay.apk")
-		if err != nil {
+		apk, err := s.DarkPayAPK(r.Context())
+		if errors.Is(err, ErrNotFound) {
 			http.NotFound(w, r)
+			return
+		}
+		if err != nil {
+			reply(w, nil, err)
 			return
 		}
 		w.Header().Set("Content-Type", "application/vnd.android.package-archive")
@@ -140,10 +145,20 @@ func (s *Store) darkpayOffer(ctx context.Context, seller, ref string, chat int64
 	return darkpayView(i, s.now().Unix())
 }
 
-// darkpayPairCode is what the phone scans: the hub's address and the key.
-func darkpayPairCode(base, id, secret string) string {
+// darkpayPairCode is what the phone takes: the hub's address and the key,
+// as text to paste ("dpay1:…") and as a link the camera opens in the app.
+func darkpayPairCode(base, id, secret string) (code, link string) {
 	raw, _ := json.Marshal(map[string]string{"u": strings.TrimRight(base, "/"), "d": id, "k": secret})
-	return "dpay1:" + base64.RawURLEncoding.EncodeToString(raw)
+	b := base64.RawURLEncoding.EncodeToString(raw)
+	return "dpay1:" + b, "darkpay://pair/" + b
+}
+
+func qrDataURL(text string, size int) string {
+	png, err := qrcode.Encode(text, qrcode.Medium, size)
+	if err != nil {
+		return ""
+	}
+	return "data:image/png;base64," + base64.StdEncoding.EncodeToString(png)
 }
 
 // darkpayAdminRoutes: the owner's DarkPay page.
@@ -165,6 +180,9 @@ func darkpayAdminRoutes(s *Store, mux *docMux, guard func(http.HandlerFunc) http
 		out := map[string]any{"config": s.DarkPayConfig(ctx), "ready": s.DarkPayReady(ctx, ""), "paired": paired, "invoices": inv, "messages": msgs,
 			"attention": wait, "today": map[string]int64{"count": n, "toman": toman}, "balance": anchor.Balance,
 			"app": map[string]string{"version": DarkPayAppVersion(), "url": base(r) + "/api/v2/darkpay/app.apk"}}
+		if DarkPayAppVersion() != "" {
+			out["app_qr"] = qrDataURL(base(r)+"/api/v2/darkpay/app.apk", 280)
+		}
 		if paired {
 			out["phone"] = phone
 		}
@@ -187,13 +205,8 @@ func darkpayAdminRoutes(s *Store, mux *docMux, guard func(http.HandlerFunc) http
 			reply(w, nil, err)
 			return
 		}
-		code := darkpayPairCode(base(r), id, secret)
-		png, err := qrcode.Encode(code, qrcode.Medium, 360)
-		if err != nil {
-			reply(w, nil, err)
-			return
-		}
-		reply(w, map[string]string{"code": code, "qr": "data:image/png;base64," + base64.StdEncoding.EncodeToString(png), "url": base(r)}, nil)
+		code, link := darkpayPairCode(base(r), id, secret)
+		reply(w, map[string]string{"code": code, "link": link, "qr": qrDataURL(link, 360), "url": base(r)}, nil)
 	}))
 	mux.HandleFunc("POST /api/v2/admin/pay/darkpay/unpair", guard(func(w http.ResponseWriter, r *http.Request) {
 		err := s.RevokeDarkPay(r.Context())

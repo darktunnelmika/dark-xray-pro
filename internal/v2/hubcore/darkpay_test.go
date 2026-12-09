@@ -264,8 +264,8 @@ func TestDarkPayUnmatchedToWalletAndLate(t *testing.T) {
 }
 
 func TestDarkPayPairCode(t *testing.T) {
-	c := darkpayPairCode("https://panel.example/", "dpabc", "key")
-	if !strings.HasPrefix(c, "dpay1:") || strings.ContainsAny(c, "+/=") {
-		t.Fatalf("code %q", c)
+	c, link := darkpayPairCode("https://panel.example/", "dpabc", "key")
+	if !strings.HasPrefix(c, "dpay1:") || strings.ContainsAny(c, "+/=") || link != "darkpay://pair/"+strings.TrimPrefix(c, "dpay1:") {
+		t.Fatalf("code %q link %q", c, link)
 	}
 }
