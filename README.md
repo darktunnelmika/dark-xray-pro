@@ -79,6 +79,7 @@ DXP_YES=1 DXP_DOMAIN=panel.example.com DXP_CERT=1 DXP_ADMIN=admin DXP_PASS='a-lo
 
 **Telegram store**
 - Shop, free trial, wallet, card-to-card receipts and Telegram Stars
+- DarkPay: card-to-card payments confirmed by the bank's SMS. The DarkPay Android app on your phone forwards deposit SMS to the panel, signed; each payment gets its own exact amount and a transfer of that amount is delivered with no receipt. Every SMS's balance must follow from the last one, so a forged SMS pays nothing
 - Invite links with a discount for the friend and a volume gift for the inviter
 - Mini App, expiry and volume reminders, a menu you arrange and colour from the panel
 - A sales website on the panel itself, on your own domain: plans, reseller packages, the free trial and live server status come from the panel; every buy button opens the bot on that plan; articles, FAQ and an English version for search engines
