@@ -246,3 +246,57 @@ func TestDarkPayBotSettledByHand(t *testing.T) {
 		t.Fatalf("wallet %d", bal)
 	}
 }
+
+// /darkpay: the owner sees the phone and today, then settles one open
+// invoice and cancels another from Telegram; a customer can do neither.
+func TestDarkPayCommand(t *testing.T) {
+	s, _ := darkpayStore(t)
+	ctx := context.Background()
+	api := &fakeAPI{}
+	b := &Bot{Store: s, API: api, Owners: map[int64]bool{ownerID: true}, SubBase: "https://sub.example", Now: time.Now, Logf: t.Logf}
+	b.Tick(ctx)
+	const other = int64(2100)
+	for _, c := range []int64{buyerID, other} {
+		b.Handle(ctx, msg(c, "/start"))
+		b.Handle(ctx, cb(c, "buy:p30"))
+	}
+	api.take()
+	b.Handle(ctx, msg(ownerID, "/darkpay"))
+	card := find(t, api.take(), ownerID, "⚡️ DarkPay")
+	if !strings.Contains(card.text, "فاکتور باز: ۲") || card.kb == nil {
+		t.Fatalf("card %q", card.text)
+	}
+	b.Handle(ctx, cb(ownerID, "dpk:open"))
+	out := api.take()
+	first, _ := s.DarkPayLatest(ctx, "o:1")
+	second, _ := s.DarkPayLatest(ctx, "o:2")
+	c1 := find(t, out, ownerID, "فاکتور #"+faInt(first.ID))
+	if c1.kb.Rows[0][0].Data != "dpk:paid:"+strconv.FormatInt(first.ID, 10) {
+		t.Fatalf("buttons %+v", c1.kb)
+	}
+	// A customer pressing the owner's buttons changes nothing.
+	b.Handle(ctx, cb(other, "dpk:paidok:"+strconv.FormatInt(second.ID, 10)))
+	if i, _ := s.DarkPayInvoiceByID(ctx, second.ID); i.State != "open" {
+		t.Fatalf("a customer settled an invoice: %+v", i)
+	}
+	b.Handle(ctx, cb(ownerID, "dpk:paid:"+strconv.FormatInt(first.ID, 10)))
+	q := find(t, api.take(), ownerID, "مطمئنید")
+	b.Handle(ctx, cb(ownerID, q.kb.Rows[0][0].Data))
+	b.Tick(ctx)
+	find(t, api.take(), buyerID, "آماده شد")
+	if o, _ := s.OrderByID(ctx, 1); o.Status != "fulfilled" || o.DoneBy != "darkpay-manual" {
+		t.Fatalf("order 1 %+v", o)
+	}
+	b.Handle(ctx, cb(ownerID, "dpk:cancel:"+strconv.FormatInt(second.ID, 10)))
+	q = find(t, api.take(), ownerID, "لغو شود")
+	b.Handle(ctx, cb(ownerID, q.kb.Rows[0][0].Data))
+	find(t, api.take(), ownerID, "لغو شد")
+	if o, _ := s.OrderByID(ctx, 2); o.Status != "cancelled" {
+		t.Fatalf("order 2 %+v", o)
+	}
+	b.Handle(ctx, msg(ownerID, "/darkpay"))
+	card = find(t, api.take(), ownerID, "⚡️ DarkPay")
+	if !strings.Contains(card.text, "فاکتور باز: ۰") || !strings.Contains(card.text, "امروز: ۱ پرداخت") {
+		t.Fatalf("card after %q", card.text)
+	}
+}

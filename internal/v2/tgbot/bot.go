@@ -229,7 +229,7 @@ func (b *Bot) start(ctx context.Context) {
 	_ = b.API.SetCommands(ctx, 0, [][2]string{{"start", "🏠 منوی اصلی"}, {"my", "📦 سرویس‌های من"}, {"buy", "🛍 خرید اشتراک"}, {"help", "📚 آموزش اتصال"}, {"status", "🌐 وضعیت سرورها"}, {"support", "💬 پشتیبانی"}})
 	for id := range b.Owners {
 		_ = b.API.SetCommands(ctx, id, [][2]string{{"admin", "پنل مدیریت"}, {"status", "وضعیت هاب و نودها"}, {"orders", "سفارش‌های در انتظار"},
-			{"report", "گزارش امروز"}, {"client", "اطلاعات یک کلاینت"}, {"broadcast", "پیام همگانی"}, {"help", "راهنما"}})
+			{"report", "گزارش امروز"}, {"darkpay", "⚡️ DarkPay: گوشی، امروز، فاکتورهای باز"}, {"client", "اطلاعات یک کلاینت"}, {"broadcast", "پیام همگانی"}, {"help", "راهنما"}})
 	}
 	go b.background(ctx)
 }
@@ -1140,6 +1140,8 @@ func (b *Bot) onCallback(ctx context.Context, q *CallbackQuery) {
 		b.decideDebtPay(ctx, chat, rest, verb == "dok")
 	case "dpa", "dpr", "dpd", "dpl", "dpw": // the owner's answer on a DarkPay deposit (darkpay.go)
 		b.darkpayCallback(ctx, chat, verb, rest)
+	case "dpk": // the owner's /darkpay buttons (darkpaycmd.go)
+		b.darkpayCmd(ctx, chat, rest)
 	case "dpo": // the buyer's own open order: show how to pay it again
 		id, _ := strconv.ParseInt(rest, 10, 64)
 		if o, err := b.Store.OrderByID(ctx, id); err == nil && o.Buyer == hubcore.TgBuyer(chat) && o.Status == "pending" {
@@ -1271,6 +1273,11 @@ func (b *Bot) ownerMessage(ctx context.Context, m *Message, text string) bool {
 		b.send(ctx, m.Chat.ID, "متن خوش‌آمد ذخیره شد.", nil)
 	case "/report":
 		b.send(ctx, m.Chat.ID, b.reportText(ctx), nil)
+	case "/darkpay":
+		if b.Seller != "" {
+			return false
+		}
+		b.darkpayStatus(ctx, m.Chat.ID)
 	case "/emoji":
 		if arg == "reset" {
 			_, _ = b.Store.AddEmoji(ctx, nil, true)
@@ -1307,6 +1314,7 @@ const ownerHelp = `دستورهای مدیر:
 /orders — سفارش‌های در انتظار
 /client نام — اطلاعات یک کلاینت
 /report — گزارش امروز
+/darkpay — DarkPay: گوشی، آمار امروز، واریزهای منتظر و فاکتورهای باز (پرداخت شد / لغو)
 /broadcast متن — پیام همگانی
 /paytext متن — متن راهنمای پرداخت برای خریدار
 /welcome متن — متن خوش‌آمد

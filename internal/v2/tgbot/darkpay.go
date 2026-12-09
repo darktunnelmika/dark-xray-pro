@@ -199,6 +199,12 @@ func (b *Bot) darkpayFailed(ctx context.Context, i hubcore.DarkPayInvoice, err e
 
 // darkpayNotice tells the owner about a deposit DarkPay could not use alone.
 func (b *Bot) darkpayNotice(ctx context.Context, m hubcore.DarkPaySMS) {
+	text, kb := b.darkpayNoticeMsg(ctx, m)
+	b.toStaff(ctx, text, kb)
+}
+
+// darkpayNoticeMsg is the card of a deposit that waits for the owner.
+func (b *Bot) darkpayNoticeMsg(ctx context.Context, m hubcore.DarkPaySMS) (string, *Keyboard) {
 	id := strconv.FormatInt(m.ID, 10)
 	when := clockFa(time.Unix(m.SMSUnix, 0))
 	if m.State == "held" {
@@ -206,11 +212,10 @@ func (b *Bot) darkpayNotice(ctx context.Context, m hubcore.DarkPaySMS) {
 		if i, err := b.Store.DarkPayInvoiceByID(ctx, m.Invoice); err == nil {
 			what = esc(i.Title) + " · " + person(b.Store.TgName(ctx, i.Chat), "", i.Chat)
 		}
-		b.toStaff(ctx, notice("⚠️ DarkPay · واریز منتظر شما", fact("💰", "مبلغ", "<b>"+faMoney(m.Toman())+" تومان</b> · "+when), fact("🧾", "جور با", what),
-			fact("🏦", "موجودی در پیامک", faMoney(m.Balance/10)+" تومان"),
-			tip("مبلغ با یک فاکتور جور است، ولی موجودی این پیامک با پیامک‌های قبلی نمی‌خواند: یا پیامکی جا افتاده یا پیامک جعلی است. در اپ بانک نگاه کنید؛ اگر این واریز واقعاً آمده «واقعی است» را بزنید.")),
-			&Keyboard{Rows: [][]Button{row(cbBtn("✅ واقعی است، تحویل بده", "dpa:"+id), cbBtn("❌ نیامده / جعلی", "dpr:"+id))}})
-		return
+		return notice("⚠️ DarkPay · واریز منتظر شما", fact("💰", "مبلغ", "<b>"+faMoney(m.Toman())+" تومان</b> · "+when), fact("🧾", "جور با", what),
+				fact("🏦", "موجودی در پیامک", faMoney(m.Balance/10)+" تومان"),
+				tip("مبلغ با یک فاکتور جور است، ولی موجودی این پیامک با پیامک‌های قبلی نمی‌خواند: یا پیامکی جا افتاده یا پیامک جعلی است. در اپ بانک نگاه کنید؛ اگر این واریز واقعاً آمده «واقعی است» را بزنید.")),
+			&Keyboard{Rows: [][]Button{row(cbBtn("✅ واقعی است، تحویل بده", "dpa:"+id), cbBtn("❌ نیامده / جعلی", "dpr:"+id))}}
 	}
 	kb := &Keyboard{}
 	sug := b.Store.DarkPaySuggest(ctx, m, 3)
@@ -231,7 +236,7 @@ func (b *Bot) darkpayNotice(ctx context.Context, m hubcore.DarkPaySMS) {
 	} else {
 		hint += " اگر مشتری رسید فرستاد، رسیدش را تأیید کنید و بعد «بررسی شد»."
 	}
-	b.toStaff(ctx, notice("💸 DarkPay · واریز بی‌صاحب", fact("💰", "مبلغ", "<b>"+faMoney(m.Toman())+" تومان</b> · "+when), tip(hint)), kb)
+	return notice("💸 DarkPay · واریز بی‌صاحب", fact("💰", "مبلغ", "<b>"+faMoney(m.Toman())+" تومان</b> · "+when), tip(hint)), kb
 }
 
 // dpName is a payer's name short enough for a button.
