@@ -644,7 +644,10 @@ func (s *Store) setDarkPayAnchor(ctx context.Context, a darkpayAnchor) {
 
 // DarkPayIngest takes messages from the phone, oldest first. history marks
 // the messages the phone already had when it was paired: they only give the
-// starting balance and pay nothing. It returns how many were new.
+// starting balance and pay nothing. A message in that batch that arrived
+// after the pairing code was made is a live one (the phone sends its first
+// batch only once the bank is picked, which can be after a deposit), so it
+// can pay. It returns how many were new.
 func (s *Store) DarkPayIngest(ctx context.Context, device string, msgs []DarkPaySMSIn, history bool) (int, error) {
 	if len(msgs) > darkpayMaxBatch {
 		return 0, fmt.Errorf("%w: at most %d messages at once", ErrInvalid, darkpayMaxBatch)
@@ -653,6 +656,8 @@ func (s *Store) DarkPayIngest(ctx context.Context, device string, msgs []DarkPay
 	defer darkpayMu.Unlock()
 	sort.SliceStable(msgs, func(i, j int) bool { return msgs[i].Date < msgs[j].Date })
 	cfg := s.DarkPayConfig(ctx)
+	var paired int64 // when this phone's pairing code was made
+	_ = s.ro.QueryRowContext(ctx, `SELECT created_unix FROM darkpay_devices WHERE id=?`, device).Scan(&paired)
 	n, woke := 0, false
 	for _, m := range msgs {
 		if len(m.Body) > 2000 || len(m.Sender) > 100 {
@@ -672,7 +677,7 @@ func (s *Store) DarkPayIngest(ctx context.Context, device string, msgs []DarkPay
 			state = "ignored"
 		case !isTx:
 			state = "ignored"
-		case history:
+		case history && (paired == 0 || m.Date/1000 <= paired):
 			state = "history"
 		}
 		if !isTx {

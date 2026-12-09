@@ -341,3 +341,30 @@ func TestDarkPayHTTP(t *testing.T) {
 		}
 	}
 }
+
+// The phone's first batch can hold a deposit that came after pairing (the
+// bank was picked later): that one is live and pays its invoice.
+func TestDarkPayFirstBatchAfterPairing(t *testing.T) {
+	s, now := newStore(t)
+	ctx := context.Background()
+	dev, _ := darkpayReady(t, s)
+	a, err := s.DarkPayInvoiceFor(ctx, "o:654", 2000, "60GB", 120_000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	*now = now.Add(2 * time.Minute)
+	ms := now.UnixMilli()
+	batch := []DarkPaySMSIn{
+		{Sender: "+98900", Body: bluOut("50,000,000", "857,649,850"), Date: ms - 3_600_000},                       // before pairing
+		{Sender: "+98900", Body: bluIn(groupThousands(a.Rial()), groupThousands(857_649_850+a.Rial())), Date: ms}, // after pairing
+	}
+	if n, err := s.DarkPayIngest(ctx, dev, batch, true); err != nil || n != 2 {
+		t.Fatalf("ingest %d %v", n, err)
+	}
+	if i, _ := s.DarkPayInvoiceByID(ctx, a.ID); i.State != "paid" {
+		t.Fatalf("a deposit after pairing in the first batch: %s", i.State)
+	}
+	if an, _ := s.darkpayAnchor(ctx); an.Balance != 857_649_850+a.Rial() {
+		t.Fatalf("anchor %d", an.Balance)
+	}
+}
