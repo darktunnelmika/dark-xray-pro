@@ -185,6 +185,10 @@ async function buyCredit(p) {
     const r = await api("POST", "m/topup", { package: p.id, buyer: (tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.first_name) || "" });
     haptic("success");
     const goBot = () => { try { tg.openTelegramLink(`https://t.me/${r.bot}`); tg.close(); } catch { location.href = `https://t.me/${r.bot}`; } };
+    if (r.darkpay) {
+      const close = sheet(h("h2", {}, `شارژ ${num(r.gb)} گیگ · سفارش #${num(r.id)}`), ...payParts(r, "panel", () => { close(); m2Reload(); }));
+      return;
+    }
     const close = sheet(h("h2", {}, `شارژ ${num(r.gb)} گیگ · سفارش #${num(r.id)}`),
       r.card && r.card.number ? cardBox(r.price, r.card) : h("p", { class: "muted" }, "کارت پرداخت هنوز تعریف نشده؛ با مدیر پنل تماس بگیرید."),
       h("ol", { class: "steps" }, h("li", {}, "مبلغ را به کارت بالا واریز کنید."), h("li", {}, "عکس رسید را با دکمهٔ پایین همین‌جا بفرستید."),
@@ -773,6 +777,10 @@ function resaleWalletSheet() {
 }
 
 function payToOwnerSheet(title, r) {
+  if (r.darkpay) {
+    const close = sheet(h("h2", {}, title), ...payParts(r, "panel", () => { close(); m2Reload(); }));
+    return;
+  }
   const goBot = () => { try { tg.openTelegramLink(`https://t.me/${r.bot}`); tg.close(); } catch { location.href = `https://t.me/${r.bot}`; } };
   const close = sheet(h("h2", {}, title), r.card && r.card.number ? cardBox(r.price, r.card) : h("p", { class: "muted" }, "کارت پرداخت هنوز تعریف نشده."),
     h("ol", { class: "steps" }, h("li", {}, "مبلغ را به کارت بالا واریز کنید."), h("li", {}, "عکس رسید را با دکمهٔ پایین همین‌جا بفرستید."), h("li", {}, "بعد از تأیید، خودکار انجام می‌شود.")),

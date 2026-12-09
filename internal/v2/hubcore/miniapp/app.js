@@ -493,8 +493,7 @@ async function hubTopup(p) {
         const r = await api("POST", "panel", { package: k.id, rep: p.id });
         close(); haptic("success");
         const done = sheet(h("h2", {}, `سفارش #${num(r.id)} ثبت شد`), h("p", { class: "muted small" }, `${num(r.gb)} گیگ برای پنل `, ltr(p.id)),
-          r.card && r.card.number ? cardBox(r.price, r.card) : h("div", { class: "pay" }, "پشتیبانی برای پرداخت با شما تماس می‌گیرد."),
-          receiptSteps(), receiptButton("panel", r.id, () => done()), btn("یا در ربات بفرستید", "ghost block", openBot, "chat"));
+          ...payParts(r, "panel", () => done()));
       } catch (e) { haptic("error"); toast(e.message); }
     } }, h("span", { class: "hubpk-gb" }, k.gb >= 1024 && k.gb % 1024 === 0 ? `${num(k.gb / 1024)} ترابایت` : `${num(k.gb)} گیگ`),
       h("span", { class: "hubpk-price" }, k.base > k.price ? h("s", {}, toman(k.base)) : null, h("b", {}, `${toman(k.price)} تومان`))))));
@@ -661,6 +660,64 @@ function cardBox(amount, card) {
     h("div", { class: "row" }, btn("کپی شماره کارت", "", () => copy(digits), "copy"), amount ? btn("کپی مبلغ", "ghost", () => copy(String(amount))) : null));
 }
 
+// dpPay is a DarkPay payment (the owner's phone reads the bank's SMS): the
+// exact amount to transfer, the card and the time left. It watches for the
+// deposit and calls paid() once it arrived; no receipt is needed.
+function dpPay(d, paid) {
+  const left = h("b", { class: "ltr" }, "");
+  const status = h("div", { class: "dp-status" }, h("span", { class: "dp-dot" }), "منتظر واریز شما…");
+  const box = h("div", { class: "dp" },
+    h("div", { class: "dp-head" }, "⚡️ پرداخت خودکار"),
+    h("div", { class: "dp-amount" }, h("b", {}, toman(d.amount)), " تومان"),
+    h("div", { class: "muted small" }, "به ریال: ", ltr(String(d.rial))),
+    d.price > d.amount ? h("div", { class: "dp-gift small" }, `🎁 ${toman(d.price - d.amount)} تومان کمتر از قیمت: هدیهٔ پرداخت خودکار`) : null,
+    cardBox(0, { number: d.card, holder: d.holder, bank: d.bank }),
+    h("div", { class: "row" }, btn("کپی مبلغ (ریال)", "primary", () => copy(String(d.rial)), "copy"), btn("کپی مبلغ (تومان)", "ghost", () => copy(String(d.amount)))),
+    h("ol", { class: "steps" }, h("li", {}, "دقیقاً همین مبلغ را به کارت بالا کارت‌به‌کارت کنید؛ گرد نکنید."),
+      h("li", {}, "چند ثانیه بعد از واریز، خودکار تأیید می‌شود؛ رسید لازم نیست.")),
+    h("div", { class: "muted small" }, "⏳ زمان باقی‌مانده: ", left),
+    status);
+  const end = Date.now() / 1000 + (d.left || 0);
+  const tick = () => {
+    const s = Math.max(0, Math.round(end - Date.now() / 1000));
+    left.textContent = s ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : "تمام شد";
+  };
+  tick();
+  const iv = setInterval(() => { if (!box.isConnected) { clearInterval(iv); return; } tick(); }, 1000);
+  let done = false;
+  const poll = async () => {
+    if (done || !box.isConnected) return;
+    try {
+      const r = await api("GET", "darkpay/" + d.id);
+      if (["paid", "applying", "done"].includes(r.state)) {
+        done = true; clearInterval(iv);
+        box.classList.add("ok");
+        status.replaceChildren("✅ پرداخت رسید و تأیید شد");
+        haptic("success"); celebrate("پرداخت تأیید شد ✅");
+        if (paid) setTimeout(paid, 1800);
+        return;
+      }
+      if (r.state === "failed") {
+        done = true;
+        status.replaceChildren("✅ پرداخت رسید؛ تحویل با کمی تأخیر انجام می‌شود و نتیجه در ربات می‌آید.");
+        return;
+      }
+      if (r.state === "expired") status.replaceChildren("⌛ مهلت تمام شد. اگر همین مبلغ را واریز کرده‌اید، تا ۲۴ ساعت خودکار تأیید می‌شود.");
+    } catch {}
+    setTimeout(poll, 4000);
+  };
+  setTimeout(poll, 3000);
+  return box;
+}
+
+// payParts is how to pay a payment in a sheet: DarkPay when the reply has
+// it, else the card, the steps and the receipt button.
+function payParts(r, kind, done) {
+  if (r.darkpay) return [dpPay(r.darkpay, done), h("div", { class: "muted small" }, "مبلغ دیگری زدید؟ عکس رسید را بفرستید تا دستی بررسی شود:"), receiptButton(kind, r.id, done, "ghost block")];
+  return [r.card && r.card.number ? cardBox(r.price, r.card) : h("div", { class: "pay" }, "پشتیبانی برای پرداخت با شما تماس می‌گیرد."),
+    receiptSteps(), receiptButton(kind, r.id, done), btn("یا در ربات بفرستید", "ghost block", openBot, "chat")];
+}
+
 function receiptSteps() {
   return h("ol", { class: "steps" },
     h("li", {}, "مبلغ را به کارت بالا واریز کنید."),
@@ -740,6 +797,10 @@ function showPay(p, renewEmail, r) {
   }
   if (paid && r.no_card) {
     sheet(title, h("div", { class: "pay" }, "امروز امکان پرداخت کارت‌به‌کارت نیست؛ کمی بعد دوباره امتحان کنید یا به پشتیبانی پیام دهید."), btn("رفتن به ربات", "primary block", openBot, "chat"));
+    return;
+  }
+  if (paid && r.darkpay) {
+    const close = sheet(title, ...payParts(r, "order", () => { close(); load(false); }));
     return;
   }
   const close = sheet(title,
@@ -972,8 +1033,7 @@ function buyPanel(p) {
       const r = await api("POST", "panel", { package: p.id, name: name.value.trim().toLowerCase(), billing: bill.get() === "usage" ? "usage" : "" });
       close(); haptic("success");
       const done = sheet(h("h2", {}, `سفارش پنل #${num(r.id)} ثبت شد`), h("p", { class: "muted small" }, "نام کاربری پنل: ", ltr(r.username)),
-        r.card && r.card.number ? cardBox(r.price, r.card) : h("div", { class: "pay" }, "پشتیبانی برای پرداخت با شما تماس می‌گیرد."),
-        receiptSteps(), receiptButton("panel", r.id, () => done()), btn("یا در ربات بفرستید", "ghost block", openBot, "chat"));
+        ...payParts(r, "panel", () => done()));
     } catch (e) { go.disabled = false; haptic("error"); toast(e.message.includes("گرفته شده") ? "این نام کاربری گرفته شده؛ نام دیگری بنویسید." : e.message); }
   }, "card");
   const close = sheet(h("h2", {}, "خرید پنل نمایندگی"),
@@ -1138,8 +1198,7 @@ async function topup(amount) {
   try {
     const r = await api("POST", "topup", { amount });
     haptic("success");
-    const close = sheet(h("h2", {}, `شارژ #${num(r.id)} ثبت شد`), cardBox(amount, r.card), receiptSteps(),
-      receiptButton("topup", r.id, () => close()), btn("یا در ربات بفرستید", "ghost block", openBot, "chat"));
+    const close = sheet(h("h2", {}, `شارژ #${num(r.id)} ثبت شد`), ...payParts({ ...r, price: amount }, "topup", () => { close(); load(false); }));
   } catch (e) { haptic("error"); toast(e.message); }
 }
 

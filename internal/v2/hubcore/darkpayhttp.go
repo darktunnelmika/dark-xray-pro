@@ -153,7 +153,7 @@ func darkpayPairCode(base, id, secret string) (code, link string) {
 	return "dpay1:" + b, "darkpay://pair/" + b
 }
 
-func qrDataURL(text string, size int) string {
+func darkpayQR(text string, size int) string {
 	png, err := qrcode.Encode(text, qrcode.Medium, size)
 	if err != nil {
 		return ""
@@ -181,7 +181,7 @@ func darkpayAdminRoutes(s *Store, mux *docMux, guard func(http.HandlerFunc) http
 			"attention": wait, "today": map[string]int64{"count": n, "toman": toman}, "balance": anchor.Balance,
 			"app": map[string]string{"version": DarkPayAppVersion(), "url": base(r) + "/api/v2/darkpay/app.apk"}}
 		if DarkPayAppVersion() != "" {
-			out["app_qr"] = qrDataURL(base(r)+"/api/v2/darkpay/app.apk", 280)
+			out["app_qr"] = darkpayQR(base(r)+"/api/v2/darkpay/app.apk", 280)
 		}
 		if paired {
 			out["phone"] = phone
@@ -206,7 +206,7 @@ func darkpayAdminRoutes(s *Store, mux *docMux, guard func(http.HandlerFunc) http
 			return
 		}
 		code, link := darkpayPairCode(base(r), id, secret)
-		reply(w, map[string]string{"code": code, "link": link, "qr": qrDataURL(link, 360), "url": base(r)}, nil)
+		reply(w, map[string]string{"code": code, "link": link, "qr": darkpayQR(link, 360), "url": base(r)}, nil)
 	}))
 	mux.HandleFunc("POST /api/v2/admin/pay/darkpay/unpair", guard(func(w http.ResponseWriter, r *http.Request) {
 		err := s.RevokeDarkPay(r.Context())

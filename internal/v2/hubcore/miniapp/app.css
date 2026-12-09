@@ -568,3 +568,17 @@ svg.st-map { display: block; inline-size: 100%; block-size: auto; margin-block: 
 .bill-box { display: grid; gap: 6px; margin-block: 8px; }
 .bill-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .bill-pick .chip { justify-content: center; padding-block: 10px; }
+
+/* DarkPay: the exact amount to transfer, confirmed by the bank's SMS. */
+.dp { border: 1px solid color-mix(in srgb, var(--ion-2) 45%, var(--line)); border-radius: 16px; padding: 14px; margin-block: 8px; display: grid; gap: 6px;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--ion-2) 10%, var(--surface)), var(--surface)); }
+.dp.ok { border-color: var(--good); }
+.dp-head { font-weight: 700; color: var(--ion-2); }
+.dp-amount { font-size: 15px; }
+.dp-amount b { font-size: 30px; letter-spacing: .5px; }
+.dp-gift { color: var(--good); }
+.dp-status { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; background: var(--surface-2); font-size: 13.5px; }
+.dp-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ion-2); animation: dp-pulse 1.4s ease-in-out infinite; }
+.dp.ok .dp-dot { background: var(--good); animation: none; }
+@keyframes dp-pulse { 50% { opacity: .25; transform: scale(.7); } }
+@media (prefers-reduced-motion: reduce) { .dp-dot { animation: none; } }
