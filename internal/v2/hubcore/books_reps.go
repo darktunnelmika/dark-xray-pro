@@ -67,9 +67,12 @@ type RepAccount struct {
 	MonthCharged int64         `json:"month_charged"`
 	MonthPaid    int64         `json:"month_paid"`
 	// Panels it sold on credit, at their wholesale price (in Charged too).
-	PanelCharged      int64       `json:"panel_charged"`
-	MonthPanelCharged int64       `json:"month_panel_charged"`
-	Daily             []TenantDay `json:"daily"`
+	PanelCharged      int64 `json:"panel_charged"`
+	MonthPanelCharged int64 `json:"month_panel_charged"`
+	// Debts the owner wrote by hand (in Charged too; repgroupsweb.go).
+	WrittenCharged      int64       `json:"written_charged"`
+	MonthWrittenCharged int64       `json:"month_written_charged"`
+	Daily               []TenantDay `json:"daily"`
 	// cash
 	MonthBought int64         `json:"month_bought"` // bytes bought this month
 	MonthSpent  int64         `json:"month_spent"`  // toman paid this month
@@ -211,9 +214,9 @@ func (s *Store) repAccounts(ctx context.Context, from, to int64) ([]RepAccount, 
 		a.MonthBytes, a.TodayBytes, a.Daily = m.MonthBytes, m.TodayBytes, m.Daily
 		if a.Mode == "credit" {
 			a.PerTB, a.Bytes, a.Charged, a.MonthCharged = m.PerTB, m.Bytes, m.Charged, m.MonthCharged
-			a.PanelCharged, a.MonthPanelCharged = s.repChargeSums(ctx, r.ID, from, to)
-			a.Charged += a.PanelCharged
-			a.MonthCharged += a.MonthPanelCharged
+			a.PanelCharged, a.MonthPanelCharged, a.WrittenCharged, a.MonthWrittenCharged = s.repChargeSums(ctx, r.ID, from, to)
+			a.Charged += a.PanelCharged + a.WrittenCharged
+			a.MonthCharged += a.MonthPanelCharged + a.MonthWrittenCharged
 			a.Balance = a.Charged - a.Paid
 		}
 		// What it bought in the hub bot (a cash reseller's account; shown for

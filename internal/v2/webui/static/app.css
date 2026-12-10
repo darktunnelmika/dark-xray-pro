@@ -829,6 +829,27 @@ a.kpi:hover { border-color: color-mix(in oklab, var(--ion) 45%, transparent); }
 .cost.bad { border-color: color-mix(in oklab, var(--bad) 55%, transparent); color: var(--bad); }
 .reps-table td { vertical-align: middle; }
 .reps-table .name { font-weight: 700; }
+/* Resellers page: tabs, rows folded under their reseller, special resellers' debts (viewReps) */
+.rp-bar { margin-block-start: 6px; } .rp-bar .chips { margin: 0; }
+.rp-search { max-inline-size: 240px; }
+.rp-hint { margin: 6px 2px 10px; }
+.rp-name { display: flex; align-items: center; gap: 6px; }
+.rp-tog { padding: 2px 8px; display: inline-flex; gap: 4px; align-items: center; font-size: 12px; border-radius: 99px; }
+.rp-tog .count { font-size: 11px; color: var(--muted); }
+.rp-badges { display: flex; flex-wrap: wrap; gap: 4px; margin-block-start: 3px; } .rp-badges:empty { display: none; }
+.rp-badges button.badge { padding: 2px 10px; border-radius: 99px; font-size: 12px; font-weight: 400; }
+.reps-table tr.rp-sub td { background: color-mix(in oklab, var(--surface-2) 55%, transparent); }
+.reps-table tr.rp-sub .name { font-weight: 600; }
+.badge.rp-sum { color: var(--cyan); }
+.rep-debts { margin-block-end: 12px; }
+.rd-list { display: grid; gap: 6px; margin-block: 8px; }
+.rd-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--glass-line); }
+.rd-who { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; min-inline-size: 0; }
+.rd-bal { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rd-owe { color: var(--warn); }
+.rd-kv { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.rd-kv > div { display: grid; gap: 2px; padding: 8px 10px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--glass-line); }
+@media (max-width: 640px) { .rd-row { grid-template-columns: 1fr auto; } .rd-row > .row { grid-column: 1 / -1; } .rp-search { max-inline-size: none; flex: 1; } }
 a.badge.credit { text-decoration: none; color: inherit; } a.badge.credit b { color: var(--ion); }
 header.top .brand > span { white-space: nowrap; }
 

@@ -87,7 +87,7 @@ var ErrNotCredit = errors.New("not a credit reseller")
 // CreateDebtPay opens a payment of amount from a credit reseller's chat
 // (an open one of the same chat is cancelled).
 func (s *Store) CreateDebtPay(ctx context.Context, rep string, chat, amount int64) (int64, error) {
-	if s.RepFinMode(ctx, rep) != "credit" || len(s.repPrices(ctx, rep)) == 0 {
+	if !s.hasCreditAccount(ctx, rep) {
 		return 0, ErrNotCredit
 	}
 	if amount < 1000 || amount > 100_000_000_000 {

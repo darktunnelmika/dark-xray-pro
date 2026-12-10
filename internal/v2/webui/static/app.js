@@ -260,6 +260,13 @@ const FA_ERRS = [
   [/the lowest price is (\d+) toman for this plan/i, "کمترین قیمتی که نماینده‌تان برای این پلن اجازه داده $1 تومان است"],
   [/sub-sellers sell the products their reseller defines/i, "زیرفروشنده محصول نمی‌سازد؛ محصولات را نماینده برایش تعریف می‌کند"],
   [/sub-sellers (sell only|renew with) .*plan/i, "فقط پلن‌هایی که نماینده برای شما تعریف کرده قابل فروش و تمدید است"],
+  [/it still has (\d+) panels it sold/i, "این نماینده هنوز $1 پنل فروخته‌شده دارد؛ اول آن‌ها را به دستهٔ دیگری ببرید"],
+  [/it has (\d+) sub-sellers of its own/i, "این نماینده $1 زیرفروشندهٔ خودش را دارد و زیر نمایندهٔ دیگری نمی‌رود"],
+  [/pick a special reseller/i, "یک نمایندهٔ ویژه انتخاب کنید"],
+  [/a sub-seller becomes a panel of its own first/i, "زیرفروشنده اول باید پنل مستقل شود"],
+  [/the debt is from 1,000 toman/i, "بدهی حداقل ۱٬۰۰۰ تومان است"],
+  [/a panel sold on credit stays on the account/i, "بدهی پنل فروخته‌شده حذف نمی‌شود؛ فقط بدهی دستی حذف می‌شود"],
+  [/this reseller pays cash/i, "حساب این نماینده نقدی است؛ اول اعتباری شود"],
   [/^not found$/i, "پیدا نشد"],
   [/^temporarily unavailable$/i, "سرور موقتاً در دسترس نیست؛ کمی بعد دوباره امتحان کنید"],
   [/^invalid( input)?$/i, "اطلاعات واردشده درست نیست"],
@@ -6057,10 +6064,12 @@ async function viewFinance() {
     fmt: (v) => `${fmtNum(Math.round(v))} ${T("گیگ", "GB")}`, axis: (v) => fmtNum(Math.round(v)), partial: x.daily.length - 1 }) : null;
   const repDetail = (x) => h("div", { class: "bk-detail" },
     x.mode === "credit" ? [
-      x.prices.length ? h("div", { class: "bk-kv" },
-        h("div", {}, h("span", {}, T("از شروع حساب", "Since the start")), h("b", { class: "num" }, dayName(x.prices[0].from))),
-        h("div", {}, h("span", {}, T("مصرف حساب‌شده", "Billed traffic")), h("b", { class: "num" }, gb(x.bytes))),
+      x.prices.length || x.charged || x.paid ? h("div", { class: "bk-kv" },
+        x.prices.length ? h("div", {}, h("span", {}, T("از شروع حساب", "Since the start")), h("b", { class: "num" }, dayName(x.prices[0].from))) : null,
+        x.prices.length ? h("div", {}, h("span", {}, T("مصرف حساب‌شده", "Billed traffic")), h("b", { class: "num" }, gb(x.bytes))) : null,
         h("div", {}, h("span", {}, T("کل مبلغ", "Billed")), h("b", { class: "num" }, toman(x.charged))),
+        x.panel_charged ? h("div", {}, h("span", {}, T("پنل‌های فروخته", "Panels sold")), h("b", { class: "num" }, toman(x.panel_charged))) : null,
+        x.written_charged ? h("div", {}, h("span", {}, T("بدهی دستی (صفحهٔ نماینده‌ها)", "Written by hand (Resellers page)")), h("b", { class: "num" }, toman(x.written_charged))) : null,
         h("div", {}, h("span", {}, T("کل پرداختی", "Paid")), h("b", { class: "num" }, toman(x.paid))),
         h("div", {}, h("span", {}, T("این ماه", "This month")), h("b", { class: "num" }, `${gb(x.month_bytes)} · ${toman(x.month_charged)}`)),
         h("div", {}, h("span", {}, T("پرداخت این ماه", "Paid this month")), h("b", { class: "num" }, toman(x.month_paid))))
@@ -7627,25 +7636,109 @@ async function viewResaleRep() {
     tabsView([["mine", T("پنل‌های من", "My panels"), mine], ["prices", T("قیمت‌ها و کیف پول", "Prices and wallet"), resaleRepCard]], "resale-rep-tab"));
 }
 
-// Owner: resellers as a table with this month's numbers; actions in a menu.
+// Owner: resellers in tabs (special, bought in the main bot, the rest), each
+// with its sub-sellers and the panels it sold folded under it and the whole
+// group's traffic; the special resellers' debts on top of their tab
+// (repgroupsweb.go). Actions in a menu.
 async function viewReps() {
   const fa = lang === "fa";
-  const [reps, inbounds, ov, terms, ps] = await Promise.all([api("GET", "/api/v2/admin/reps"), api("GET", "/api/v2/admin/inbounds"), api("GET", "/api/v2/admin/reps/overview").catch(() => []),
-    api("GET", "/api/v2/admin/rep-terms").catch(() => []), api("GET", "/api/v2/admin/panel-sellers").catch(() => ({ panels: {}, sellers: [] }))]);
-  const soldBy = (ps && ps.panels) || {};
-  // Which special reseller tops this panel up (soldby.go): the panel keeps all its features.
-  const sellerForm = (r) => {
-    const sel = h("select", {}, h("option", { value: "" }, fa ? "— خودم (ربات اصلی)" : "— Me (main bot)"),
-      ((ps && ps.sellers) || []).filter((x) => x.id !== r.ID).map((x) => h("option", { value: x.id, selected: soldBy[r.ID] === x.id }, `${x.name || x.id} (${x.id})`)));
+  const T = (f, e) => (fa ? f : e);
+  const own = fullOwner(); // money is the full owner's (staff.go)
+  const [reps, inbounds, ov, terms, ps, gv] = await Promise.all([api("GET", "/api/v2/admin/reps"), api("GET", "/api/v2/admin/inbounds"), api("GET", "/api/v2/admin/reps/overview").catch(() => []),
+    api("GET", "/api/v2/admin/rep-terms").catch(() => []), api("GET", "/api/v2/admin/panel-sellers").catch(() => ({ panels: {}, sellers: [] })), api("GET", "/api/v2/admin/rep-groups").catch(() => ({ reps: [], owed: 0 }))]);
+  const G = Object.fromEntries((gv.reps || []).map((x) => [x.id, x]));
+  const byRep = Object.fromEntries((reps || []).map((r) => [r.ID, r]));
+  const nm = (id) => (byRep[id] && byRep[id].Name) || id;
+  const specials = (ps && ps.sellers) || [];
+  const toman = (v) => `${money(v)} ${T("تومان", "toman")}`;
+  const isoDay = (u) => new Date((u + 12600) * 1000).toISOString().slice(0, 10);
+  const dayOf = (v) => new Intl.DateTimeFormat(fa ? "fa-IR" : "en-GB", { dateStyle: "medium" }).format(typeof v === "number" ? new Date(v * 1000) : new Date(`${v}T12:00:00Z`));
+
+  // Its group: special, the main bot's, the rest, or under a special reseller.
+  const groupForm = (r) => {
+    const g = G[r.ID] || {};
+    const cur = g.under ? "under" : g.group === "special" || g.group === "bot" ? g.group : "normal";
+    const sel = h("select", {}, [["special", T("⭐ نمایندهٔ ویژه (اجازهٔ فروش پنل)", "⭐ Special reseller (may sell panels)")], ["bot", T("🛒 فروش ربات اصلی", "🛒 Sold in the main bot")],
+      ["normal", T("🗂 بدون دسته", "🗂 No category")], ["under", T("🏪 زیر یک نمایندهٔ ویژه", "🏪 Under a special reseller")]].map(([v, l]) => h("option", { value: v, selected: v === cur }, l)));
+    const seller = h("select", {}, specials.filter((x) => x.id !== r.ID).map((x) => h("option", { value: x.id, selected: g.under === x.id }, `${x.name || x.id} (${x.id})`)));
+    const sellerRow = h("label", {}, h("span", {}, T("نمایندهٔ ویژه", "Special reseller")), seller);
+    const sync = () => { sellerRow.hidden = sel.value !== "under"; };
+    sel.onchange = sync; sync();
     const err = h("div", { class: "error" });
-    const d = openModal(`${fa ? "فروشندهٔ پنل" : "Panel seller"} · ${r.Name || r.ID}`, h("div", { class: "form" },
-      h("p", { class: "small muted" }, fa ? "حجم این پنل از این به بعد فقط از ربات همین نمایندهٔ ویژه و با قیمت عمدهٔ او خریده می‌شود و در «پنل‌های فروخته‌شدهٔ» او دیده می‌شود. خود پنل، کاربرها، اعتبار، ربات و برندش هیچ تغییری نمی‌کند."
-        : "From now on this panel buys volume only from this special reseller's bot, at its wholesale price, and shows in its sold panels. The panel, its clients, credit, bot and brand stay as they are."),
-      h("label", {}, h("span", {}, fa ? "نمایندهٔ ویژه" : "Special reseller"), sel), err),
+    const d = openModal(`${T("دستهٔ نماینده", "Reseller group")} · ${r.Name || r.ID}`, h("div", { class: "form" },
+      h("p", { class: "small muted" }, T("⭐ ویژه: اجازهٔ فروش پنل می‌گیرد. 🛒 و 🗂: فقط دسته‌اش عوض می‌شود (اگر ویژه بود، اجازهٔ فروش پنل برداشته می‌شود). 🏪 زیر یک ویژه: از این به بعد حجمش را از ربات همان نماینده و با قیمت عمدهٔ او می‌خرد؛ پنل، کاربرها، اعتبار، ربات و برندش دست نمی‌خورد.",
+        "⭐ Special: may sell panels. 🛒 and 🗂: only its list changes (a special one stops selling panels). 🏪 Under a special reseller: from now on it buys volume in that reseller's bot at its wholesale price; the panel, clients, credit, bot and brand stay.")),
+      h("label", {}, h("span", {}, T("دسته", "Group")), sel), sellerRow, err),
       [h("button", { class: "primary", type: "button", onclick: async () => {
-        try { await api("PUT", `/api/v2/admin/reps/${encodeURIComponent(r.ID)}/seller`, { seller: sel.value }); toast(t("saved")); d.close(); route(); } catch (x) { err.textContent = x.message; }
+        try { await api("PUT", `/api/v2/admin/reps/${encodeURIComponent(r.ID)}/group`, { group: sel.value, seller: sel.value === "under" ? seller.value : "" }); toast(t("saved")); d.close(); route(); } catch (x) { err.textContent = x.message; }
       } }, t("save"))]);
   };
+  const detach = async (r) => {
+    const p = nm(r.ParentID);
+    if (!(await confirmAction(T(`${r.Name || r.ID} از زیر ${p} جدا و پنل مستقل شود؟ کاربرها، اعتبار و ورودهایش می‌ماند و خودش محصول تعریف می‌کند؛ اگر ${p} ویژه باشد، زیر همان می‌ماند و از ربات او شارژ می‌کند.`,
+      `Make ${r.Name || r.ID} a panel of its own, out from under ${p}? Its clients, credit and logins stay and it makes its own products; if ${p} is special it stays under it and buys volume in its bot.`), T("جدا کن", "Detach")))) return;
+    await guarded(() => api("POST", `/api/v2/admin/reps/${encodeURIComponent(r.ID)}/detach`)); route();
+  };
+
+  // A debt written by hand, or a payment, on its credit account (repgroupsweb.go).
+  const moneyForm = (r, kind, credit, after) => {
+    const date = h("input", { type: "date", value: isoDay(Date.now() / 1000), required: true });
+    const dh = h("small", { class: "muted" });
+    date.oninput = () => { dh.textContent = date.value ? dayOf(date.value) : ""; }; date.oninput();
+    const amount = h("input", { type: "number", min: "1000", step: "1000", inputmode: "numeric", dir: "ltr", required: true });
+    const ah = h("small", { class: "muted" });
+    amount.oninput = () => { ah.textContent = +amount.value ? toman(+amount.value) : ""; };
+    const note = h("input", { maxlength: "300", placeholder: kind === "debt" ? T("مثلاً: ۲ پنل ۱ ترابایتی", "e.g. two 1 TB panels") : T("مثلاً: کارت به کارت", "e.g. card transfer") });
+    const err = h("div", { class: "error" });
+    const d = openModal(`${kind === "debt" ? T("➕ ثبت بدهی", "➕ Add a debt") : T("✅ ثبت پرداخت", "✅ Record a payment")} · ${r.Name || r.ID}`, h("div", { class: "form" },
+      kind === "debt" && !credit ? h("p", { class: "small", style: "color:var(--warn);margin:0" }, T("حساب این نماینده نقدی است و با ثبت بدهی اعتباری می‌شود: بدهی‌اش را در ربات اصلی می‌بیند و همان‌جا می‌پردازد، و اگر کیف پولش کم باشد قیمت عمدهٔ پنل‌هایی که می‌فروشد هم به بدهی‌اش اضافه می‌شود.",
+        "This reseller pays cash and goes on credit with this debt: it sees what it owes in the main bot and pays there, and when its wallet is short the wholesale price of the panels it sells is added to its debt.")) : null,
+      h("label", {}, h("span", {}, T("مبلغ (تومان)", "Amount (toman)")), amount, ah),
+      h("label", {}, h("span", {}, T("تاریخ", "Date")), date, dh),
+      h("label", {}, h("span", {}, T("توضیح (اختیاری)", "Note (optional)")), note), err),
+      [h("button", { class: "primary", type: "button", onclick: async () => {
+        err.textContent = "";
+        const amt = Math.round(+amount.value || 0), unix = Date.parse(`${date.value}T12:00:00Z`) / 1000 || 0, n = note.value.trim();
+        try {
+          if (kind === "debt") await api("POST", `/api/v2/admin/finance/rep-debt/${encodeURIComponent(r.ID)}`, { amount: amt, unix, note: n, make_credit: true });
+          else await api("POST", "/api/v2/admin/finance/entries", { kind: "rep", party: r.ID, amount: amt, unix, note: n });
+          toast(T("ثبت شد", "Saved")); d.close(); route(); if (after) after();
+        } catch (x) { err.textContent = x.message; }
+      } }, T("ثبت", "Save"))]);
+    amount.focus();
+  };
+  // Its account: what it owes and why, with the last debts and payments.
+  const accountView = async (r) => {
+    const a = await api("GET", `/api/v2/admin/finance/rep-debt/${encodeURIComponent(r.ID)}`);
+    const credit = a.mode === "credit", again = () => accountView(r);
+    const kv = (k, v, cls) => h("div", {}, h("span", { class: "muted" }, k), h("b", { class: cls || "" }, v));
+    const del = async (l) => {
+      if (!(await confirmAction(l.type === "payment" ? T(`پرداخت ${toman(l.amount)} حذف شود؟`, `Remove the payment of ${toman(l.amount)}?`) : T(`بدهی ${toman(l.amount)} حذف شود؟`, `Remove the debt of ${toman(l.amount)}?`)))) { again(); return; }
+      try { await api("DELETE", l.type === "payment" ? `/api/v2/admin/finance/entries/${l.id}` : `/api/v2/admin/finance/rep-debt/${encodeURIComponent(r.ID)}/${l.id}`); toast(T("حذف شد", "Removed")); route(); } catch (x) { toast(x.message); }
+      again();
+    };
+    const what = (l) => l.type === "payment" ? T("✅ پرداخت", "✅ Payment") : l.manual ? T("📝 بدهی دستی", "📝 Written debt") : l.order ? T(`🏪 پنل فروخته (سفارش #${fmtNum(l.order)})`, `🏪 Panel sold (order #${l.order})`) : T("🧾 فاکتور پنل", "🧾 Panel bill");
+    const d = openModal(`💳 ${T("حساب", "Account")} · ${a.name || r.ID}`, h("div", { class: "form rd-acct" },
+      credit ? h("div", { class: "rd-kv" },
+        kv(T("بدهی فعلی", "Owes now"), a.balance > 0 ? toman(a.balance) : a.balance < 0 ? `${T("بستانکار", "Paid ahead")} ${toman(-a.balance)}` : T("تسویه", "Settled"), a.balance > 0 ? "rd-owe" : ""),
+        kv(T("کل بدهی", "Charged"), toman(a.charged)), kv(T("کل پرداختی", "Paid"), toman(a.paid)),
+        a.written ? kv(T("بدهی دستی", "Written by hand"), toman(a.written)) : null,
+        a.panels ? kv(T("پنل‌های فروخته", "Panels sold"), toman(a.panels)) : null,
+        a.traffic ? kv(T(`مصرف (هر ترابایت ${money(a.per_tb)})`, `Traffic (${money(a.per_tb)} per TB)`), toman(a.traffic)) : null)
+        : h("p", { class: "small muted" }, T("حساب این نماینده نقدی است: حجم را از ربات اصلی می‌خرد و بدهی ندارد. با ثبت اولین بدهی اعتباری می‌شود.", "This reseller pays cash: it buys volume in the main bot and owes nothing. The first debt puts it on credit.")),
+      h("div", { class: "row" }, h("button", { onclick: () => moneyForm(r, "debt", credit, again) }, T("➕ ثبت بدهی", "➕ Add a debt")),
+        credit ? h("button", { onclick: () => moneyForm(r, "payment", credit, again) }, T("✅ ثبت پرداخت", "✅ Record a payment")) : null,
+        h("a", { class: "small", href: "#/finance" }, T("بخش مالی", "Finance"))),
+      a.lines.length ? h("div", { class: "table-wrap" }, h("table", { class: "table rd-lines" },
+        h("thead", {}, h("tr", {}, [T("تاریخ", "Date"), T("چه", "What"), T("مبلغ", "Amount"), T("توضیح", "Note"), ""].map((x) => h("th", {}, x)))),
+        h("tbody", {}, a.lines.map((l) => h("tr", {},
+          h("td", { class: "small" }, dayOf(l.unix)), h("td", {}, what(l)),
+          h("td", { class: l.type === "payment" ? "good-text" : "" }, `${l.type === "payment" ? "−" : "+"}${toman(l.amount)}`),
+          h("td", { class: "small muted" }, l.note || "", l.by && l.by !== "system" ? h("div", {}, l.by) : null),
+          h("td", {}, l.type === "payment" || l.manual ? h("button", { class: "ghost danger", "aria-label": t("delete"), onclick: () => del(l) }, "✕") : null)))))) : h("p", { class: "small muted" }, T("هنوز چیزی ثبت نشده.", "Nothing yet."))));
+    d.classList.add("wide");
+  };
+
   const byID = Object.fromEntries((ov || []).map((o) => [o.rep_id, o]));
   const termOf = Object.fromEntries((terms || []).map((x) => [x.rep_id, x]));
   const del = async (r) => {
@@ -7658,38 +7751,104 @@ async function viewReps() {
   };
   const menu = (r) => (e) => popMenu(e.currentTarget, (m) => {
     const item = (label, fn, cls) => h("button", { class: `pm-item ${cls || ""}`, onclick: () => { m.remove(); fn(); } }, label);
+    const isTop = !r.ParentID;
     m.append(
       item(t("policy"), () => policyForm(r, inbounds)),
       item(t("payment"), () => paymentForm(r)),
       item(fa ? "صفحهٔ اشتراک" : "Sub page", () => openModal(`${fa ? "برند و صفحهٔ اشتراک" : "Brand & subscription page"} · ${r.Name || r.ID}`, repBrandCard(`/api/v2/admin/reps/${encodeURIComponent(r.ID)}/brand`))),
       item(fa ? "ربات و کارت" : "Bot & card", () => openModal(`${fa ? "ربات و کارت" : "Bot & card"} · ${r.Name || r.ID}`, h("div", { class: "form" }, repBotCard(`/api/v2/admin/reps/${encodeURIComponent(r.ID)}/bot`), sellerCardCard(`/api/v2/shop/card?seller=${encodeURIComponent(r.ID)}`)))),
       item(t("activity"), () => { location.hash = `#/activity?rep=${encodeURIComponent(r.ID)}`; }),
-      ...(r.ParentID ? [] : [item(fa ? "دورهٔ نمایندگی" : "Reseller term", () => termForm(r))]),
-      ...(r.ParentID ? [] : [item(fa ? "🏪 فروشندهٔ پنل (شارژ از ربات نماینده)" : "🏪 Panel seller (top-ups from a reseller's bot)", () => sellerForm(r))]),
+      ...(isTop ? [item(fa ? "دورهٔ نمایندگی" : "Reseller term", () => termForm(r)), item(T("🗂 دسته (ویژه، ربات، بدون دسته، زیر یک ویژه)", "🗂 Group (special, main bot, none, under a special one)"), () => groupForm(r))]
+        : [item(T("🔓 جدا کردن (پنل مستقل)", "🔓 Make it a panel of its own"), () => detach(r))]),
+      ...(isTop && own ? [item(T("💳 بدهی و پرداخت", "💳 Debt and payments"), () => accountView(r))] : []),
       ...(fullOwner() ? [item(fa ? "کلیدهای API نماینده" : "Reseller API keys", () => openModal(`${fa ? "کلیدهای API" : "API keys"} · ${r.Name || r.ID}`,
         resKeysCard(`/api/v2/admin/reps/${encodeURIComponent(r.ID)}/apikeys`)))] : []),
       item(t("edit"), () => repForm(r)),
       item(t("delete"), () => del(r), "bad"));
   });
-  const rows = (reps || []).map((r) => {
-    const o = byID[r.ID] || {};
-    return h("tr", {},
-      h("td", {}, h("a", { class: "name", href: `#/repview?rep=${encodeURIComponent(r.ID)}` }, r.Name || r.ID),
-        h("div", { class: "small muted" }, r.ID, r.ParentID ? ` · ${t("subOf")} ${r.ParentID}` : "", soldBy[r.ID] ? ` · ${fa ? "فروشنده" : "seller"}: ${soldBy[r.ID]}` : "", r.Enabled ? "" : ` · ${t("disabled")}`),
-        termOf[r.ID] ? h("div", { class: "small" }, termBadge(termOf[r.ID])) : null,
-        r.UsageBilling ? h("div", { class: "small" }, h("span", { class: "badge", title: fa ? "فقط ترافیک واقعی کاربرها از اعتبار کم می‌شود" : "Only the clients' real traffic is taken" }, fa ? "مصرفی" : "usage")) : null),
+
+  // Who sits under whom: sub-sellers under their parent, sold panels under their seller.
+  const kids = {};
+  for (const r of reps || []) { const up = (G[r.ID] || {}).under; if (up && up !== r.ID && byRep[up]) (kids[up] = kids[up] || []).push(r); }
+  const top = (reps || []).filter((r) => { const up = (G[r.ID] || {}).under; return !(up && up !== r.ID && byRep[up]); });
+  const under = (r, seen = new Set([r.ID])) => (kids[r.ID] || []).filter((k) => !seen.has(k.ID) && seen.add(k.ID)).flatMap((k) => [k, ...under(k, seen)]);
+  const tabOf = (r) => { const g = (G[r.ID] || {}).group; return g === "special" || g === "bot" ? g : "other"; };
+  const mine = (r) => (G[r.ID] || {}).month_bytes || 0;
+  let open = new Set(), tab = "special", q = "";
+  try { open = new Set(JSON.parse(sessionStorage.getItem("repsOpen") || "[]")); tab = sessionStorage.getItem("repsTab") || tab; } catch {}
+  const KIND = { sub: T("زیرفروشنده", "sub-seller"), sold: T("پنل فروخته‌شده", "panel it sold") };
+  const rowsOf = (r, depth, force) => {
+    const o = byID[r.ID] || {}, g = G[r.ID] || {}, k = kids[r.ID] || [], all = under(r);
+    const isOpen = k.length && (force || open.has(r.ID));
+    const tog = k.length ? h("button", { type: "button", class: "ghost rp-tog", "aria-expanded": String(!!isOpen), title: T("زیرمجموعه‌ها", "Under it"),
+      onclick: () => { open.has(r.ID) ? open.delete(r.ID) : open.add(r.ID); try { sessionStorage.setItem("repsOpen", JSON.stringify([...open])); } catch {} draw(); } },
+      isOpen ? "▾" : fa ? "◂" : "▸", h("span", { class: "count" }, fmtNum(all.length))) : null;
+    const sumMonth = mine(r) + all.reduce((a, x) => a + mine(x), 0), sumAll = (r.UsedBytes || 0) + all.reduce((a, x) => a + (x.UsedBytes || 0), 0);
+    const tr = h("tr", { class: depth ? "rp-sub" : "" },
+      h("td", { style: depth ? `padding-inline-start:${10 + depth * 26}px` : null },
+        h("div", { class: "rp-name" }, tog, depth ? h("span", { class: "muted" }, "↳") : null, h("a", { class: "name", href: `#/repview?rep=${encodeURIComponent(r.ID)}` }, r.Name || r.ID)),
+        h("div", { class: "small muted" }, r.ID, depth && KIND[g.kind] ? ` · ${KIND[g.kind]}` : "", r.Enabled ? "" : ` · ${t("disabled")}`),
+        h("div", { class: "rp-badges" }, g.group === "api" ? h("span", { class: "badge" }, "🔌 API") : null, termOf[r.ID] ? termBadge(termOf[r.ID]) : null,
+          r.UsageBilling ? h("span", { class: "badge", title: fa ? "فقط ترافیک واقعی کاربرها از اعتبار کم می‌شود" : "Only the clients' real traffic is taken" }, fa ? "مصرفی" : "usage") : null,
+          g.credit && g.balance > 0 ? h("button", { type: "button", class: "badge warn", onclick: () => accountView(r) }, `💳 ${T("بدهی", "owes")} ${toman(g.balance)}`) : null)),
       h("td", { dir: "ltr" }, h("b", {}, gbs(r.VolumeCredit)), r.UnlimitedUnits && !r.UsageBilling ? h("div", { class: "small muted" }, `${fmtNum(r.UnlimitedUnits)} ${t("units")}`) : null,
         r.UsageDebt > 0 ? h("div", { class: "small" }, h("span", { class: "badge bad" }, fa ? "بدهی " : "debt ", gbs(r.UsageDebt))) : null),
       r.UsageBilling ? h("td", { dir: "ltr" }, gbs(o.month_used || 0), h("div", { class: "small muted" }, fa ? "مصرف این ماه" : "used this month"))
         : h("td", { dir: "ltr" }, gbs(o.month_sold || 0), h("div", { class: "small muted" }, `${fmtNum(o.month_sales || 0)} ${fa ? "فروش" : "sales"}`)),
       h("td", {}, h("span", { dir: "ltr" }, `${fmtNum(o.active || 0)} / ${fmtNum(r.Clients)}`), o.expiring ? h("div", { class: "small" }, h("span", { class: "badge warn" }, `${fmtNum(o.expiring)} ${fa ? "رو به اتمام" : "ending"}`)) : null),
       h("td", {}, fmtNum(o.online || 0)),
-      h("td", {}, h("span", { dir: "ltr" }, bytes(r.UsedBytes || 0)), movedHere(r.UsedBytes, r.UsedHere) ? h("div", { class: "small", title: fa ? "فقط مصرف روی سرورهای این پنل، از ساخته‌شدن یا کوچ نماینده به اینجا؛ مصرف پنل قبلی حساب نیست" : "Only traffic on this panel's servers, since the reseller was made or moved here; the old panel's usage is left out" }, h("span", { class: "badge" }, fa ? "در پنل ما: " : "here: ", h("b", { dir: "ltr" }, bytes(r.UsedHere || 0)))) : null),
+      h("td", {}, h("span", { dir: "ltr" }, bytes(mine(r))), h("div", { class: "small muted" }, T("امروز ", "today "), h("span", { dir: "ltr" }, bytes(g.today_bytes || 0))),
+        all.length ? h("div", { class: "small" }, h("span", { class: "badge rp-sum", title: T("خودش و همهٔ زیرمجموعه‌هایش", "itself and everything under it") }, T("کل گروه: ", "group: "), h("b", { dir: "ltr" }, bytes(sumMonth)))) : null),
+      h("td", {}, h("span", { dir: "ltr" }, bytes(r.UsedBytes || 0)),
+        movedHere(r.UsedBytes, r.UsedHere) ? h("div", { class: "small", title: fa ? "فقط مصرف روی سرورهای این پنل، از ساخته‌شدن یا کوچ نماینده به اینجا؛ مصرف پنل قبلی حساب نیست" : "Only traffic on this panel's servers, since the reseller was made or moved here; the old panel's usage is left out" }, h("span", { class: "badge" }, fa ? "در پنل ما: " : "here: ", h("b", { dir: "ltr" }, bytes(r.UsedHere || 0)))) : null,
+        all.length ? h("div", { class: "small" }, h("span", { class: "badge rp-sum", title: T("خودش و همهٔ زیرمجموعه‌هایش", "itself and everything under it") }, T("کل گروه: ", "group: "), h("b", { dir: "ltr" }, bytes(sumAll)))) : null),
       h("td", { class: "small muted" }, o.last_login ? fmtWhen(o.last_login) : (fa ? "هرگز" : "never")),
       h("td", {}, h("div", { class: "row tight" },
         h("button", { onclick: () => creditForm(r) }, t("addCredit")),
         h("button", { class: "ghost", "aria-label": fa ? "بیشتر" : "More", onclick: menu(r) }, "⋯"))));
-  });
+    return [tr, ...(isOpen ? k.flatMap((x) => rowsOf(x, depth + 1, force)) : [])];
+  };
+
+  // The special resellers' debts (full owner).
+  const debtBox = () => {
+    const list = top.filter((r) => (G[r.ID] || {}).group === "special").sort((a, b) => ((G[b.ID] || {}).balance || 0) - ((G[a.ID] || {}).balance || 0));
+    if (!own || !list.length) return null;
+    return h("section", { class: "card rep-debts" },
+      h("div", { class: "row" }, h("h2", {}, "💳 ", T("بدهی نماینده‌های ویژه", "Special resellers' debts")), h("span", { class: "spacer" }),
+        h("span", { class: `badge ${gv.owed ? "warn" : "good"}` }, gv.owed ? `${T("جمع بدهی", "Owed")}: ${toman(gv.owed)}` : T("کسی بدهکار نیست", "Nobody owes"))),
+      h("div", { class: "rd-list" }, list.map((r) => {
+        const g = G[r.ID] || {};
+        return h("div", { class: "rd-row" },
+          h("div", { class: "rd-who" }, h("b", {}, r.Name || r.ID), h("span", { class: "small muted" }, r.ID), h("span", { class: "badge" }, g.credit ? T("اعتباری", "credit") : T("نقدی", "cash"))),
+          h("div", { class: `rd-bal ${g.balance > 0 ? "rd-owe" : "muted"}` }, !g.credit ? "—" : g.balance > 0 ? toman(g.balance) : g.balance < 0 ? `${T("بستانکار", "ahead")} ${toman(-g.balance)}` : T("تسویه", "settled")),
+          h("div", { class: "row tight" },
+            h("button", { onclick: () => moneyForm(r, "debt", g.credit) }, T("➕ بدهی", "➕ Debt")),
+            g.credit ? h("button", { onclick: () => moneyForm(r, "payment", true) }, T("✅ پرداخت", "✅ Payment")) : null,
+            h("button", { class: "ghost", onclick: () => accountView(r) }, T("حساب", "Account"))));
+      })),
+      h("p", { class: "small muted" }, T("همان حساب اعتباری بخش مالی است: نماینده بدهی‌اش را در ربات اصلی می‌بیند و همان‌جا می‌پردازد (پرداخت از ربات بعد از تأیید شما خودکار ثبت می‌شود). پنل‌هایی که با حساب اعتباری می‌فروشد خودشان اضافه می‌شوند.",
+        "This is the credit account in Finance: the reseller sees its debt in the main bot and pays there (a payment from the bot is recorded once you approve it). Panels it sells on credit are added by themselves.")));
+  };
+
+  const TABS = [["special", T("⭐ نماینده‌های ویژه", "⭐ Special"), T("اجازهٔ فروش پنل دارند؛ زیر هر کدام پنل‌هایی که فروخته و زیرفروشنده‌هایش.", "They may sell panels; under each, the panels it sold and its sub-sellers.")],
+    ["bot", T("🛒 فروش ربات", "🛒 Main bot"), T("پنل‌هایی که خودشان از ربات اصلی خریده‌اند.", "Panels bought in the main bot.")],
+    ["other", T("🗂 بدون دسته", "🗂 No category"), T("نماینده‌هایی که دستی ساخته شده‌اند (و پنل‌های API).", "Resellers made by hand (and API panels).")], ["all", T("همه", "All"), ""]];
+  if (!TABS.some((x) => x[0] === tab)) tab = "special";
+  const match = (r) => `${r.Name} ${r.ID}`.toLowerCase().includes(q);
+  const bar = h("div", { class: "chips", role: "tablist" }), hint = h("p", { class: "small muted rp-hint" }), extra = h("div", {}), body = h("tbody", {});
+  const none = h("p", { class: "muted" }, t("empty"));
+  const table = h("div", { class: "card table-wrap" }, h("table", { class: "table reps-table" },
+    h("thead", {}, h("tr", {}, ...[fa ? "نماینده" : "Reseller", t("volumeCredit"), fa ? "فروش این ماه" : "Sold this month", fa ? "فعال / کل" : "Active / all", fa ? "آنلاین" : "Online", T("مصرف این ماه", "This month"), fa ? "مصرف کل" : "Total traffic", fa ? "آخرین ورود" : "Last sign-in", ""].map((x) => h("th", {}, x)))), body));
+  const draw = () => {
+    bar.replaceChildren(...TABS.map(([k, l]) => h("button", { role: "tab", "aria-selected": String(k === tab), class: `chip ${k === tab ? "on" : ""}`,
+      onclick: () => { tab = k; try { sessionStorage.setItem("repsTab", k); } catch {} draw(); } }, l, h("span", { class: "count" }, fmtNum(k === "all" ? top.length : top.filter((r) => tabOf(r) === k).length)))));
+    const list = top.filter((r) => (q ? match(r) || under(r).some(match) : tab === "all" || tabOf(r) === tab));
+    hint.textContent = q ? T("نتیجهٔ جستجو در همهٔ دسته‌ها", "Search results in every group") : TABS.find((x) => x[0] === tab)[2];
+    extra.replaceChildren(...(tab === "special" && !q ? [debtBox()].filter(Boolean) : []));
+    body.replaceChildren(...list.flatMap((r) => rowsOf(r, 0, !!q && under(r).some(match))));
+    table.hidden = !list.length; none.hidden = !!list.length;
+  };
+  draw();
   const tot = (k) => (ov || []).reduce((a, o) => a + (o[k] || 0), 0);
   return h("div", {},
     h("div", { class: "row" }, h("h1", {}, t("reps")), h("span", { class: "spacer" }),
@@ -7702,9 +7861,9 @@ async function viewReps() {
       h("div", { class: "card kpi" }, h("div", { class: "k" }, icon("shop"), fa ? "فروش این ماه" : "Sold this month"), h("div", { class: "v", dir: "ltr" }, gbs(tot("month_sold")))),
       h("div", { class: "card kpi" }, h("div", { class: "k" }, icon("clients"), fa ? "کلاینت فعال" : "Active clients"), h("div", { class: "v" }, fmtNum(tot("active")))),
       h("div", { class: "card kpi" }, h("div", { class: "k" }, icon("online"), fa ? "آنلاین" : "Online"), h("div", { class: "v" }, fmtNum(tot("online"))))) : null,
-    rows.length ? h("div", { class: "card table-wrap" }, h("table", { class: "table reps-table" },
-      h("thead", {}, h("tr", {}, ...[fa ? "نماینده" : "Reseller", t("volumeCredit"), fa ? "فروش این ماه" : "Sold this month", fa ? "فعال / کل" : "Active / all", fa ? "آنلاین" : "Online", fa ? "مصرف کل" : "Total traffic", fa ? "آخرین ورود" : "Last sign-in", ""].map((x) => h("th", {}, x)))),
-      h("tbody", {}, ...rows))) : h("p", { class: "muted" }, t("empty")));
+    (reps || []).length ? h("div", { class: "row rp-bar" }, bar, h("span", { class: "spacer" }),
+      h("input", { type: "search", class: "rp-search", placeholder: T("جستجوی نماینده…", "Search resellers…"), "aria-label": T("جستجو", "Search"), oninput: (e) => { q = e.target.value.trim().toLowerCase(); draw(); } })) : null,
+    hint, extra, table, none);
 }
 
 // Daily traffic (or any two daily series) on the chart kit: the first series

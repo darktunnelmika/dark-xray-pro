@@ -66,9 +66,14 @@ func (s *Store) RepCharges(ctx context.Context, rep string, limit int) []RepChar
 	return out
 }
 
-// repChargeSums is what a reseller was charged for panels: all and in [from, to).
-func (s *Store) repChargeSums(ctx context.Context, rep string, from, to int64) (all, month int64) {
-	_ = s.ro.QueryRowContext(ctx, `SELECT COALESCE(SUM(amount),0), COALESCE(SUM(CASE WHEN unix>=? AND unix<? THEN amount END),0) FROM rep_charges WHERE rep_id=?`, from, to, rep).Scan(&all, &month)
+// repChargeSums are a reseller's charges, all and in [from, to): panels sold
+// on credit, and debts the owner wrote by hand (no order, no bill;
+// repgroupsweb.go).
+func (s *Store) repChargeSums(ctx context.Context, rep string, from, to int64) (panels, monthPanels, written, monthWritten int64) {
+	_ = s.ro.QueryRowContext(ctx, `SELECT
+COALESCE(SUM(CASE WHEN order_id<>0 OR bill_id<>0 THEN amount END),0), COALESCE(SUM(CASE WHEN (order_id<>0 OR bill_id<>0) AND unix>=? AND unix<? THEN amount END),0),
+COALESCE(SUM(CASE WHEN order_id=0 AND bill_id=0 THEN amount END),0), COALESCE(SUM(CASE WHEN order_id=0 AND bill_id=0 AND unix>=? AND unix<? THEN amount END),0)
+FROM rep_charges WHERE rep_id=?`, from, to, from, to, rep).Scan(&panels, &monthPanels, &written, &monthWritten)
 	return
 }
 

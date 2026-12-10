@@ -597,6 +597,7 @@ func AdminHandlerWith(s *Store, adminToken, subBase string, ui http.Handler, ext
 	s.repUsageRoutes(mux.ServeMux, guard)           // usage-based reseller credit (repusage.go)
 	s.booksRoutes(mux.ServeMux, guard)              // the owner's books: income, costs, connected shops' traffic (books.go)
 	s.soldByRoutes(mux.ServeMux, guard)             // the seller a free-standing panel is topped up from (soldby.go)
+	s.repGroupRoutes(mux.ServeMux, guard)           // the resellers page: groups, moving, debts by hand (repgroupsweb.go)
 	s.routeMoveRoutes(mux.ServeMux, guard)          // move a node between inbounds (routemove.go)
 	s.partnerWalletAdminRoutes(mux.ServeMux, guard) // partner wallets (partnerwallet.go)
 	mux.HandleFunc("POST /api/v2/rep/telegram", repOnly(func(w http.ResponseWriter, r *http.Request) {

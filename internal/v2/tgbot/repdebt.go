@@ -22,7 +22,7 @@ func (b *Bot) creditAccount(ctx context.Context, rep string) (hubcore.RepAccount
 		return hubcore.RepAccount{}, false
 	}
 	a, err := b.Store.RepAccountOf(ctx, rep)
-	if err != nil || len(a.Prices) == 0 && a.PanelCharged == 0 && a.Paid == 0 {
+	if err != nil || len(a.Prices) == 0 && a.PanelCharged == 0 && a.WrittenCharged == 0 && a.Paid == 0 {
 		return a, false
 	}
 	return a, true
@@ -53,6 +53,9 @@ func (b *Bot) repAccount(ctx context.Context, chat int64, rep, role string) {
 	if a.MonthPanelCharged > 0 {
 		fmt.Fprintf(&sb, "\n• پنل‌های فروخته (قیمت عمده): %s تومان", faMoney(a.MonthPanelCharged))
 	}
+	if a.MonthWrittenCharged > 0 {
+		fmt.Fprintf(&sb, "\n• بدهی ثبت‌شده: %s تومان", faMoney(a.MonthWrittenCharged))
+	}
 	if len(a.Prices) > 0 {
 		fmt.Fprintf(&sb, "\n\n🏷 قیمت هر ترابایت: <b>%s تومان</b> (هر گیگ %s)", faMoney(a.PerTB), faMoney((a.PerTB+500)/1000))
 		if len(a.Subs) > 0 {
@@ -63,9 +66,16 @@ func (b *Bot) repAccount(ctx context.Context, chat int64, rep, role string) {
 		fmt.Fprintf(&sb, "\n\n📅 تا امروز: %s تومان، پرداخت‌شده %s تومان", faMoney(a.Charged), faMoney(a.Paid))
 	}
 	if ch := b.Store.RepCharges(ctx, rep, 5); len(ch) > 0 {
-		sb.WriteString("\n\n🏪 <b>آخرین پنل‌های فروخته</b>")
+		sb.WriteString("\n\n🏪 <b>آخرین بدهی‌ها</b>")
 		for _, c := range ch {
-			fmt.Fprintf(&sb, "\n• %s — %s تومان (سفارش #%s)", faDate(c.Unix), faMoney(c.Amount), faInt(c.Order))
+			if c.Order == 0 && c.Bill == 0 { // written by the owner
+				fmt.Fprintf(&sb, "\n• %s — %s تومان", faDate(c.Unix), faMoney(c.Amount))
+				if c.Note != "" {
+					fmt.Fprintf(&sb, " (%s)", esc(c.Note))
+				}
+				continue
+			}
+			fmt.Fprintf(&sb, "\n• %s — %s تومان (پنل، سفارش #%s)", faDate(c.Unix), faMoney(c.Amount), faInt(c.Order))
 		}
 	}
 	if pays := b.Store.RepPayments(ctx, rep, 3); len(pays) > 0 {
