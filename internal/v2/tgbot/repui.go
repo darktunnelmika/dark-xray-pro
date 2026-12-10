@@ -179,8 +179,8 @@ func (b *Bot) repHome(ctx context.Context, chat int64, rep, role string) {
 	if len(r3) > 0 {
 		kb.Rows = append(kb.Rows, r3)
 	}
-	if repCan(role, "shop") { // every panel, a sub-seller too, runs its own trial
-		kb.Rows = append(kb.Rows, []Button{repBtn("🎁 تست رایگان", "trial")})
+	if repCan(role, "shop") { // every panel, a sub-seller too, runs its own trial and names its configs
+		kb.Rows = append(kb.Rows, []Button{repBtn("🎁 تست رایگان", "trial"), repBtn("🏷 اسم کانفیگ‌ها", "rmk")})
 	}
 	if btn, ok := b.repSaleButton(ctx, chat); ok {
 		kb.Rows = append(kb.Rows, []Button{btn})
@@ -322,6 +322,12 @@ func (b *Bot) repCallback(ctx context.Context, chat int64, data string) bool {
 		}
 		b.takeAwait(chat)
 		b.trialCallback(ctx, chat, rep, "R:trial", "R:home", arg(1))
+	case "rmk": // R:rmk[:<n>|c] — the names of this reseller's configs (remark.go)
+		if deny("shop") {
+			return true
+		}
+		b.takeAwait(chat)
+		b.remarkCallback(ctx, chat, rep, arg(1))
 	case "new":
 		if deny("new") {
 			return true
@@ -898,6 +904,9 @@ func (b *Bot) repInput(ctx context.Context, chat int64, rep, role, what, text st
 	}
 	if strings.HasPrefix(what, "r:joinadd:"+rep+"|") {
 		return b.Seller == rep && repCan(role, "shop") && b.joinInput(ctx, chat, what, text)
+	}
+	if strings.HasPrefix(what, "r:rmk:") {
+		return repCan(role, "shop") && b.remarkInput(ctx, chat, rep, what, text)
 	}
 	// A trial prompt belongs to this reseller only.
 	if strings.HasPrefix(what, "r:trialgb:"+rep+"|") || strings.HasPrefix(what, "r:trialh:"+rep+"|") {

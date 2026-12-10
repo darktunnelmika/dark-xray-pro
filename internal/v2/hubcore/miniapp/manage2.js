@@ -48,7 +48,7 @@ async function m2Fetch(view) {
       if (M.home && M.home.owner) { try { M2.repsReport = await api("GET", `m/report/reps?days=${M2.days}`); } catch { M2.repsReport = null; } }
       break;
     case "resale": M2.resale = await api("GET", "m/resale"); break;
-    case "settings": M2.settings = await api("GET", "m/settings"); break;
+    case "settings": case "names": M2.settings = await api("GET", "m/settings"); break;
     case "setup": M2.setup = await api("GET", "m/setup"); break;
     case "discounts": M2.discounts = await api("GET", "m/discounts"); break;
     case "broadcast": M2.bc = await api("GET", "m/broadcast"); break;
@@ -86,6 +86,7 @@ function moreView() {
       c.settings ? tile("customers", "مشتری‌ها", "users", "پیام، کیف پول، مسدود") : null,
       c.settings ? tile("settings", "تنظیمات ربات", "gear", "خوش‌آمد، تست، کانال، برند") : null,
       c.settings ? tile("look", "ظاهر مینی‌اپ", "palette", "تم، رنگ، چیدمان دکمه‌ها") : null,
+      c.settings && !d.owner ? tile("names", "اسم کانفیگ‌ها", "tag", "اسمی که مشتری در اپ می‌بیند") : null,
       c.settings ? tile("sale", "تنظیمات فروش", "gauge", "لینک ساب، پاک‌سازی، پاسخ آماده") : null,
       d.role === "owner" && !d.owner ? tile("admins", "ادمین‌های ربات", "bot", "دعوت، نقش، حذف") : null,
       su && su.total ? tile("setup", "راه‌اندازی پنل", "gear", su.done >= su.total ? "کامل ✅" : `${num(su.done)} از ${num(su.total)} قدم`) : null,
@@ -863,6 +864,8 @@ function settingsView() {
       accent: h("input", { type: "color", value: /^#[0-9a-f]{6}$/i.test(b.accent || "") ? b.accent : "#2de2e6" }),
       announce: h("textarea", { rows: "2", maxlength: "1000", placeholder: "یک خبر کوتاه بالای فروشگاه (اختیاری)" }, b.announce || ""),
       telegram: h("input", { class: "ltr", value: b.telegram ? "@" + b.telegram : "", placeholder: "@support_id" }) };
+    brand.remark = remarkField(b.remark_template, () => brand.title.value.trim());
+    brand.title.addEventListener("input", brand.remark.redraw);
     M2.logo = M2.logo ?? (b.logo || "");
     brand.logoBox = h("div", { class: "row logo-row" },
       M2.logo ? h("img", { class: "brand-logo big", src: M2.logo, alt: "" }) : h("span", { class: "muted small" }, "لوگویی نگذاشته‌اید"),
@@ -871,7 +874,7 @@ function settingsView() {
       }, "card"),
       M2.logo ? btn("حذف", "ghost", () => { M2.logo = ""; brand.logoBox.firstChild.replaceWith(h("span", { class: "muted small" }, "بعد از ذخیره حذف می‌شود")); }) : null);
     out.push(h("div", { class: "section-title" }, "ظاهر فروشگاه"),
-      h("div", { class: "card" }, field("اسم فروشگاه", brand.title), brand.logoBox, field("رنگ برند (برای تم پیش‌فرض یا «رنگ برند» در ظاهر مینی‌اپ)", brand.accent), field("خبر بالای فروشگاه", brand.announce), field("آیدی پشتیبانی", brand.telegram)));
+      h("div", { class: "card" }, field("اسم فروشگاه", brand.title), brand.logoBox, field("رنگ برند (برای تم پیش‌فرض یا «رنگ برند» در ظاهر مینی‌اپ)", brand.accent), field("خبر بالای فروشگاه", brand.announce), field("آیدی پشتیبانی", brand.telegram), brand.remark.node));
   }
   let trial = null;
   if (d.trial) {
@@ -897,7 +900,7 @@ function settingsView() {
       const mbv = Math.max(0, Math.round(+trial.mb.value || 0));
       body.trial = { enabled: trial.on.checked, mb: mbv % 1024 === 0 ? 0 : mbv, gb: mbv % 1024 === 0 ? mbv / 1024 : 0, hours: Math.round(+trial.hours.value || 0), max_ips: Math.round(+trial.ips.value || 0) };
     }
-    if (brand) body.brand = { title: brand.title.value, accent: brand.accent.value, announce: brand.announce.value, telegram: brand.telegram.value, support_url: d.brand.support_url || "", logo: M2.logo || "" };
+    if (brand) body.brand = { title: brand.title.value, accent: brand.accent.value, announce: brand.announce.value, telegram: brand.telegram.value, support_url: d.brand.support_url || "", logo: M2.logo || "", remark_template: brand.remark.value() };
     try { await api("POST", "m/settings", body); M2.logo = undefined; haptic("success"); toast("ذخیره شد"); m2Reload(); }
     catch (e) { save.disabled = false; haptic("error"); toast(e.message); }
   }, "check");
@@ -1127,7 +1130,7 @@ function permsSheet(a, all) {
     h("div", { class: "card" }, boxes.map((x) => x.row)), go);
 }
 
-const M2V = { setup: setupView, wheel: wheelView, sale: saleView, customers: customersView, admins: adminsView, settings: settingsView, look: lookView, discounts: discountsView, broadcast: broadcastView, more: moreView, resale: resaleView, wallet: walletView, sellers: sellersView, bot: botView, cards: cardsView, plans: plansView, tickets: ticketsView, report: reportView };
+const M2V = { setup: setupView, wheel: wheelView, sale: saleView, customers: customersView, admins: adminsView, settings: settingsView, names: namesView, look: lookView, discounts: discountsView, broadcast: broadcastView, more: moreView, resale: resaleView, wallet: walletView, sellers: sellersView, bot: botView, cards: cardsView, plans: plansView, tickets: ticketsView, report: reportView };
 
 // ---------- the panel-sale banner and discount ----------
 async function promoSheet() {
@@ -1528,4 +1531,25 @@ function lookView() {
       Object.assign(D, lookDraftOf({ theme: "", look: { links: D.links }, panel: srv.panel, brand_accent: srv.brand_accent })); tap(); redo();
     }, "renew")));
   return out;
+}
+
+// namesView: the names of the shop's configs on a page of its own (the same
+// field as in the bot settings' brand card, and «🏷 اسم کانفیگ‌ها» in the bot).
+function namesView() {
+  const d = M2.settings;
+  if (!d) return [backHead("اسم کانفیگ‌ها"), spin()];
+  const b = d.brand || {};
+  const remark = remarkField(b.remark_template, () => b.title || "");
+  const save = btn("ذخیره", "primary block big", async () => {
+    save.disabled = true;
+    try {
+      // The brand is saved whole: everything else as it is, the logo kept.
+      await api("POST", "m/settings", { brand: { title: b.title || "", accent: b.accent || "", announce: b.announce || "", telegram: b.telegram || "", support_url: b.support_url || "", remark_template: remark.value() } });
+      haptic("success"); toast("ذخیره شد"); m2Reload();
+    } catch (e) { save.disabled = false; haptic("error"); toast(e.message); }
+  }, "check");
+  return [backHead("اسم کانفیگ‌ها"),
+    h("div", { class: "card" }, remark.node,
+      h("p", { class: "muted small" }, "مشتری‌ها اسم تازه را بعد از به‌روزرسانی ساب در اپشان می‌بینند (در v2rayNG: «به‌روزرسانی اشتراک»).")),
+    save];
 }

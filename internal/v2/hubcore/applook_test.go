@@ -119,3 +119,19 @@ func TestMiniAppLook(t *testing.T) {
 		t.Fatalf("settings theme %d %s", code, body)
 	}
 }
+
+func TestRemarkPreview(t *testing.T) {
+	for tpl, want := range map[string]string{
+		"":                    "🇩🇪 Germany - All Net",
+		"{title} | {path}":    "Ali VPN | 🇩🇪 Germany - All Net",
+		"NEXOVPN":             "NEXOVPN | 🇩🇪 Germany - All Net",
+		"{path} | {days} روز": "🇩🇪 Germany - All Net | 18 روز",
+	} {
+		if got := RemarkPreview(tpl, "Ali VPN"); got != want {
+			t.Fatalf("%q: %q want %q", tpl, got, want)
+		}
+	}
+	if got := RemarkPreview("{title} | {path}", ""); got != "🇩🇪 Germany - All Net" {
+		t.Fatalf("no shop name: %q", got)
+	}
+}

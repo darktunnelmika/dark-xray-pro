@@ -159,6 +159,31 @@ func withServerName(tpl string) string {
 	return tpl + " | {path}"
 }
 
+// RemarkPresets are the ready config names a reseller picks from (the bot
+// and the Mini App offer the same); "" is the panel's own (the server name).
+var RemarkPresets = []struct{ Tpl, Fa string }{
+	{"", "فقط اسم سرور"},
+	{"{title} | {path}", "اسم فروشگاه + سرور"},
+	{"{path} | {left}", "سرور + حجم باقی‌مانده"},
+	{"{path} | {days} روز", "سرور + روز باقی‌مانده"},
+	{"{title} | {path} | {left}", "فروشگاه + سرور + حجم"},
+}
+
+// RemarkPreview is a config name as a reseller's customer sees it with tpl,
+// on a sample server: the server name kept, the variables filled in.
+func RemarkPreview(tpl, title string) string {
+	t := withServerName(tpl)
+	if t == "" {
+		t = "{path}"
+	}
+	out := strings.NewReplacer("{path}", "🇩🇪 Germany - All Net", "{remark}", "Germany", "{title}", title, "{left}", "12.5 GB",
+		"{days}", "18", "{total}", "50 GB", "{used}", "37.5 GB", "{tag}", "de", "{proto}", "vless", "{email}", "ali").Replace(t)
+	for prev := ""; prev != out; {
+		prev, out = out, strings.NewReplacer(" ·  · ", " · ", " |  | ", " | ", " -  - ", " - ").Replace(out)
+	}
+	return strings.Trim(strings.TrimSpace(out), "·|- ")
+}
+
 // soldByOf is the reseller a free-standing panel was sold by ("" for none).
 func (s *Store) soldByOf(ctx context.Context, repID string) string {
 	var soldBy string
