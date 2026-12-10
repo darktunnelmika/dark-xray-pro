@@ -55,6 +55,8 @@ func (s *Store) PutRepBrand(ctx context.Context, repID string, b RepBrand) error
 	return s.putBrand(ctx, repID, b)
 }
 
+var emptyBrandJSON = func() string { raw, _ := json.Marshal(RepBrand{}); return string(raw) }()
+
 // putBrand checks and stores a brand under a seller key (a reseller id, or
 // a tenant's "~id").
 func (s *Store) putBrand(ctx context.Context, repID string, b RepBrand) error {
@@ -96,8 +98,8 @@ func (s *Store) putBrand(ctx context.Context, repID string, b RepBrand) error {
 		}
 	}
 	raw, _ := json.Marshal(b)
-	if b == (RepBrand{}) {
-		raw = nil
+	if string(raw) == emptyBrandJSON {
+		raw = nil // nothing set: no brand at all
 	}
 	return s.SetSetting(ctx, "rep_brand:"+repID, string(raw))
 }
