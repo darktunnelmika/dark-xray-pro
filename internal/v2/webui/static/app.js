@@ -5411,8 +5411,11 @@ function darkpayCards() {
         const i = m.for;
         return h("div", { class: "card form dp-wait" }, head,
           i ? h("div", { class: "small" }, T("برای فاکتور ", "For invoice "), h("b", {}, `#${fmtNum(i.id)}`), " · ", who(i), ` · ${i.title}`) : null,
-          h("span", { class: "small muted" }, T("مبلغش دقیقاً با فاکتور جور است ولی موجودی پیامک با پیامک قبلی نمی‌خواند (یک پیامک جا افتاده یا این پیامک جعلی است). در اپ بانک ببینید این واریز آمده یا نه.",
-            "Its amount matches the invoice, but its balance does not follow the last SMS (one was missed, or this one is forged). Check the bank app.")),
+          h("span", { class: "small muted" }, (v.config || {}).strict
+            ? T("مبلغش دقیقاً با فاکتور جور است ولی موجودی پیامک با پیامک قبلی نمی‌خواند (یک پیامک جا افتاده یا این پیامک جعلی است). در اپ بانک ببینید این واریز آمده یا نه.",
+              "Its amount matches the invoice, but its balance does not follow the last SMS (one was missed, or this one is forged). Check the bank app.")
+            : T("مبلغش دقیقاً با فاکتور جور است ولی از متن پیامک معلوم نیست واریز است یا برداشت. در اپ بانک ببینید این واریز آمده یا نه.",
+              "Its amount matches the invoice, but the SMS does not say whether it is a deposit. Check the bank app.")),
           text, h("div", { class: "row" }, h("button", { type: "button", class: "primary", onclick: () => decide(m, "approve") }, T("✅ آمده، تحویل بده", "✅ It came, deliver")),
             h("button", { type: "button", class: "danger", onclick: () => decide(m, "reject") }, T("❌ نیامده / جعلی", "❌ Not real"))));
       }
@@ -5431,7 +5434,7 @@ function darkpayCards() {
           h("button", { type: "button", class: "primary", onclick: () => decide(m, "assign", { invoice: i.id }) }, T("🔗 همین است، تحویل بده", "🔗 This one, deliver"))))) : null,
         h("div", { class: "row" },
           sug[0] && sug[0].chat ? h("button", { type: "button", onclick: () => confirm(T(`${fmtNum(toman(m))} تومان به کیف پول ${sug[0].name || sug[0].chat} برود؟`, `Put it in ${sug[0].name || sug[0].chat}'s wallet?`)) && decide(m, "wallet", { chat: sug[0].chat }) }, "👛 ", T(`به کیف پول ${sug[0].name || sug[0].chat}`, `To ${sug[0].name || sug[0].chat}'s wallet`)) : null,
-          m.chain !== "ok" ? h("button", { type: "button", onclick: () => decide(m, "approve") }, T("✅ پیامک واقعی است", "✅ The SMS is real")) : null,
+          (v.config || {}).strict && m.chain !== "ok" ? h("button", { type: "button", onclick: () => decide(m, "approve") }, T("✅ پیامک واقعی است", "✅ The SMS is real")) : null,
           h("button", { type: "button", class: "ghost", onclick: () => decide(m, "dismiss") }, T("✔️ بررسی شد (کاری لازم نیست)", "✔️ Handled"))),
         h("details", {}, h("summary", { class: "small" }, T("وصل به فاکتور یا مشتری دیگر", "Another invoice or customer")),
           h("div", { class: "form" }, h("div", { class: "row tight" }, pick, h("button", { type: "button", onclick: () => pick.value && decide(m, "assign", { invoice: +pick.value }) }, T("پرداخت این فاکتور", "Pays this invoice"))),
@@ -5482,16 +5485,16 @@ function darkpayCards() {
   };
 
   const renderDeposits = () => {
-    const ms = v.messages || [];
+    const ms = v.messages || [], strict = !!(v.config || {}).strict;
     const rows = ms.map((m) => h("tr", {}, h("td", { class: "muted small" }, when(m.sms_unix)), h("td", { dir: "ltr" }, fmtNum(toman(m))),
-      h("td", { title: m.chain === "ok" ? T("موجودی با پیامک قبلی جور است", "the balance follows the last SMS") : "" }, m.chain === "ok" ? "✓" : m.state === "history" ? "·" : "✗"),
+      strict ? h("td", { title: m.chain === "ok" ? T("موجودی با پیامک قبلی جور است", "the balance follows the last SMS") : "" }, m.chain === "ok" ? "✓" : m.state === "history" ? "·" : "✗") : null,
       h("td", {}, SMS[m.state] || m.state, m.invoice ? ` · #${fmtNum(m.invoice)}` : "", m.done_by ? h("span", { class: "small muted" }, " · ", m.done_by) : null)));
     const was = deposits.querySelector("details");
     fill(deposits, h("details", { open: was ? was.open : !!rows.length && rows.length <= 12 },
       h("summary", {}, h("b", {}, "✉️ ", T("واریزهای اخیر", "Recent deposits")), " ", h("span", { class: "badge" }, fmtNum(rows.length))),
-      h("p", { class: "small muted" }, T("فقط واریزها. برداشت‌های شما هیچ‌جا نمایش داده یا ذخیره نمی‌شوند؛ از آن‌ها فقط دو عدد (مبلغ و موجودی) برای چک پیامک جعلی نگه داشته می‌شود. ✓ یعنی موجودی پیامک با پیامک قبلی جور است.",
-        "Deposits only. Your withdrawals are never shown or stored; only two numbers (amount and balance) are kept for the forgery check. ✓ means the SMS's balance follows the previous one.")),
-      rows.length ? h("div", { class: "table-wrap" }, h("table", { class: "dtable" }, h("thead", {}, h("tr", {}, h("th", {}, T("زمان", "Time")), h("th", {}, T("تومان", "Toman")), h("th", {}, T("زنجیره", "Chain")), h("th", {}, T("نتیجه", "Result")))), h("tbody", {}, rows)))
+      h("p", { class: "small muted" }, T("فقط واریزها. برداشت‌های شما هیچ‌جا نمایش داده یا ذخیره نمی‌شوند.", "Deposits only. Your withdrawals are never shown or stored."),
+        strict ? T(" ✓ یعنی موجودی پیامک با پیامک قبلی جور است.", " ✓ means the SMS's balance follows the previous one.") : ""),
+      rows.length ? h("div", { class: "table-wrap" }, h("table", { class: "dtable" }, h("thead", {}, h("tr", {}, h("th", {}, T("زمان", "Time")), h("th", {}, T("تومان", "Toman")), strict ? h("th", {}, T("زنجیره", "Chain")) : null, h("th", {}, T("نتیجه", "Result")))), h("tbody", {}, rows)))
         : h("p", { class: "muted small" }, T("هنوز واریزی نرسیده.", "No deposits yet."))));
   };
 
@@ -5531,6 +5534,7 @@ function darkpayCards() {
   const renderSetup = () => {
     const c = v.config || {};
     const on = h("input", { type: "checkbox", checked: !!c.on });
+    const strict = h("input", { type: "checkbox", checked: !!c.strict });
     const card = h("input", { dir: "ltr", inputmode: "numeric", value: c.card || "", placeholder: "6219 8610 …" });
     const holder = h("input", { value: c.holder || "" }), bank = h("input", { value: c.bank || "" });
     const mins = h("input", { type: "number", min: "5", max: "180", dir: "ltr", value: String(c.minutes || 30) });
@@ -5538,12 +5542,15 @@ function darkpayCards() {
       h("summary", {}, h("b", {}, "⚙️ ", T("تنظیمات DarkPay", "DarkPay settings")), h("span", { class: "badge" + (c.on ? " good" : "") }, c.on ? T("روشن", "on") : T("خاموش", "off"))),
       h("form", { class: "form", onsubmit: async (e) => {
         e.preventDefault();
-        await guarded(() => api("PUT", "/api/v2/admin/pay/darkpay", { on: on.checked, card: card.value, holder: holder.value, bank: bank.value, minutes: Math.round(+mins.value || 30) }));
+        await guarded(() => api("PUT", "/api/v2/admin/pay/darkpay", { on: on.checked, strict: strict.checked, card: card.value, holder: holder.value, bank: bank.value, minutes: Math.round(+mins.value || 30) }));
         await refresh(); renderSetup();
       } },
-        h("p", { class: "small muted" }, T("اپ DarkPay روی گوشی اندرویدی شما پیامک واریز بانک را به پنل می‌فرستد. هر پرداخت در ربات اصلی و مینی‌اپ مبلغ دقیق خودش را دارد (چند صد تومان کمتر از قیمت)؛ واریز همان مبلغ، بدون رسید و بدون دکمهٔ تأیید، تحویل می‌شود. موجودی هر پیامک باید با پیامک قبلی جور باشد، پس پیامک جعلی چیزی پرداخت نمی‌کند و منتظر شما می‌ماند. فقط فروش خود شما (نه ربات نماینده‌ها).",
-          "The DarkPay app on your Android phone forwards the bank's deposit SMS to the panel. Each payment in the main bot and Mini App gets its own exact amount (a little under the price); a deposit of that amount is delivered with no receipt and no Approve. Each SMS's balance must follow from the last one, so a forged SMS pays nothing and waits for you. Your own sales only (not resellers' bots).")),
+        h("p", { class: "small muted" }, T("اپ DarkPay روی گوشی اندرویدی شما پیامک واریز بانک را به پنل می‌فرستد. هر پرداخت در ربات اصلی و مینی‌اپ مبلغ دقیق خودش را دارد (چند صد تومان کمتر از قیمت)؛ پیامک واریزِ همان مبلغ از شمارهٔ بانک، بدون رسید و بدون دکمهٔ تأیید، تحویل می‌شود. فقط فروش خود شما (نه ربات نماینده‌ها).",
+          "The DarkPay app on your Android phone forwards the bank's deposit SMS to the panel. Each payment in the main bot and Mini App gets its own exact amount (a little under the price); a deposit SMS of that amount from the bank's number is delivered with no receipt and no Approve. Your own sales only (not resellers' bots).")),
         h("label", { class: "check" }, on, h("span", {}, T("روشن", "On"))),
+        h("label", { class: "check" }, strict, h("span", {}, T("سخت‌گیری موجودی (ضد پیامک جعلی)", "Strict balance check (anti forged SMS)"))),
+        h("p", { class: "small muted" }, T("روشن: واریزی که موجودی‌اش با پیامک قبلی نمی‌خواند تا تأیید شما صبر می‌کند. اگر پرداخت درون‌برنامه‌ای، کارمزد یا تراکنش بی‌پیامک دارید (یا پیامک‌ها جابه‌جا می‌رسند) خاموش بگذارید؛ خاموش، واریزِ مبلغ دقیق همیشه همان لحظه تأیید می‌شود.",
+          "On: a deposit whose balance does not follow the last SMS waits for you. Leave it off if you make in-app payments, pay fees or have transactions without SMS (or SMS arrive out of order); off, an exact deposit is always confirmed at once.")),
         h("label", {}, h("span", {}, T("شماره کارتی که پیامکش به گوشی می‌آید", "Card whose SMS reach the phone")), card),
         h("div", { class: "two" }, h("label", {}, h("span", {}, T("به نام", "Holder")), holder), h("label", {}, h("span", {}, T("بانک", "Bank")), bank)),
         h("label", {}, h("span", {}, T("مهلت پرداخت (دقیقه)", "Time to pay (minutes)")), mins),

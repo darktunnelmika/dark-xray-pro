@@ -152,6 +152,12 @@ type DarkPaySettings struct {
 	Bank    string `json:"bank"`    // bank name shown to buyers
 	Minutes int    `json:"minutes"` // time to pay
 	Sender  string `json:"sender"`  // the bank's SMS sender (set from the phone)
+	// Strict holds a deposit for the owner when its balance does not follow
+	// from the message before it (a forged SMS can't fake the account's
+	// balance). Off by default: in-app payments and fees with no SMS break
+	// the chain, and messages can arrive out of order. Off, an exact deposit
+	// pays at once and the balance is only shown.
+	Strict bool `json:"strict"`
 }
 
 func (s *Store) DarkPayConfig(ctx context.Context) DarkPaySettings {
@@ -187,7 +193,18 @@ func (s *Store) PutDarkPayConfig(ctx context.Context, v DarkPaySettings) error {
 		return fmt.Errorf("%w: set the card number first", ErrInvalid)
 	}
 	raw, _ := json.Marshal(v)
-	return s.SetSetting(ctx, "darkpay", string(raw))
+	if err := s.SetSetting(ctx, "darkpay", string(raw)); err != nil {
+		return err
+	}
+	if !v.Strict {
+		darkpayMu.Lock()
+		woke := s.darkpayReleaseHeld(ctx)
+		darkpayMu.Unlock()
+		if woke {
+			darkpayWake()
+		}
+	}
+	return nil
 }
 
 // ---- the phone ----
@@ -642,10 +659,12 @@ func (s *Store) DarkPayMessages(ctx context.Context, state string, limit int) ([
 	return out, rows.Err()
 }
 
-// The chain's last trusted balance (rial) and the message it came from.
+// The chain's last trusted balance (rial), the message it came from and
+// that message's time.
 type darkpayAnchor struct {
 	Balance int64 `json:"balance"`
 	SMS     int64 `json:"sms"`
+	At      int64 `json:"at,omitempty"`
 }
 
 func (s *Store) darkpayAnchor(ctx context.Context) (darkpayAnchor, bool) {
@@ -675,9 +694,13 @@ func (s *Store) DarkPayIngest(ctx context.Context, device string, msgs []DarkPay
 	defer darkpayMu.Unlock()
 	sort.SliceStable(msgs, func(i, j int) bool { return msgs[i].Date < msgs[j].Date })
 	cfg := s.DarkPayConfig(ctx)
+	woke := false
+	if !cfg.Strict {
+		woke = s.darkpayReleaseHeld(ctx)
+	}
 	var paired int64 // when this phone's pairing code was made
 	_ = s.ro.QueryRowContext(ctx, `SELECT created_unix FROM darkpay_devices WHERE id=?`, device).Scan(&paired)
-	n, woke := 0, false
+	n := 0
 	for _, m := range msgs {
 		if len(m.Body) > 2000 || len(m.Sender) > 100 {
 			continue
@@ -717,9 +740,9 @@ func (s *Store) DarkPayIngest(ctx context.Context, device string, msgs []DarkPay
 		switch state {
 		case "ignored":
 		case "history":
-			s.setDarkPayAnchor(ctx, darkpayAnchor{Balance: bal, SMS: id})
+			s.setDarkPayAnchor(ctx, darkpayAnchor{Balance: bal, SMS: id, At: m.Date / 1000})
 		default:
-			if s.darkpayProcess(ctx, id) {
+			if s.darkpayProcess(ctx, id, cfg.Strict) {
 				woke = true
 			}
 		}
@@ -734,8 +757,10 @@ func (s *Store) DarkPayIngest(ctx context.Context, device string, msgs []DarkPay
 
 // darkpayProcess places one new transaction message: chain check, then a
 // deposit pays its invoice, waits for the owner, or stays unmatched. It
-// reports whether the bot has something to do.
-func (s *Store) darkpayProcess(ctx context.Context, id int64) bool {
+// reports whether the bot has something to do. Not strict, a message the
+// bank's wording calls a deposit is trusted whatever its balance, and the
+// anchor follows the newest message so the chain shown stays meaningful.
+func (s *Store) darkpayProcess(ctx context.Context, id int64, strict bool) bool {
 	m, err := s.DarkPaySMSByID(ctx, id)
 	if err != nil {
 		return false
@@ -750,17 +775,23 @@ func (s *Store) darkpayProcess(ctx context.Context, id int64) bool {
 			chain, m.Kind = "ok", "out"
 		}
 	}
-	if m.Kind == "" {
+	known := m.Kind != ""
+	if !known {
 		m.Kind = "in" // unknown wording and no chain: treat as a deposit, which waits for the owner
 	}
-	if chain == "ok" {
-		s.setDarkPayAnchor(ctx, darkpayAnchor{Balance: m.Balance, SMS: m.ID})
+	switch {
+	case chain == "ok":
+		s.setDarkPayAnchor(ctx, darkpayAnchor{Balance: m.Balance, SMS: m.ID, At: m.SMSUnix})
+	case !strict && known && (!have || m.SMSUnix >= a.At):
+		s.setDarkPayAnchor(ctx, darkpayAnchor{Balance: m.Balance, SMS: m.ID, At: m.SMSUnix})
 	}
-	return s.darkpayPlace(ctx, m, chain)
+	return s.darkpayPlace(ctx, m, chain, chain == "ok" || (!strict && known))
 }
 
-// darkpayPlace sets a message's state from its chain verdict.
-func (s *Store) darkpayPlace(ctx context.Context, m DarkPaySMS, chain string) bool {
+// darkpayPlace sets a message's state: a deposit that is trusted (by the
+// chain, or by its wording when not strict) pays the invoice of its exact
+// amount; one that is not waits for the owner.
+func (s *Store) darkpayPlace(ctx context.Context, m DarkPaySMS, chain string, trusted bool) bool {
 	if m.Kind == "out" {
 		_, _ = s.db.ExecContext(ctx, `UPDATE darkpay_sms SET kind='out', chain=?, state='out' WHERE id=?`, chain, m.ID)
 		return false
@@ -772,7 +803,7 @@ func (s *Store) darkpayPlace(ctx context.Context, m DarkPaySMS, chain string) bo
 	}
 	state := "unmatched"
 	switch {
-	case inv != 0 && chain == "ok":
+	case inv != 0 && trusted:
 		state = "matched"
 	case inv != 0:
 		state = "held"
@@ -782,6 +813,33 @@ func (s *Store) darkpayPlace(ctx context.Context, m DarkPaySMS, chain string) bo
 		return s.darkpayMarkPaid(ctx, inv, m, "auto")
 	}
 	return true // the owner hears about it
+}
+
+// darkpayReleaseHeld pays the deposits that wait only because their balance
+// did not follow (strict was on, or an older version held them), now that
+// strict is off. A message whose wording does not say deposit keeps
+// waiting. Call with darkpayMu held.
+func (s *Store) darkpayReleaseHeld(ctx context.Context) bool {
+	held, _ := s.DarkPayMessages(ctx, "held", 100)
+	woke := false
+	for _, m := range held {
+		if kind, _, _, ok := parseBankSMS(m.Body); !ok || kind != "in" || m.Invoice == 0 {
+			continue
+		}
+		r, err := s.db.ExecContext(ctx, `UPDATE darkpay_sms SET state='matched', note='released' WHERE id=? AND state='held'`, m.ID)
+		if err != nil {
+			continue
+		}
+		if k, _ := r.RowsAffected(); k != 1 {
+			continue
+		}
+		if s.darkpayMarkPaid(ctx, m.Invoice, m, "auto") {
+			woke = true
+		} else {
+			_, _ = s.db.ExecContext(ctx, `UPDATE darkpay_sms SET state='held', note='' WHERE id=?`, m.ID) // its invoice is closed: the owner decides
+		}
+	}
+	return woke
 }
 
 // darkpayMarkPaid records that a deposit paid an invoice; the bot then
@@ -831,7 +889,7 @@ func (s *Store) darkpayRechain(ctx context.Context, from DarkPaySMS) {
 		}
 		m.Kind = kind
 		if m.State == "held" || m.State == "unmatched" || m.State == "out" {
-			s.darkpayPlace(ctx, m, "ok")
+			s.darkpayPlace(ctx, m, "ok", true)
 		} else {
 			_, _ = s.db.ExecContext(ctx, `UPDATE darkpay_sms SET chain='ok' WHERE id=?`, m.ID)
 		}

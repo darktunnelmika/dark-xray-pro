@@ -117,6 +117,11 @@ func TestDarkPayBotOrderDelivered(t *testing.T) {
 func TestDarkPayBotTopupAndHeldDeposit(t *testing.T) {
 	s, dev := darkpayStore(t)
 	ctx := context.Background()
+	c := s.DarkPayConfig(ctx)
+	c.Strict = true // the balance check holds a deposit off the chain
+	if err := s.PutDarkPayConfig(ctx, c); err != nil {
+		t.Fatal(err)
+	}
 	api := &fakeAPI{}
 	b := &Bot{Store: s, API: api, Owners: map[int64]bool{ownerID: true}, SubBase: "https://sub.example", Now: time.Now, Logf: t.Logf}
 	b.Tick(ctx)
@@ -298,5 +303,30 @@ func TestDarkPayCommand(t *testing.T) {
 	card = find(t, api.take(), ownerID, "⚡️ DarkPay")
 	if !strings.Contains(card.text, "فاکتور باز: ۰") || !strings.Contains(card.text, "امروز: ۱ پرداخت") {
 		t.Fatalf("card after %q", card.text)
+	}
+}
+
+// By default a deposit whose balance does not follow (an in-app payment sent
+// no SMS) still pays at once.
+func TestDarkPayBotDepositOffChainPays(t *testing.T) {
+	s, dev := darkpayStore(t)
+	ctx := context.Background()
+	api := &fakeAPI{}
+	b := &Bot{Store: s, API: api, Owners: map[int64]bool{ownerID: true}, SubBase: "https://sub.example", Now: time.Now, Logf: t.Logf}
+	b.Tick(ctx)
+	b.Handle(ctx, msg(buyerID, "/start"))
+	b.Handle(ctx, cb(buyerID, "tamt:200000"))
+	api.take()
+	i, _ := s.DarkPayLatest(ctx, "t:1")
+	if _, err := s.DarkPayIngest(ctx, dev, []hubcore.DarkPaySMSIn{{Sender: "Blu", Body: bluDeposit(i.Rial(), 50_000_000), Date: time.Now().UnixMilli()}}, false); err != nil {
+		t.Fatal(err)
+	}
+	b.Tick(ctx)
+	out := api.take()
+	find(t, out, buyerID, "شارژ شد")
+	for _, m := range out {
+		if m.chat == ownerID && strings.Contains(m.text, "منتظر شما") {
+			t.Fatalf("the owner was asked: %q", m.text)
+		}
 	}
 }

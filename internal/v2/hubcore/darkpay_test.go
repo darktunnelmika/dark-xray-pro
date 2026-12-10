@@ -104,10 +104,22 @@ func TestDarkPaySignature(t *testing.T) {
 	}
 }
 
+// darkpayStrict turns the balance check on (a deposit off the chain waits).
+func darkpayStrict(t *testing.T, s *Store, on bool) {
+	t.Helper()
+	ctx := context.Background()
+	c := s.DarkPayConfig(ctx)
+	c.Strict = on
+	if err := s.PutDarkPayConfig(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestDarkPayMatchesExactAmountWithBalanceChain(t *testing.T) {
 	s, now := newStore(t)
 	ctx := context.Background()
 	dev, _ := darkpayReady(t, s)
+	darkpayStrict(t, s, true)
 
 	a, err := s.DarkPayInvoiceFor(ctx, "o:1", 2000, "30GB", 200_000)
 	if err != nil {
@@ -189,6 +201,7 @@ func TestDarkPayMissedMessageAndOwnerConfirm(t *testing.T) {
 	s, now := newStore(t)
 	ctx := context.Background()
 	dev, _ := darkpayReady(t, s)
+	darkpayStrict(t, s, true)
 	ms := now.UnixMilli()
 	_, _ = s.DarkPayIngest(ctx, dev, []DarkPaySMSIn{{Sender: "+98900", Body: bluOut("1,000", "5,000,000"), Date: ms - 1000}}, true)
 	a, _ := s.DarkPayInvoiceFor(ctx, "t:7", 3000, "wallet", 100_000)
@@ -481,5 +494,82 @@ func TestDarkPayPowerAndSummary(t *testing.T) {
 	}
 	if _, ok := s.DarkPaySummaryDue(ctx); ok {
 		t.Fatal("summary twice")
+	}
+}
+
+// Not strict (the default): an exact deposit pays whatever the balance says —
+// in-app payments and fees send no SMS, and messages come out of order.
+func TestDarkPayNotStrict(t *testing.T) {
+	s, now := newStore(t)
+	ctx := context.Background()
+	dev, _ := darkpayReady(t, s)
+	if s.DarkPayConfig(ctx).Strict {
+		t.Fatal("strict is on by default")
+	}
+	ms := now.UnixMilli()
+	in := func(rial, bal int64, at int64) {
+		t.Helper()
+		if _, err := s.DarkPayIngest(ctx, dev, []DarkPaySMSIn{{Sender: "+98900", Body: bluIn(groupThousands(rial), groupThousands(bal)), Date: at}}, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	state := func(id int64) string {
+		i, _ := s.DarkPayInvoiceByID(ctx, id)
+		return i.State
+	}
+	_, _ = s.DarkPayIngest(ctx, dev, []DarkPaySMSIn{{Sender: "+98900", Body: bluOut("1,000", "50,000,000"), Date: ms - 60000}}, true)
+	a, _ := s.DarkPayInvoiceFor(ctx, "o:1", 1, "a", 120_000)
+	b, _ := s.DarkPayInvoiceFor(ctx, "o:2", 2, "b", 120_000)
+	c, _ := s.DarkPayInvoiceFor(ctx, "o:3", 3, "c", 120_000)
+	d, _ := s.DarkPayInvoiceFor(ctx, "o:4", 4, "d", 120_000)
+
+	// An in-app payment of 36,621 rial sent no SMS: the next deposit does not
+	// follow the last balance, and still pays.
+	bal := int64(50_000_000) - 36_621 + a.Rial()
+	in(a.Rial(), bal, ms)
+	if state(a.ID) != "paid" {
+		t.Fatalf("a: %s", state(a.ID))
+	}
+	// Two deposits whose messages arrive in the wrong order: both pay, and
+	// the anchor stays on the newer one.
+	in(c.Rial(), bal+b.Rial()+c.Rial(), ms+20_000)
+	in(b.Rial(), bal+b.Rial(), ms+10_000)
+	if state(b.ID) != "paid" || state(c.ID) != "paid" {
+		t.Fatalf("b %s, c %s", state(b.ID), state(c.ID))
+	}
+	if an, _ := s.darkpayAnchor(ctx); an.Balance != bal+b.Rial()+c.Rial() {
+		t.Fatalf("anchor %+v", an)
+	}
+	// A withdrawal of d's amount pays nothing.
+	_, _ = s.DarkPayIngest(ctx, dev, []DarkPaySMSIn{{Sender: "+98900", Body: bluOut(groupThousands(d.Rial()), "1,000"), Date: ms + 30_000}}, false)
+	if state(d.ID) != "open" {
+		t.Fatalf("a withdrawal paid d: %s", state(d.ID))
+	}
+	// A message whose wording says neither deposit nor withdrawal, off the
+	// chain, waits for the owner.
+	odd := "بلو\nعلی عزیز، " + groupThousands(d.Rial()) + " ریال\nموجودی: 7,000,000 ریال"
+	_, _ = s.DarkPayIngest(ctx, dev, []DarkPaySMSIn{{Sender: "+98900", Body: odd, Date: ms + 40_000}}, false)
+	if n := s.DarkPayNotices(ctx); state(d.ID) != "open" || len(n) != 1 || n[0].State != "held" {
+		t.Fatalf("unknown wording: d %s, notices %+v", state(d.ID), n)
+	}
+
+	// Held under strict, paid when strict is turned off.
+	e, _ := s.DarkPayInvoiceFor(ctx, "o:5", 5, "e", 120_000)
+	darkpayStrict(t, s, true)
+	in(e.Rial(), 999_999_999, ms+50_000)
+	if state(e.ID) != "open" {
+		t.Fatalf("strict: e %s", state(e.ID))
+	}
+	darkpayStrict(t, s, false)
+	if state(e.ID) != "paid" {
+		t.Fatalf("e after strict off: %s", state(e.ID))
+	}
+	if state(d.ID) != "open" {
+		t.Fatal("the unknown wording was released too")
+	}
+	for _, i := range s.DarkPayTake(ctx) {
+		if i.How != "auto" {
+			t.Fatalf("how %+v", i)
+		}
 	}
 }

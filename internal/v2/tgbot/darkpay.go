@@ -207,14 +207,18 @@ func (b *Bot) darkpayNotice(ctx context.Context, m hubcore.DarkPaySMS) {
 func (b *Bot) darkpayNoticeMsg(ctx context.Context, m hubcore.DarkPaySMS) (string, *Keyboard) {
 	id := strconv.FormatInt(m.ID, 10)
 	when := clockFa(time.Unix(m.SMSUnix, 0))
+	strict := b.Store.DarkPayConfig(ctx).Strict
 	if m.State == "held" {
+		why := "مبلغ با یک فاکتور جور است، ولی موجودی این پیامک با پیامک‌های قبلی نمی‌خواند: یا پیامکی جا افتاده یا پیامک جعلی است. در اپ بانک نگاه کنید؛ اگر این واریز واقعاً آمده «واقعی است» را بزنید."
+		if !strict {
+			why = "مبلغ با یک فاکتور جور است، ولی از متن پیامک معلوم نیست واریز است یا برداشت. در اپ بانک نگاه کنید؛ اگر این واریز واقعاً آمده «واقعی است» را بزنید."
+		}
 		what := ""
 		if i, err := b.Store.DarkPayInvoiceByID(ctx, m.Invoice); err == nil {
 			what = esc(i.Title) + " · " + person(b.Store.TgName(ctx, i.Chat), "", i.Chat)
 		}
 		return notice("⚠️ DarkPay · واریز منتظر شما", fact("💰", "مبلغ", "<b>"+faMoney(m.Toman())+" تومان</b> · "+when), fact("🧾", "جور با", what),
-				fact("🏦", "موجودی در پیامک", faMoney(m.Balance/10)+" تومان"),
-				tip("مبلغ با یک فاکتور جور است، ولی موجودی این پیامک با پیامک‌های قبلی نمی‌خواند: یا پیامکی جا افتاده یا پیامک جعلی است. در اپ بانک نگاه کنید؛ اگر این واریز واقعاً آمده «واقعی است» را بزنید.")),
+				tip(why)),
 			&Keyboard{Rows: [][]Button{row(cbBtn("✅ واقعی است، تحویل بده", "dpa:"+id), cbBtn("❌ نیامده / جعلی", "dpr:"+id))}}
 	}
 	kb := &Keyboard{}
@@ -226,7 +230,7 @@ func (b *Bot) darkpayNoticeMsg(ctx context.Context, m hubcore.DarkPaySMS) (strin
 		kb.Rows = append(kb.Rows, row(cbBtn("👛 به کیف پول "+dpName(sug[0].Name, sug[0].Chat), fmt.Sprintf("dpw:%s:%d", id, sug[0].Chat))))
 	}
 	last := row(cbBtn("✔️ بررسی شد", "dpd:"+id))
-	if m.Chain != "ok" {
+	if strict && m.Chain != "ok" {
 		last = append(last, cbBtn("✅ پیامک واقعی است", "dpa:"+id))
 	}
 	kb.Rows = append(kb.Rows, last)
