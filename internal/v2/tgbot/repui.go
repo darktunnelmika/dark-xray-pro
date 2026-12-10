@@ -179,7 +179,7 @@ func (b *Bot) repHome(ctx context.Context, chat int64, rep, role string) {
 	if len(r3) > 0 {
 		kb.Rows = append(kb.Rows, r3)
 	}
-	if repCan(role, "shop") && !b.Store.IsSubSeller(ctx, rep) {
+	if repCan(role, "shop") { // every panel, a sub-seller too, runs its own trial
 		kb.Rows = append(kb.Rows, []Button{repBtn("🎁 تست رایگان", "trial")})
 	}
 	if btn, ok := b.repSaleButton(ctx, chat); ok {

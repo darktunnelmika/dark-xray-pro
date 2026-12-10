@@ -169,7 +169,7 @@ func (s *Store) subAccount(ctx context.Context, c Client, u Usage) sub.Account {
 	if c.VolumeBytes >= 0 {
 		total = gbText(c.VolumeBytes)
 	}
-	acc.Vars = map[string]string{"email": name, "used": gbText(u.Up + u.Down), "left": gbText(left), "total": total, "days": days}
+	acc.Vars = map[string]string{"email": name, "used": gbText(u.Up + u.Down), "left": gbText(left), "total": total, "days": days, "title": set.Title}
 	if set.Fragment {
 		acc.Fragment = &sub.Fragment{Length: set.FragmentLength, Interval: set.FragmentInterval, Noise: set.Noise}
 	}

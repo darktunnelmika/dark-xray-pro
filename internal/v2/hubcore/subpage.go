@@ -180,7 +180,7 @@ FROM clients c LEFT JOIN client_usage cu ON cu.email=c.email WHERE c.email=?`, e
 	if _, ok := tenantOfRep(seller); ok {
 		bot = "" // a connected shop's customers are never sent to the panel's bots
 	}
-	if s.IsSubSeller(ctx, seller) {
+	if s.IsSubSeller(ctx, seller) || s.soldByOf(ctx, seller) != "" {
 		d.Seller = true // the support button reads "message the seller" (see brandFor)
 	}
 	if bot != "" && botNameRE.MatchString(bot) {

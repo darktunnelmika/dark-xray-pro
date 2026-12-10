@@ -16,9 +16,10 @@ import (
 // shows it and links there.
 
 // repInScope reports whether a reseller is managed in this bot: any of them
-// in the main bot; the reseller itself and its sub-sellers in its own bot.
+// in the main bot; in its own bot the reseller itself, its sub-sellers and
+// the free-standing panels it sold.
 func (b *Bot) repInScope(ctx context.Context, rep string) bool {
-	return b.Seller == "" || rep == b.Seller || b.Store.IsSellerOf(ctx, b.Seller, rep)
+	return b.Seller == "" || rep == b.Seller || b.Store.SoldPanelOf(ctx, b.Seller, rep)
 }
 
 // repRole is the panel this chat works on in this bot and its role there:

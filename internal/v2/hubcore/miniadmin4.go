@@ -28,12 +28,11 @@ func registerMiniAdmin4(mux *http.ServeMux, s *Store,
 		sub := !m.Owner && s.IsSubSeller(ctx, m.Seller)
 		out := map[string]any{"welcome": s.Welcome(ctx, m.Seller), "shop_text": s.ShopText(ctx, m.Seller), "join": s.JoinPolicy(ctx, m.Seller),
 			"owner": m.Owner, "sub_seller": sub, "theme": s.Setting(ctx, "theme:"+m.Seller)}
-		if !sub {
-			out["trial"] = s.TrialPolicyFor(ctx, m.Seller)
-		}
+		out["trial"] = s.TrialPolicyFor(ctx, m.Seller) // every panel runs its own free trial
 		if !m.Owner {
 			b := s.RepBrand(ctx, m.Seller)
-			out["brand"] = map[string]string{"title": b.Title, "announce": b.Announce, "accent": b.Accent, "telegram": b.Telegram, "support_url": b.SupportURL, "logo": b.Logo}
+			out["brand"] = map[string]string{"title": b.Title, "announce": b.Announce, "accent": b.Accent, "telegram": b.Telegram, "support_url": b.SupportURL, "logo": b.Logo,
+				"remark_template": b.RemarkTemplate}
 		}
 		reply(w, out, nil)
 	})
@@ -54,7 +53,8 @@ func registerMiniAdmin4(mux *http.ServeMux, s *Store,
 				Accent     string  `json:"accent"`
 				Telegram   string  `json:"telegram"`
 				SupportURL string  `json:"support_url"`
-				Logo       *string `json:"logo"` // nil = keep, "" = remove
+				Logo       *string `json:"logo"`            // nil = keep, "" = remove
+				Remark     *string `json:"remark_template"` // config names; nil = keep
 			} `json:"brand"`
 		}
 		if !read(w, r, &in) {
@@ -104,6 +104,9 @@ func registerMiniAdmin4(mux *http.ServeMux, s *Store,
 			b.Title, b.Announce, b.Accent, b.Telegram, b.SupportURL = in.Brand.Title, in.Brand.Announce, strings.ToLower(strings.TrimSpace(in.Brand.Accent)), in.Brand.Telegram, in.Brand.SupportURL
 			if in.Brand.Logo != nil {
 				b.Logo = *in.Brand.Logo
+			}
+			if in.Brand.Remark != nil {
+				b.RemarkTemplate = *in.Brand.Remark
 			}
 			if err := s.PutRepBrand(ctx, m.Seller, b); err != nil {
 				miniErr(w, err)

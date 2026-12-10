@@ -19,6 +19,7 @@ const MIC = {
   gauge: "M12 14l4-4M3.34 19a10 10 0 1 1 17.32 0",
   note: "M4 4h16v16H4zM8 9h8M8 13h6",
   grid: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
+  pen: "M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z",
 };
 Object.assign(IC, MIC); // btn() takes icon names from IC
 const mic = (k) => icon(IC[k]);
@@ -273,6 +274,7 @@ async function userSheet(name) {
       can("edit") ? btn(c.enabled ? "خاموش" : "روشن", "", () => { close(); setMany([c.name], c.enabled ? "off" : "on"); }, "power") : null,
       can("edit") ? btn("سقف روزانه", "", () => { close(); dailySheet(c); }, "gauge") : null,
       can("edit") ? btn("یادداشت", "", () => { close(); noteSheet(c); }, "note") : null,
+      can("edit") ? btn("تغییر نام", "", () => { close(); renameSheet(c); }, "pen") : null,
       can("delete") ? btn("حذف", "danger", () => { close(); confirmDelete([c.name]); }, "trash") : null));
 }
 
@@ -281,6 +283,23 @@ function dailySheet(c) {
   const close = sheet(h("h2", {}, "سقف مصرف روزانه"), h("p", { class: "muted small" }, "با رسیدن به سقف، کانفیگ تا شروع روز بعد (۳:۳۰ بامداد) قطع می‌شود."),
     h("label", { class: "field" }, h("span", {}, "گیگ در روز"), v),
     btn("ذخیره", "primary block", () => { close(); setMany([c.name], "daily", { daily_gb: Math.max(0, +v.value || 0) }); }, "check"));
+}
+// renameSheet: a new name for a client; its link and configs keep working.
+function renameSheet(c) {
+  const v = h("input", { class: "ltr", value: c.name, maxlength: "64", autocapitalize: "off", autocorrect: "off", spellcheck: "false" });
+  const go = btn("ذخیره", "primary block", async () => {
+    const name = v.value.trim().toLowerCase();
+    if (!name || name === c.name) { close(); return; }
+    go.disabled = true;
+    try {
+      await api("POST", "m/rename", { email: c.name, name });
+      close(); haptic("success"); toast("اسم عوض شد"); await mLoad();
+    } catch (e) { go.disabled = false; haptic("error"); toast(e.message); }
+  }, "check");
+  const close = sheet(h("h2", {}, "تغییر نام کاربر"),
+    h("p", { class: "muted small" }, "لینک ساب و کانفیگ‌های مشتری عوض نمی‌شوند و بدون کار اضافه کار می‌کنند."),
+    h("label", { class: "field" }, h("span", {}, "اسم تازه (حروف کوچک انگلیسی، عدد و . _ -)"), v), go);
+  setTimeout(() => v.focus(), 250);
 }
 function noteSheet(c) {
   const v = h("input", { value: c.note || "", maxlength: "200", placeholder: "مثلاً اسم یا شمارهٔ مشتری" });

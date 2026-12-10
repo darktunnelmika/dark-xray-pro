@@ -217,14 +217,14 @@ func (s *Store) HubPanels(ctx context.Context, chat int64, seller string) []HubP
 }
 
 // inBotScope is which panels a bot (seller "" = the main bot) manages: all in
-// the main bot; the reseller itself and its sub-sellers in its own bot.
+// the main bot; in a reseller's own bot the reseller itself, its sub-sellers
+// and the free-standing panels it sold (SoldPanelOf).
 func (s *Store) inBotScope(ctx context.Context, seller string) func(string) bool {
 	return func(rep string) bool {
 		if seller == "" || rep == seller {
 			return true
 		}
-		var parent string
-		return s.ro.QueryRowContext(ctx, `SELECT parent_id FROM reps WHERE id=?`, rep).Scan(&parent) == nil && parent == seller
+		return s.SoldPanelOf(ctx, seller, rep)
 	}
 }
 

@@ -721,6 +721,43 @@ func registerMiniAdmin(mux *http.ServeMux, s *Store, base func(*http.Request) st
 		}
 		reply(w, map[string]any{"done": done, "refund": refund}, nil)
 	})
+	// A client's new name (rename.go): usage, orders and Telegram links move
+	// with it, and its subscription link and configs keep working.
+	mux.HandleFunc("POST /app/api/m/rename", func(w http.ResponseWriter, r *http.Request) {
+		m, ok := mgr(w, r)
+		if !ok || deny(w, m, "edit") {
+			return
+		}
+		var in struct {
+			Email string `json:"email"`
+			Name  string `json:"name"`
+		}
+		if !read(w, r, &in) {
+			return
+		}
+		ctx := r.Context()
+		c, mine := s.mgrOwns(ctx, m, in.Email)
+		if !mine {
+			http.NotFound(w, r)
+			return
+		}
+		name := strings.ToLower(strings.TrimSpace(in.Name))
+		if !miniNameRE.MatchString(name) {
+			http.Error(w, "نام فقط حروف کوچک انگلیسی، عدد و . _ - باشد.", http.StatusBadRequest)
+			return
+		}
+		if !m.Owner {
+			if pol, err := s.RepPolicyOf(ctx, m.Seller); err == nil && pol.DenyEdit {
+				http.Error(w, "تغییر کاربرها برای این پنل بسته است.", http.StatusForbidden)
+				return
+			}
+		}
+		if err := s.RenameClient(ctx, c.Email, name); err != nil {
+			fail(w, err)
+			return
+		}
+		reply(w, map[string]any{"name": name}, nil)
+	})
 	// Orders and wallet top-ups waiting for the seller, with their receipts.
 	mux.HandleFunc("GET /app/api/m/inbox", func(w http.ResponseWriter, r *http.Request) {
 		m, ok := mgr(w, r)

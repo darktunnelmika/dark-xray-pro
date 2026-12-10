@@ -149,8 +149,8 @@ func (s *Store) PutTrialPolicy(ctx context.Context, p TrialPolicy) error {
 }
 
 // PutTrialPolicyFor saves a seller's trial. A reseller's trial is a volume
-// client charged to the reseller's credit, so it has a volume and whole days;
-// sub-sellers sell only their reseller's plans and have no trial.
+// client charged to the reseller's own credit, so it has a volume; every
+// panel, a sub-seller too, runs its own.
 func (s *Store) PutTrialPolicyFor(ctx context.Context, seller string, p TrialPolicy) error {
 	if p.MB > 0 {
 		p.GB = 0 // one or the other
@@ -158,13 +158,8 @@ func (s *Store) PutTrialPolicyFor(ctx context.Context, seller string, p TrialPol
 	if p.GB < 0 || p.GB > 1000 || p.MB < 0 || p.MB > 1000*1024 || p.Hours < 1 || p.Hours > 24*30 || p.MaxIPs < 0 {
 		return fmt.Errorf("%w: trial is 0-1000 GB for 1-720 hours", ErrInvalid)
 	}
-	if seller != "" {
-		if s.IsSubSeller(ctx, seller) {
-			return fmt.Errorf("%w: sub-sellers have no free trial", ErrPolicy)
-		}
-		if p.Bytes() < 0 {
-			return fmt.Errorf("%w: a reseller's trial needs a volume", ErrInvalid)
-		}
+	if seller != "" && p.Bytes() < 0 {
+		return fmt.Errorf("%w: a reseller's trial needs a volume", ErrInvalid)
 	}
 	if p.Enabled && len(p.Inbounds) == 0 {
 		p.Inbounds = s.SellerInbounds(ctx, seller)
@@ -601,6 +596,10 @@ SELECT '',?,?,?,'gift',?,'invited customer bought' WHERE NOT EXISTS (SELECT 1 FR
 
 var ErrTrialUsed = errors.New("the free trial was already used")
 
+// trialClaim marks the context of a free trial being made for a reseller's
+// customer: it is no sale, so a sub-seller's plan list does not apply.
+type trialClaim struct{}
+
 // ClaimTrial creates the one free trial a Telegram account gets from a
 // seller ("" = the owner). A reseller's trial is that reseller's own client,
 // charged to their credit like any client they create.
@@ -637,7 +636,7 @@ func (s *Store) ClaimTrial(ctx context.Context, seller string, chat int64) (stri
 		if _, err := s.db.ExecContext(ctx, `INSERT INTO trial_claims(seller,chat_id,email,unix) VALUES(?,?,?,?)`, seller, chat, email, now); err != nil {
 			return "", ErrTrialUsed
 		}
-		if err := s.RepPutClient(ctx, "trial", seller, c, "volume"); err != nil {
+		if err := s.RepPutClient(context.WithValue(ctx, trialClaim{}, true), "trial", seller, c, "volume"); err != nil {
 			_, _ = s.db.ExecContext(ctx, `DELETE FROM trial_claims WHERE seller=? AND chat_id=?`, seller, chat)
 			return "", err
 		}

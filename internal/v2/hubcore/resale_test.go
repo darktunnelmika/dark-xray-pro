@@ -85,8 +85,9 @@ func TestResaleWalletBillsAndLock(t *testing.T) {
 	if err != nil || res.Bill == 0 {
 		t.Fatal("billed", res, err)
 	}
-	if !s.IsSellerOf(ctx, "ali", "cust-one") || s.RepCredit(ctx, "cust-one") != 1024<<30 || s.RepCredit(ctx, "ali") != 100<<30 {
-		t.Fatal("the sold panel is ali's sub-seller with the package credit; ali's own credit is untouched")
+	if s.IsSubSeller(ctx, "cust-one") || s.SellerOfPanel(ctx, "cust-one") != "ali" || !s.SoldPanelOf(ctx, "ali", "cust-one") ||
+		s.RepCredit(ctx, "cust-one") != 1024<<30 || s.RepCredit(ctx, "ali") != 100<<30 {
+		t.Fatal("the sold panel is free-standing, topped up from ali, with the package credit; ali's own credit is untouched")
 	}
 	// A second sale while a bill is open needs the wallet.
 	o2 := order(902, "cust-two")
@@ -162,7 +163,7 @@ func TestResellerSellsFromItsPanel(t *testing.T) {
 	}
 	_, _, _ = s.RepWalletAdjust(ctx, "owner", "ali", 3_000_000, "")
 	res, err := s.SellPanel(ctx, "ali", "ali", "", "shop-x", "Shop X", "tb")
-	if err != nil || res.Password == "" || !s.IsSellerOf(ctx, "ali", "shop-x") || s.RepCredit(ctx, "shop-x") != 1024<<30 {
+	if err != nil || res.Password == "" || s.IsSubSeller(ctx, "shop-x") || s.SellerOfPanel(ctx, "shop-x") != "ali" || s.RepCredit(ctx, "shop-x") != 1024<<30 {
 		t.Fatal("sold", res, err)
 	}
 	if _, err := s.SellPanel(ctx, "ali", "ali", "shop-x", "", "", "tb"); err != nil || s.RepCredit(ctx, "shop-x") != 2048<<30 || s.RepWallet(ctx, "ali") != 400_000 {

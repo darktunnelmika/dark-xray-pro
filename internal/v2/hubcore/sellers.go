@@ -35,6 +35,20 @@ func (s *Store) IsSellerOf(ctx context.Context, parent, child string) bool {
 	return err == nil && parent != "" && p == parent
 }
 
+// SoldPanelOf reports whether panel is one seller sold or looks after: a
+// sub-seller of it, or a free-standing panel topped up from its bot
+// (reps.sold_by, soldby.go).
+func (s *Store) SoldPanelOf(ctx context.Context, seller, panel string) bool {
+	if seller == "" || panel == "" || panel == seller {
+		return false
+	}
+	var parent, soldBy string
+	if s.ro.QueryRowContext(ctx, `SELECT parent_id, sold_by FROM reps WHERE id=?`, panel).Scan(&parent, &soldBy) != nil {
+		return false
+	}
+	return parent == seller || (parent == "" && soldBy == seller)
+}
+
 // PutSeller creates or edits a sub-seller of parent, with an optional login.
 func (s *Store) PutSeller(ctx context.Context, parent string, r Rep, user, pass string) error {
 	if !idRE.MatchString(r.ID) || r.ID == parent {

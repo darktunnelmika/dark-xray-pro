@@ -107,9 +107,10 @@ func (s *Store) brandFor(ctx context.Context, email string) (SubSettings, string
 	base := ""
 	chain := s.repChain(ctx, email)
 	if len(chain) == 1 {
-		if _, ok := tenantOfRep(chain[0]); ok {
-			// A connected shop's customers see only the shop's own look:
-			// nothing of the panel's title, notice, support or style.
+		if _, ok := tenantOfRep(chain[0]); ok || s.soldByOf(ctx, chain[0]) != "" {
+			// A connected shop's customers, and those of a panel a reseller
+			// sold, see only that shop's own look: nothing of the panel's
+			// title, notice, support or style (as a sub-seller's, below).
 			set.Title, set.Announce, set.SupportURL, set.Accent, set.Logo = "", "", "", "", ""
 		}
 	}
@@ -140,10 +141,29 @@ func (s *Store) brandFor(ctx context.Context, email string) (SubSettings, string
 		}
 		pick(&set.Accent, b.Accent)
 		pick(&set.Logo, b.Logo)
-		pick(&set.RemarkTemplate, b.RemarkTemplate)
+		if b.RemarkTemplate != "" {
+			set.RemarkTemplate = withServerName(b.RemarkTemplate)
+		}
 		pick(&base, b.BaseURL)
 	}
 	return set, base
+}
+
+// withServerName keeps the server's name in a reseller's config names: a
+// template without {path} gets it at the end, so its customers always see
+// which server a config is. (The owner's own template is used as written.)
+func withServerName(tpl string) string {
+	if tpl = strings.TrimSpace(tpl); tpl == "" || strings.Contains(tpl, "{path}") {
+		return tpl
+	}
+	return tpl + " | {path}"
+}
+
+// soldByOf is the reseller a free-standing panel was sold by ("" for none).
+func (s *Store) soldByOf(ctx context.Context, repID string) string {
+	var soldBy string
+	_ = s.ro.QueryRowContext(ctx, `SELECT sold_by FROM reps WHERE id=? AND parent_id=''`, repID).Scan(&soldBy)
+	return soldBy
 }
 
 // IsSubSeller reports whether a reseller sits under another reseller.

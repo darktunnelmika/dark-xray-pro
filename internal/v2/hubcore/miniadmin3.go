@@ -241,7 +241,7 @@ func registerMiniAdmin3(mux *http.ServeMux, s *Store,
 			return
 		}
 		ctx := r.Context()
-		if !s.IsSellerOf(ctx, m.Seller, in.ID) {
+		if !s.SoldPanelOf(ctx, m.Seller, in.ID) {
 			miniErr(w, ErrNotFound)
 			return
 		}
@@ -282,12 +282,12 @@ func registerMiniAdmin3(mux *http.ServeMux, s *Store,
 			return
 		}
 		id := r.URL.Query().Get("id")
-		if !s.IsSellerOf(r.Context(), m.Seller, id) {
+		if !s.SoldPanelOf(r.Context(), m.Seller, id) {
 			miniErr(w, ErrNotFound)
 			return
 		}
 		b := s.RepBrand(r.Context(), id)
-		reply(w, map[string]string{"title": b.Title, "accent": b.Accent, "telegram": b.Telegram, "logo": b.Logo}, nil)
+		reply(w, map[string]string{"title": b.Title, "accent": b.Accent, "telegram": b.Telegram, "logo": b.Logo, "remark_template": b.RemarkTemplate}, nil)
 	})
 	mux.HandleFunc("POST /app/api/m/resale/brand", func(w http.ResponseWriter, r *http.Request) {
 		m, okm := mgr(w, r)
@@ -295,22 +295,26 @@ func registerMiniAdmin3(mux *http.ServeMux, s *Store,
 			return
 		}
 		var in struct {
-			ID       string `json:"id"`
-			Title    string `json:"title"`
-			Accent   string `json:"accent"`
-			Telegram string `json:"telegram"`
-			Logo     string `json:"logo"`
+			ID       string  `json:"id"`
+			Title    string  `json:"title"`
+			Accent   string  `json:"accent"`
+			Telegram string  `json:"telegram"`
+			Logo     string  `json:"logo"`
+			Remark   *string `json:"remark_template"` // config names; nil = keep
 		}
 		if !read(w, r, &in) {
 			return
 		}
 		ctx := r.Context()
-		if !s.IsSellerOf(ctx, m.Seller, in.ID) {
+		if !s.SoldPanelOf(ctx, m.Seller, in.ID) {
 			miniErr(w, ErrNotFound)
 			return
 		}
 		b := s.RepBrand(ctx, in.ID) // the notice, support link and address stay
 		b.Title, b.Accent, b.Telegram, b.Logo = in.Title, in.Accent, in.Telegram, in.Logo
+		if in.Remark != nil {
+			b.RemarkTemplate = *in.Remark
+		}
 		ok(w, s.PutRepBrand(ctx, in.ID, b))
 	})
 	mux.HandleFunc("POST /app/api/m/resale/bill", func(w http.ResponseWriter, r *http.Request) {

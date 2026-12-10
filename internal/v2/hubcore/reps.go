@@ -278,7 +278,7 @@ func (s *Store) RepPutClient(ctx context.Context, actor, repID string, c Client,
 	if err := checkPolicy(ctx, tx, repID, c, plan, isNew, now); err != nil {
 		return err
 	}
-	if isNew {
+	if isNew && ctx.Value(trialClaim{}) == nil { // a free trial is no plan sale
 		if err := s.subSellerPlan(ctx, repID, plan, c.VolumeBytes, termDays(c, now), c.MaxIPs, false); err != nil {
 			return err
 		}

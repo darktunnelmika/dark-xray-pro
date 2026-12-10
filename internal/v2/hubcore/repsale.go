@@ -205,7 +205,7 @@ func (s *Store) RepNameFree(ctx context.Context, name string) bool {
 // new panel under the username name; otherwise a top-up of that reseller.
 // An older order of the same chat that never got a receipt is dropped.
 // seller "" is the owner's sale; otherwise the reseller whose bot sells the
-// panel, as a sub-seller of its own, at its price.
+// panel at its price: a free-standing panel topped up from that bot.
 func (s *Store) CreateRepOrder(ctx context.Context, seller string, chat int64, buyerName, repID, name, pkgID string) (RepOrder, error) {
 	return s.createRepOrder(ctx, seller, chat, buyerName, repID, name, pkgID, false)
 }
@@ -385,14 +385,23 @@ func (s *Store) ApproveRepOrder(ctx context.Context, actor, seller string, id in
 		if name == "" {
 			name = o.RepID
 		}
-		var err error
-		if o.Seller != "" {
-			err = s.PutSeller(ctx, o.Seller, Rep{ID: o.RepID, Name: name, Enabled: true}, "", "")
-		} else {
-			err = s.PutRep(ctx, Rep{ID: o.RepID, Name: name, Enabled: true})
-		}
-		if err != nil {
+		// A panel sold in a reseller's bot is free-standing like one from the
+		// main bot (all features: its own plans, trial, codes, sales bot…);
+		// only its volume is bought from that reseller's bot (soldby.go).
+		if err := s.PutRep(ctx, Rep{ID: o.RepID, Name: name, Enabled: true}); err != nil {
 			return undo(err)
+		}
+		if o.Seller != "" {
+			if _, err := s.db.ExecContext(ctx, `UPDATE reps SET sold_by=? WHERE id=?`, o.Seller, o.RepID); err != nil {
+				_, _ = s.DeleteRep(ctx, o.RepID, false)
+				return undo(err)
+			}
+			// Its links start on its seller's own address, if it has one.
+			if base := s.RepBrand(ctx, o.Seller).BaseURL; base != "" {
+				b := s.RepBrand(ctx, o.RepID)
+				b.BaseURL = base
+				_ = s.PutRepBrand(ctx, o.RepID, b)
+			}
 		}
 		res.Password = randomHex(6)
 		if err := s.SetRepLogin(ctx, o.RepID, res.Password, o.RepID); err != nil {
@@ -425,15 +434,8 @@ func (s *Store) ApproveRepOrder(ctx context.Context, actor, seller string, id in
 	}
 	units := o.Terms.Units
 	if o.Kind == "new" {
-		// The package's settings are the new panel's settings (under a
-		// reseller: never looser than the reseller's own).
-		var err error
-		if o.Seller != "" {
-			err = s.SetSellerPolicy(ctx, o.Seller, o.RepID, o.Terms.Policy())
-		} else {
-			err = s.SetRepPolicy(ctx, o.RepID, o.Terms.Policy())
-		}
-		if err != nil {
+		// The package's settings are the new panel's settings.
+		if err := s.SetRepPolicy(ctx, o.RepID, o.Terms.Policy()); err != nil {
 			return res, fmt.Errorf("the panel %s was created but its settings were not applied: %w", o.RepID, err)
 		}
 		if pol, err := s.RepPolicyOf(ctx, o.RepID); err == nil && !pol.AllowUnlimited {

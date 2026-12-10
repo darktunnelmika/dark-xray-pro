@@ -748,6 +748,8 @@ async function soldBrandSheet(x) {
   const title = h("input", { value: b.title || "", maxlength: "80", placeholder: "اسم فروشگاه خریدار" });
   const accent = h("input", { type: "color", value: /^#[0-9a-f]{6}$/i.test(b.accent || "") ? b.accent : "#2de2e6" });
   const telegram = h("input", { class: "ltr", value: b.telegram ? "@" + b.telegram : "", placeholder: "@support_id" });
+  const remark = remarkField(b.remark_template, () => title.value.trim());
+  title.addEventListener("input", remark.redraw);
   const logoBox = h("div", { class: "row logo-row" });
   const drawLogo = () => logoBox.replaceChildren(
     logo ? h("img", { class: "brand-logo big", src: logo, alt: "" }) : h("span", { class: "muted small" }, "بدون لوگو"),
@@ -758,9 +760,9 @@ async function soldBrandSheet(x) {
   drawLogo();
   const close = sheet(h("h2", {}, "برند پنل ", h("span", { class: "ltr" }, x.login || x.id)),
     h("p", { class: "muted small" }, "مشتری‌های این پنل همین اسم و لوگو را در ربات، مینی‌اپ و لینک ساب می‌بینند. خریدار بعداً خودش هم می‌تواند عوضش کند."),
-    field("اسم فروشگاه", title), logoBox, field("رنگ اصلی", accent), field("آیدی پشتیبانی", telegram),
+    field("اسم فروشگاه", title), logoBox, field("رنگ اصلی", accent), field("آیدی پشتیبانی", telegram), remark.node,
     btn("ذخیره", "primary block", async () => {
-      try { await api("POST", "m/resale/brand", { id: x.id, title: title.value.trim(), accent: accent.value, telegram: telegram.value.trim(), logo }); close(); haptic("success"); toast("ذخیره شد"); } catch (e) { toast(e.message); }
+      try { await api("POST", "m/resale/brand", { id: x.id, title: title.value.trim(), accent: accent.value, telegram: telegram.value.trim(), logo, remark_template: remark.value() }); close(); haptic("success"); toast("ذخیره شد"); } catch (e) { toast(e.message); }
     }, "check"));
 }
 
@@ -1255,12 +1257,46 @@ async function suggestPlans() {
     await mLoad("setup");
   } catch (e) { toast(e.message); }
 }
+// remarkField: how a shop's configs are named in its customers' apps. The
+// server's name ({path}) always stays: the hub adds it when a name lacks it.
+function remarkField(cur, shopName) {
+  const presets = [
+    ["", "فقط اسم سرور"],
+    ["{title} | {path}", "اسم فروشگاه + سرور"],
+    ["{path} | {left}", "سرور + حجم باقی‌مانده"],
+    ["{path} | {days} روز", "سرور + روزهای باقی‌مانده"],
+    ["{title} | {path} | {left}", "فروشگاه + سرور + حجم باقی‌مانده"],
+  ];
+  cur = (cur || "").trim();
+  const known = presets.some(([v]) => v === cur);
+  const sel = h("select", { "aria-label": "اسم کانفیگ‌ها" },
+    ...presets.map(([v, t]) => h("option", { value: v }, t)), h("option", { value: "custom" }, "دلخواه…"));
+  sel.value = known ? cur : "custom";
+  const custom = h("input", { class: "ltr", value: known ? "" : cur, maxlength: "200", placeholder: "{title} - {path}" });
+  const customField = field("اسم دلخواه", custom, "متغیرها: {path} اسم سرور، {title} اسم فروشگاه، {left} حجم باقی‌مانده، {days} روز باقی‌مانده، {total} کل حجم، {used} مصرف‌شده");
+  const preview = h("div", { class: "kv" });
+  const value = () => (sel.value === "custom" ? custom.value.trim() : sel.value);
+  const draw = () => {
+    customField.style.display = sel.value === "custom" ? "" : "none"; // .field sets display, so not [hidden]
+    let t = value();
+    if (t && !t.includes("{path}")) t += " | {path}";
+    const s = { path: "Germany", title: shopName() || "فروشگاه", left: "12.5 GB", days: "18", total: "50 GB", used: "37.5 GB", remark: "Germany", tag: "de", proto: "vless", email: "ali" };
+    const out = (t || "{path}").replace(/\{(\w+)\}/g, (m, k) => (k in s ? s[k] : m));
+    preview.replaceChildren(h("span", { class: "muted small" }, "نمونه در اپ مشتری"), h("b", { dir: "auto" }, out));
+  };
+  sel.onchange = draw; custom.oninput = draw;
+  draw();
+  return { node: h("div", {}, field("اسم کانفیگ‌ها", sel, "اسمی که مشتری کنار هر کانفیگ در v2rayNG و بقیهٔ اپ‌ها می‌بیند. اسم سرور همیشه می‌ماند."), customField, preview), value, redraw: draw };
+}
+
 function brandSheet(d, focusSupport) {
   const b = d.brand || {};
   let logo = b.logo || "";
   const title = h("input", { value: b.title || "", maxlength: "80", placeholder: "مثلاً: علی وی‌پی‌ان" });
   const accent = h("input", { type: "color", value: /^#[0-9a-f]{6}$/i.test(b.accent || "") ? b.accent : "#2de2e6" });
   const telegram = h("input", { class: "ltr", value: b.telegram ? "@" + b.telegram : "", placeholder: "@support_id" });
+  const remark = remarkField(b.remark_template, () => title.value.trim());
+  title.addEventListener("input", remark.redraw);
   const logoBox = h("div", { class: "row logo-row" });
   const drawLogo = () => logoBox.replaceChildren(
     logo ? h("img", { class: "brand-logo big", src: logo, alt: "" }) : h("span", { class: "muted small" }, "بدون لوگو"),
@@ -1272,7 +1308,7 @@ function brandSheet(d, focusSupport) {
   const save = btn("ذخیره", "primary block", async () => {
     if (!title.value.trim()) { toast("اسم فروشگاه را بنویسید"); title.focus(); return; }
     try {
-      await api("POST", "m/settings", { brand: { title: title.value.trim(), accent: accent.value, telegram: telegram.value.trim(), announce: b.announce || "", support_url: b.support_url || "", logo } });
+      await api("POST", "m/settings", { brand: { title: title.value.trim(), accent: accent.value, telegram: telegram.value.trim(), announce: b.announce || "", support_url: b.support_url || "", logo, remark_template: remark.value() } });
       close(); haptic("success"); toast("ذخیره شد");
       await mLoad("setup");
     } catch (e) { toast(e.message); }
@@ -1280,20 +1316,20 @@ function brandSheet(d, focusSupport) {
   const close = sheet(h("h2", {}, "برند فروشگاه"),
     h("p", { class: "muted small" }, "مشتری‌های شما همین اسم و لوگو را می‌بینند، نه اسم ما."),
     field("اسم فروشگاه", title), logoBox, field("رنگ اصلی", accent),
-    field("آیدی پشتیبانی", telegram, "آیدی تلگرامی که مشتری‌ها برای پشتیبانی به آن پیام می‌دهند."), save);
+    field("آیدی پشتیبانی", telegram, "آیدی تلگرامی که مشتری‌ها برای پشتیبانی به آن پیام می‌دهند."), remark.node, save);
   setTimeout(() => (focusSupport ? telegram : title).focus(), 250);
 }
 
-// subPlansCard: whether the panels I sold (my sub-sellers) set their own
-// plans, and the lowest prices they may ask.
+// subPlansCard: whether my sub-sellers (my own team's panels; panels I sell
+// are free-standing) set their own plans, and the lowest prices they may ask.
 function subPlansCard() {
   const box = h("div", {}, h("div", { class: "section-title" }, "پلن و قیمت زیرمجموعه‌ها"), h("div", { class: "card skel" }));
   api("GET", "m/subplans").then((d) => {
-    const [onRow, on] = check("پنل‌هایی که فروخته‌ام پلن و قیمت خودشان را بگذارند", d.allow);
+    const [onRow, on] = check("زیرمجموعه‌هایم پلن و قیمت خودشان را بگذارند", d.allow);
     const n = (v) => h("input", { type: "number", inputmode: "numeric", value: v || "", placeholder: "۰ = بدون حداقل" });
     const gb = n(d.min_gb), mo = n(d.min_month);
     box.replaceChildren(box.firstChild, h("div", { class: "card" }, onRow,
-      h("p", { class: "muted small" }, "خریدار پنل از داخل مینی‌اپ خودش پلن می‌سازد و قیمت می‌گذارد، ولی ارزان‌تر از حداقلی که اینجا می‌گذارید نمی‌تواند بفروشد. خاموش باشد، فقط پلن‌هایی را می‌فروشد که شما برایش می‌سازید."),
+      h("p", { class: "muted small" }, "زیرمجموعه از داخل مینی‌اپ خودش پلن می‌سازد و قیمت می‌گذارد، ولی ارزان‌تر از حداقلی که اینجا می‌گذارید نمی‌تواند بفروشد. خاموش باشد، فقط پلن‌هایی را می‌فروشد که شما برایش می‌سازید. (پنل‌هایی که می‌فروشید مستقل‌اند و همهٔ امکانات را خودشان دارند.)"),
       h("div", { class: "two" }, field("حداقل قیمت هر گیگ (تومان)", gb), field("حداقل نامحدود، ماهی هر کاربر (تومان)", mo)),
       d.saved ? null : h("p", { class: "muted small" }, "هنوز ذخیره نکرده‌اید؛ عددها از ارزان‌ترین پلن خودتان آمده."),
       btn("ذخیره", "primary block", async () => {

@@ -120,7 +120,7 @@ type Account struct {
 	// (sing-box, Clash): those sites often refuse foreign addresses.
 	IranDirect bool
 	// RemarkTemplate names each config, e.g. "{remark} · {path} · {left}".
-	// Variables: {remark} {tag} {path} {email} {used} {left} {total} {days} {proto}.
+	// Variables: {remark} {tag} {path} {email} {used} {left} {total} {days} {proto} {title} (the shop's name).
 	RemarkTemplate string
 	// Vars holds the client's live values for the template.
 	Vars map[string]string

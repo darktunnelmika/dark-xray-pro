@@ -61,10 +61,15 @@ func (s *Store) SuggestPlans(ctx context.Context, m miniMgr) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	// A sub-seller starts from its reseller's plans, at least at its floor.
+	// A sub-seller starts from its reseller's plans, at least at its floor;
+	// a panel a reseller sold, from that reseller's plans (no floor).
 	from, floor := "", int64(0)
-	if parent, _ := s.parentOf(ctx, s.ro, m.Seller); parent != "" {
+	var parent, soldBy string
+	_ = s.ro.QueryRowContext(ctx, `SELECT parent_id, sold_by FROM reps WHERE id=?`, m.Seller).Scan(&parent, &soldBy)
+	if parent != "" {
 		from, floor = parent, s.SubPlansOf(ctx, parent).MinGB
+	} else if soldBy != "" {
+		from = soldBy
 	}
 	n := 0
 	for _, p := range all {

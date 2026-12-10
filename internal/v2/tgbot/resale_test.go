@@ -70,7 +70,7 @@ func TestResellerSellsPanelsInItsBot(t *testing.T) {
 	out = api.take()
 	find(t, out, aliChat, "از کیف پول شما کم شد")
 	find(t, out, cust, "shop-one")
-	if s.RepWallet(ctx, "ali") != 200_000 || !s.IsSellerOf(ctx, "ali", "shop-one") {
+	if s.RepWallet(ctx, "ali") != 200_000 || s.SellerOfPanel(ctx, "shop-one") != "ali" || s.IsSubSeller(ctx, "shop-one") {
 		t.Fatal("paid from the wallet, the panel is ali's")
 	}
 	// The wallet card in the reseller's bot links to the main bot.

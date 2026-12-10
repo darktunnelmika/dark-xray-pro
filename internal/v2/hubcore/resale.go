@@ -12,8 +12,10 @@ import (
 	"strings"
 )
 
-// Panel resale: a reseller the owner allows sells panels (sub-sellers under
-// itself) in its own Telegram bot, from the owner's packages. Its customer
+// Panel resale: a reseller the owner allows sells panels in its own Telegram
+// bot, from the owner's packages. A panel it sells is free-standing, with
+// every feature of one from the main bot, and buys its volume only in that
+// reseller's bot (reps.sold_by, soldby.go). Its customer
 // pays the reseller; the reseller pays the owner the wholesale price, which
 // is a price per terabyte. It is paid from the reseller's toman wallet at the
 // main panel or, when the owner allows it, through one bill due in 24 hours.

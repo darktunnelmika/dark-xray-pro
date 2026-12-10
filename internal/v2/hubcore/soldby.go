@@ -2,8 +2,11 @@ package hubcore
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
+	"strconv"
 	"strings"
 )
 
@@ -97,4 +100,67 @@ func (s *Store) soldByRoutes(mux routeMux, guard func(http.HandlerFunc) http.Han
 		err := s.SetPanelSeller(r.Context(), r.PathValue("id"), strings.TrimSpace(in.Seller))
 		reply(w, map[string]bool{"ok": err == nil}, err)
 	}))
+}
+
+// freeSoldSubs makes the panels resellers sold in their bots while such a
+// sale still made a sub-seller (before v2.105.0) free-standing panels with
+// that reseller as their seller, once: a sub-seller with an approved new-
+// panel order from its own reseller. Its clients, credit, plans, brand and
+// logins stay; it can do whatever a panel from the main bot can and still
+// buys its volume in its reseller's bot. Sub-sellers a reseller opened for
+// its own team (no sale) stay under it.
+func (s *Store) freeSoldSubs(ctx context.Context) error {
+	const done = "mig_free_sold_subs"
+	if s.Setting(ctx, done) != "" {
+		return nil
+	}
+	rows, err := s.ro.QueryContext(ctx, `SELECT r.id, r.parent_id FROM reps r WHERE r.parent_id<>'' AND EXISTS (
+SELECT 1 FROM rep_orders o WHERE o.rep_id=r.id AND o.seller=r.parent_id AND o.kind='new' AND o.status='approved')`)
+	if err != nil {
+		return err
+	}
+	type pair struct{ id, seller string }
+	var list []pair
+	for rows.Next() {
+		var p pair
+		if rows.Scan(&p.id, &p.seller) == nil {
+			list = append(list, p)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, p := range list {
+		// Its plans were already its own products (made for it by its
+		// reseller); from now on it edits them itself.
+		if _, err := tx.ExecContext(ctx, `UPDATE reps SET parent_id='', sold_by=?, manage_products=1 WHERE id=? AND parent_id=?`, p.seller, p.id, p.seller); err != nil {
+			return err
+		}
+		// Its links keep the address its reseller's gave them.
+		if b := s.RepBrand(ctx, p.id); b.BaseURL == "" {
+			if base := s.RepBrand(ctx, p.seller).BaseURL; base != "" {
+				b.BaseURL = base
+				raw, _ := json.Marshal(b)
+				if _, err := tx.ExecContext(ctx, `INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, "rep_brand:"+p.id, string(raw)); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, done, strconv.Itoa(len(list))); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	for _, p := range list {
+		log.Printf("panel %s (sold by %s) is a free-standing panel now", p.id, p.seller)
+	}
+	return nil
 }

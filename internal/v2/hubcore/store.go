@@ -435,6 +435,11 @@ func Open(path string) (*Store, error) {
 		st.Close()
 		return nil, err
 	}
+	// Panels sold as sub-sellers before v2.105.0 become free-standing (soldby.go).
+	if err := st.freeSoldSubs(context.Background()); err != nil {
+		st.Close()
+		return nil, err
+	}
 	// Usage batches a stop left half-applied are finished first.
 	if err := st.drainAllUsage(context.Background()); err != nil {
 		st.Close()
