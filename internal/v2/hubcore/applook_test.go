@@ -108,6 +108,7 @@ func TestMiniAppLook(t *testing.T) {
 	if code, _, _ := call("700", "POST", "/app/api/m/look", map[string]any{"theme": "cyber"}); code == 200 {
 		t.Fatal("a customer changed the look")
 	}
+	_ = s.SetSetting(ctx, "miniapp", "1") // the store is open
 	_, r, body := call("700", "GET", "/app/api/me", nil)
 	lk, _ := r["look"].(map[string]any)
 	if r["theme"] != "royal" || lk == nil || lk["mode"] != "dark" || lk["mid"] != "shop" {
