@@ -11,10 +11,13 @@ import (
 // SubSettings shape what clients see in their apps and on the page.
 type SubSettings struct {
 	RemarkTemplate string `json:"remark_template"` // "" = "<remark> | <path>"
-	InfoLines      bool   `json:"info_lines"`      // remaining volume and days as list entries
-	Announce       string `json:"announce"`        // shown on the page and in apps that support it
-	SupportURL     string `json:"support_url"`     // e.g. https://t.me/your_support
-	Title          string `json:"title"`           // page and profile title ("" = client name)
+	// Names: a reseller's own names for servers (RepBrand.Locations), set by
+	// brandFor for its customers; never stored with the panel's settings.
+	Names      map[string]string `json:"-"`
+	InfoLines  bool              `json:"info_lines"`  // remaining volume and days as list entries
+	Announce   string            `json:"announce"`    // shown on the page and in apps that support it
+	SupportURL string            `json:"support_url"` // e.g. https://t.me/your_support
+	Title      string            `json:"title"`       // page and profile title ("" = client name)
 	// Fragment settings for the Xray JSON format (?format=xray).
 	Fragment         bool   `json:"fragment"`
 	FragmentLength   string `json:"fragment_length"`
@@ -154,7 +157,7 @@ func gbText(b int64) string {
 func (s *Store) subAccount(ctx context.Context, c Client, u Usage) sub.Account {
 	set, _ := s.brandFor(ctx, c.Email)
 	name := s.publicName(ctx, c.Email)
-	acc := sub.Account{Email: name, UUID: c.UUID, Secret: c.Secret, IranDirect: s.Routing(ctx).ClientIranDirect, RemarkTemplate: set.RemarkTemplate}
+	acc := sub.Account{Email: name, UUID: c.UUID, Secret: c.Secret, IranDirect: s.Routing(ctx).ClientIranDirect, RemarkTemplate: set.RemarkTemplate, Names: set.Names}
 	left := Remaining(c, u)
 	exp := EffectiveExpiry(c, u)
 	days := "∞"

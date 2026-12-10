@@ -124,6 +124,9 @@ type Account struct {
 	RemarkTemplate string
 	// Vars holds the client's live values for the template.
 	Vars map[string]string
+	// Names is a seller's own name for a server, by the panel's name for it
+	// (Endpoint.Name, the {path} of the template).
+	Names map[string]string
 	// InfoLines adds non-working entries at the top of plain link lists
 	// that show remaining volume and days in the app's server list.
 	InfoLines []string
@@ -307,6 +310,9 @@ func or(a, b string) string {
 
 func remark(a Account, in Inbound, ep Endpoint) string {
 	base := or(in.Meta.Remark, in.Tag)
+	if n := strings.TrimSpace(a.Names[ep.Name]); n != "" {
+		ep.Name = n // the seller's own name for this server
+	}
 	if a.RemarkTemplate == "" {
 		if ep.Name != "" {
 			return base + " | " + ep.Name

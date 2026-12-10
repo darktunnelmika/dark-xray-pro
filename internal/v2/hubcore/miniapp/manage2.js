@@ -874,7 +874,8 @@ function settingsView() {
       }, "card"),
       M2.logo ? btn("حذف", "ghost", () => { M2.logo = ""; brand.logoBox.firstChild.replaceWith(h("span", { class: "muted small" }, "بعد از ذخیره حذف می‌شود")); }) : null);
     out.push(h("div", { class: "section-title" }, "ظاهر فروشگاه"),
-      h("div", { class: "card" }, field("اسم فروشگاه", brand.title), brand.logoBox, field("رنگ برند (برای تم پیش‌فرض یا «رنگ برند» در ظاهر مینی‌اپ)", brand.accent), field("خبر بالای فروشگاه", brand.announce), field("آیدی پشتیبانی", brand.telegram), brand.remark.node));
+      h("div", { class: "card" }, field("اسم فروشگاه", brand.title), brand.logoBox, field("رنگ برند (برای تم پیش‌فرض یا «رنگ برند» در ظاهر مینی‌اپ)", brand.accent), field("خبر بالای فروشگاه", brand.announce), field("آیدی پشتیبانی", brand.telegram), brand.remark.node,
+        (b.locations || []).length ? btn("📍 اسم هر لوکیشن", "ghost block", () => mSet("names")) : null));
   }
   let trial = null;
   if (d.trial) {
@@ -1265,7 +1266,7 @@ async function suggestPlans() {
 }
 // remarkField: how a shop's configs are named in its customers' apps. The
 // server's name ({path}) always stays: the hub adds it when a name lacks it.
-function remarkField(cur, shopName) {
+function remarkField(cur, shopName, server) {
   const presets = [
     ["", "فقط اسم سرور"],
     ["{title} | {path}", "اسم فروشگاه + سرور"],
@@ -1286,7 +1287,7 @@ function remarkField(cur, shopName) {
     customField.style.display = sel.value === "custom" ? "" : "none"; // .field sets display, so not [hidden]
     let t = value();
     if (t && !t.includes("{path}")) t += " | {path}";
-    const s = { path: "Germany", title: shopName() || "فروشگاه", left: "12.5 GB", days: "18", total: "50 GB", used: "37.5 GB", remark: "Germany", tag: "de", proto: "vless", email: "ali" };
+    const s = { path: (server && server()) || "Germany", title: shopName() || "فروشگاه", left: "12.5 GB", days: "18", total: "50 GB", used: "37.5 GB", remark: "Germany", tag: "de", proto: "vless", email: "ali" };
     const out = (t || "{path}").replace(/\{(\w+)\}/g, (m, k) => (k in s ? s[k] : m));
     preview.replaceChildren(h("span", { class: "muted small" }, "نمونه در اپ مشتری"), h("b", { dir: "auto" }, out));
   };
@@ -1533,23 +1534,33 @@ function lookView() {
   return out;
 }
 
-// namesView: the names of the shop's configs on a page of its own (the same
-// field as in the bot settings' brand card, and «🏷 اسم کانفیگ‌ها» in the bot).
+// namesView: the names of the shop's configs on a page of its own: the
+// pattern (as in the bot settings' brand card) and each server's own name
+// (as «🏷 اسم کانفیگ‌ها» → «📍 اسم هر لوکیشن» in the bot).
 function namesView() {
   const d = M2.settings;
   if (!d) return [backHead("اسم کانفیگ‌ها"), spin()];
   const b = d.brand || {};
-  const remark = remarkField(b.remark_template, () => b.title || "");
+  const locs = (b.locations || []).map((l) => ({ name: l.name, input: h("input", { value: l.custom || "", maxlength: "40", placeholder: l.name, "aria-label": `اسم تازه برای ${l.name}` }) }));
+  const first = () => (locs[0] ? locs[0].input.value.trim() || locs[0].name : "");
+  const remark = remarkField(b.remark_template, () => b.title || "", first);
+  for (const l of locs) l.input.addEventListener("input", remark.redraw);
   const save = btn("ذخیره", "primary block big", async () => {
     save.disabled = true;
+    const names = {};
+    for (const l of locs) { const v = l.input.value.trim(); if (v && v !== l.name) names[l.name] = v; }
     try {
       // The brand is saved whole: everything else as it is, the logo kept.
-      await api("POST", "m/settings", { brand: { title: b.title || "", accent: b.accent || "", announce: b.announce || "", telegram: b.telegram || "", support_url: b.support_url || "", remark_template: remark.value() } });
+      await api("POST", "m/settings", { brand: { title: b.title || "", accent: b.accent || "", announce: b.announce || "", telegram: b.telegram || "", support_url: b.support_url || "",
+        remark_template: remark.value(), locations: names } });
       haptic("success"); toast("ذخیره شد"); m2Reload();
     } catch (e) { save.disabled = false; haptic("error"); toast(e.message); }
   }, "check");
   return [backHead("اسم کانفیگ‌ها"),
-    h("div", { class: "card" }, remark.node,
-      h("p", { class: "muted small" }, "مشتری‌ها اسم تازه را بعد از به‌روزرسانی ساب در اپشان می‌بینند (در v2rayNG: «به‌روزرسانی اشتراک»).")),
+    h("div", { class: "card" }, remark.node),
+    h("div", { class: "section-title" }, "اسم هر لوکیشن"),
+    h("div", { class: "card" }, h("p", { class: "muted small" }, "برای هر سرور اسمی بگذارید که مشتری‌هایتان ببینند؛ جای اسم سرور در اسم کانفیگ می‌نشیند. خالی = همان اسم اصلی."),
+      locs.length ? locs.map((l) => h("label", { class: "field loc-field" }, h("span", {}, l.name), l.input)) : h("p", { class: "muted" }, "فعلاً سروری برای شما تعریف نشده.")),
+    h("p", { class: "muted small" }, "مشتری‌ها اسم تازه را بعد از به‌روزرسانی ساب در اپشان می‌بینند (در v2rayNG: «به‌روزرسانی اشتراک»)."),
     save];
 }

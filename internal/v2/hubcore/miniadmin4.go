@@ -32,8 +32,8 @@ func registerMiniAdmin4(mux *http.ServeMux, s *Store,
 		out["trial"] = s.TrialPolicyFor(ctx, m.Seller) // every panel runs its own free trial
 		if !m.Owner {
 			b := s.RepBrand(ctx, m.Seller)
-			out["brand"] = map[string]string{"title": b.Title, "announce": b.Announce, "accent": b.Accent, "telegram": b.Telegram, "support_url": b.SupportURL, "logo": b.Logo,
-				"remark_template": b.RemarkTemplate}
+			out["brand"] = map[string]any{"title": b.Title, "announce": b.Announce, "accent": b.Accent, "telegram": b.Telegram, "support_url": b.SupportURL, "logo": b.Logo,
+				"remark_template": b.RemarkTemplate, "locations": s.SellerLocationViews(ctx, m.Seller)}
 		}
 		reply(w, out, nil)
 	})
@@ -49,13 +49,14 @@ func registerMiniAdmin4(mux *http.ServeMux, s *Store,
 			Join     *JoinPolicy  `json:"join"`
 			Trial    *TrialPolicy `json:"trial"`
 			Brand    *struct {
-				Title      string  `json:"title"`
-				Announce   string  `json:"announce"`
-				Accent     string  `json:"accent"`
-				Telegram   string  `json:"telegram"`
-				SupportURL string  `json:"support_url"`
-				Logo       *string `json:"logo"`            // nil = keep, "" = remove
-				Remark     *string `json:"remark_template"` // config names; nil = keep
+				Title      string             `json:"title"`
+				Announce   string             `json:"announce"`
+				Accent     string             `json:"accent"`
+				Telegram   string             `json:"telegram"`
+				SupportURL string             `json:"support_url"`
+				Logo       *string            `json:"logo"`            // nil = keep, "" = remove
+				Remark     *string            `json:"remark_template"` // config names; nil = keep
+				Locations  *map[string]string `json:"locations"`       // own server names; nil = keep
 			} `json:"brand"`
 		}
 		if !read(w, r, &in) {
@@ -106,6 +107,9 @@ func registerMiniAdmin4(mux *http.ServeMux, s *Store,
 			}
 			if in.Brand.Remark != nil {
 				b.RemarkTemplate = *in.Brand.Remark
+			}
+			if in.Brand.Locations != nil {
+				b.Locations = *in.Brand.Locations
 			}
 			if err := s.PutRepBrand(ctx, m.Seller, b); err != nil {
 				miniErr(w, err)

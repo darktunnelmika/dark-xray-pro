@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
 // RepBrand is a reseller's own look for their customers: the subscription
@@ -21,6 +22,9 @@ type RepBrand struct {
 	RemarkTemplate string `json:"remark_template"`
 	BaseURL        string `json:"base_url"` // e.g. https://sub.myshop.com (points at the HUB's subscription address)
 	Telegram       string `json:"telegram"` // a seller's Telegram username: customers are sent to their private chat
+	// Locations names servers the seller's own way: the panel's name for a
+	// server ({path}, e.g. "🇩🇪 Germany 2 - All Net") → the seller's.
+	Locations map[string]string `json:"locations,omitempty"`
 }
 
 // tgUserRE is a Telegram username (5–32 letters, digits or _).
@@ -57,6 +61,22 @@ func (s *Store) putBrand(ctx context.Context, repID string, b RepBrand) error {
 	b.Title, b.Announce, b.SupportURL = strings.TrimSpace(b.Title), strings.TrimSpace(b.Announce), strings.TrimSpace(b.SupportURL)
 	b.RemarkTemplate, b.BaseURL = strings.TrimSpace(b.RemarkTemplate), strings.TrimRight(strings.TrimSpace(b.BaseURL), "/")
 	b.Telegram = cleanTgUser(b.Telegram)
+	locs := map[string]string{}
+	for k, v := range b.Locations {
+		if k, v = strings.TrimSpace(k), strings.TrimSpace(v); k != "" && v != "" && v != k {
+			if utf8.RuneCountInString(v) > 40 || len(k) > 200 || strings.ContainsAny(v, "\n\r") {
+				return fmt.Errorf("%w: a location's name is 1-40 characters", ErrInvalid)
+			}
+			locs[k] = v
+		}
+	}
+	if len(locs) > 60 {
+		return fmt.Errorf("%w: too many location names", ErrInvalid)
+	}
+	b.Locations = locs
+	if len(locs) == 0 {
+		b.Locations = nil
+	}
 	switch {
 	case b.Telegram != "" && !tgUserRE.MatchString(b.Telegram):
 		return fmt.Errorf("%w: Telegram id looks like @myshop", ErrInvalid)
@@ -144,6 +164,12 @@ func (s *Store) brandFor(ctx context.Context, email string) (SubSettings, string
 		if b.RemarkTemplate != "" {
 			set.RemarkTemplate = withServerName(b.RemarkTemplate)
 		}
+		for k, v := range b.Locations { // the nearest seller's names win
+			if set.Names == nil {
+				set.Names = map[string]string{}
+			}
+			set.Names[k] = v
+		}
 		pick(&base, b.BaseURL)
 	}
 	return set, base
@@ -171,17 +197,59 @@ var RemarkPresets = []struct{ Tpl, Fa string }{
 
 // RemarkPreview is a config name as a reseller's customer sees it with tpl,
 // on a sample server: the server name kept, the variables filled in.
-func RemarkPreview(tpl, title string) string {
+func RemarkPreview(tpl, title string) string { return RemarkPreviewAt(tpl, title, "") }
+
+// RemarkPreviewAt is RemarkPreview on a given server name ("" = a sample).
+func RemarkPreviewAt(tpl, title, server string) string {
+	if server == "" {
+		server = "🇩🇪 Germany - All Net"
+	}
 	t := withServerName(tpl)
 	if t == "" {
 		t = "{path}"
 	}
-	out := strings.NewReplacer("{path}", "🇩🇪 Germany - All Net", "{remark}", "Germany", "{title}", title, "{left}", "12.5 GB",
+	out := strings.NewReplacer("{path}", server, "{remark}", "Germany", "{title}", title, "{left}", "12.5 GB",
 		"{days}", "18", "{total}", "50 GB", "{used}", "37.5 GB", "{tag}", "de", "{proto}", "vless", "{email}", "ali").Replace(t)
 	for prev := ""; prev != out; {
 		prev, out = out, strings.NewReplacer(" ·  · ", " · ", " |  | ", " | ", " -  - ", " - ").Replace(out)
 	}
 	return strings.Trim(strings.TrimSpace(out), "·|- ")
+}
+
+// SellerLocations lists the servers a seller's customers get, by the
+// panel's name for each (what RepBrand.Locations is keyed by), in order.
+func (s *Store) SellerLocations(ctx context.Context, seller string) []string {
+	seen := map[string]bool{}
+	out := []string{}
+	for _, tag := range s.SellerInbounds(ctx, seller) {
+		eps, err := s.routeEndpoints(ctx, tag)
+		if err != nil {
+			continue
+		}
+		for _, ep := range eps {
+			if ep.Name != "" && !seen[ep.Name] {
+				seen[ep.Name] = true
+				out = append(out, ep.Name)
+			}
+		}
+	}
+	return out
+}
+
+// LocationView is one server of a seller's: the panel's name and its own.
+type LocationView struct {
+	Name   string `json:"name"`
+	Custom string `json:"custom"`
+}
+
+// SellerLocationViews pairs each of a seller's servers with its own name.
+func (s *Store) SellerLocationViews(ctx context.Context, seller string) []LocationView {
+	own := s.RepBrand(ctx, seller).Locations
+	out := []LocationView{}
+	for _, n := range s.SellerLocations(ctx, seller) {
+		out = append(out, LocationView{Name: n, Custom: own[n]})
+	}
+	return out
 }
 
 // soldByOf is the reseller a free-standing panel was sold by ("" for none).

@@ -45,4 +45,30 @@ func TestResellerNamesItsConfigs(t *testing.T) {
 	if br := s.RepBrand(ctx, "ali"); br.RemarkTemplate != "" {
 		t.Fatalf("reset %q", br.RemarkTemplate)
 	}
+	// Each server its own name.
+	_, _ = s.CreateNode(ctx, "de-1", "de-1")
+	if err := s.ComposeInbound(ctx, hubcore.PresetRequest{Tag: "multi", Preset: "vless-reality-tcp", SNI: "www.speedtest.net", Remark: "Dark"},
+		[]hubcore.Route{{NodeID: "de-1", DirectPort: 443, Hosts: []hubcore.Host{{Path: "direct", Enabled: true, Address: "de.example.com", Port: 443, Remark: "🇩🇪 Germany 2 - All Net"}}}}); err != nil {
+		t.Fatal(err)
+	}
+	b.Handle(ctx, cb(repChat, "R:rmk"))
+	if m := find(t, api.take(), repChat, "اسم کانفیگ‌ها"); !hasButton(m.kb, "اسم هر لوکیشن") {
+		t.Fatal("a way to each server's name")
+	}
+	b.Handle(ctx, cb(repChat, "R:rmk:l"))
+	find(t, api.take(), repChat, "Germany 2 - All Net")
+	b.Handle(ctx, cb(repChat, "R:rmk:L:0"))
+	find(t, api.take(), repChat, "اسم تازه")
+	b.Handle(ctx, msg(repChat, "🇩🇪 آلمان پرسرعت"))
+	find(t, api.take(), repChat, "← <b>🇩🇪 آلمان پرسرعت</b>")
+	if br := s.RepBrand(ctx, "ali"); br.Locations["🇩🇪 Germany 2 - All Net"] != "🇩🇪 آلمان پرسرعت" || br.Telegram != "ali_support" {
+		t.Fatalf("saved %+v", br)
+	}
+	b.Handle(ctx, cb(repChat, "R:rmk:L:0"))
+	api.take()
+	b.Handle(ctx, msg(repChat, "-"))
+	api.take()
+	if br := s.RepBrand(ctx, "ali"); len(br.Locations) != 0 {
+		t.Fatalf("back to the panel's name %+v", br.Locations)
+	}
 }

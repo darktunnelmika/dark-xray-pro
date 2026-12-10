@@ -45,3 +45,18 @@ func TestRemarkTemplate(t *testing.T) {
 		t.Fatalf("info line: %v", links)
 	}
 }
+
+func TestRemarkSellerNames(t *testing.T) {
+	in := Inbound{Tag: "dark"}
+	a := Account{RemarkTemplate: "{title} | {path}", Vars: map[string]string{"title": "Ali"}, Names: map[string]string{"🇩🇪 Germany 2": "آلمان ویژه"}}
+	if got := remark(a, in, Endpoint{Name: "🇩🇪 Germany 2"}); got != "Ali | آلمان ویژه" {
+		t.Fatalf("named: %q", got)
+	}
+	if got := remark(a, in, Endpoint{Name: "🇫🇮 Finland"}); got != "Ali | 🇫🇮 Finland" {
+		t.Fatalf("not named: %q", got)
+	}
+	a.RemarkTemplate = ""
+	if got := remark(a, in, Endpoint{Name: "🇩🇪 Germany 2"}); got != "dark | آلمان ویژه" {
+		t.Fatalf("no pattern: %q", got)
+	}
+}

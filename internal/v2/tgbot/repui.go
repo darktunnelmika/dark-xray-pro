@@ -327,7 +327,7 @@ func (b *Bot) repCallback(ctx context.Context, chat int64, data string) bool {
 			return true
 		}
 		b.takeAwait(chat)
-		b.remarkCallback(ctx, chat, rep, arg(1))
+		b.remarkCallback(ctx, chat, rep, arg(1), arg(2))
 	case "new":
 		if deny("new") {
 			return true
@@ -905,7 +905,7 @@ func (b *Bot) repInput(ctx context.Context, chat int64, rep, role, what, text st
 	if strings.HasPrefix(what, "r:joinadd:"+rep+"|") {
 		return b.Seller == rep && repCan(role, "shop") && b.joinInput(ctx, chat, what, text)
 	}
-	if strings.HasPrefix(what, "r:rmk:") {
+	if strings.HasPrefix(what, "r:rmk:") || strings.HasPrefix(what, "r:rmkl:") {
 		return repCan(role, "shop") && b.remarkInput(ctx, chat, rep, what, text)
 	}
 	// A trial prompt belongs to this reseller only.
