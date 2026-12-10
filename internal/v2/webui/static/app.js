@@ -7733,8 +7733,8 @@ async function viewReps() {
         h("thead", {}, h("tr", {}, [T("تاریخ", "Date"), T("چه", "What"), T("مبلغ", "Amount"), T("توضیح", "Note"), ""].map((x) => h("th", {}, x)))),
         h("tbody", {}, a.lines.map((l) => h("tr", {},
           h("td", { class: "small" }, dayOf(l.unix)), h("td", {}, what(l)),
-          h("td", { class: l.type === "payment" ? "good-text" : "" }, `${l.type === "payment" ? "−" : "+"}${toman(l.amount)}`),
-          h("td", { class: "small muted" }, l.note || "", l.by && l.by !== "system" ? h("div", {}, l.by) : null),
+          h("td", { class: l.type === "payment" ? "good-text" : "" }, toman(l.amount)),
+          h("td", { class: "small muted" }, l.type === "payment" || l.manual ? l.note : "", l.by && l.by !== "system" ? h("div", {}, l.by) : null),
           h("td", {}, l.type === "payment" || l.manual ? h("button", { class: "ghost danger", "aria-label": t("delete"), onclick: () => del(l) }, "✕") : null)))))) : h("p", { class: "small muted" }, T("هنوز چیزی ثبت نشده.", "Nothing yet."))));
     d.classList.add("wide");
   };
@@ -7795,8 +7795,8 @@ async function viewReps() {
         r.UsageDebt > 0 ? h("div", { class: "small" }, h("span", { class: "badge bad" }, fa ? "بدهی " : "debt ", gbs(r.UsageDebt))) : null),
       r.UsageBilling ? h("td", { dir: "ltr" }, gbs(o.month_used || 0), h("div", { class: "small muted" }, fa ? "مصرف این ماه" : "used this month"))
         : h("td", { dir: "ltr" }, gbs(o.month_sold || 0), h("div", { class: "small muted" }, `${fmtNum(o.month_sales || 0)} ${fa ? "فروش" : "sales"}`)),
-      h("td", {}, h("span", { dir: "ltr" }, `${fmtNum(o.active || 0)} / ${fmtNum(r.Clients)}`), o.expiring ? h("div", { class: "small" }, h("span", { class: "badge warn" }, `${fmtNum(o.expiring)} ${fa ? "رو به اتمام" : "ending"}`)) : null),
-      h("td", {}, fmtNum(o.online || 0)),
+      h("td", {}, h("span", { dir: "ltr" }, `${fmtNum(o.active || 0)} / ${fmtNum(r.Clients)}`), h("div", { class: "small muted" }, `${fmtNum(o.online || 0)} ${T("آنلاین", "online")}`),
+        o.expiring ? h("div", { class: "small" }, h("span", { class: "badge warn" }, `${fmtNum(o.expiring)} ${fa ? "رو به اتمام" : "ending"}`)) : null),
       h("td", {}, h("span", { dir: "ltr" }, bytes(mine(r))), h("div", { class: "small muted" }, T("امروز ", "today "), h("span", { dir: "ltr" }, bytes(g.today_bytes || 0))),
         all.length ? h("div", { class: "small" }, h("span", { class: "badge rp-sum", title: T("خودش و همهٔ زیرمجموعه‌هایش", "itself and everything under it") }, T("کل گروه: ", "group: "), h("b", { dir: "ltr" }, bytes(sumMonth)))) : null),
       h("td", {}, h("span", { dir: "ltr" }, bytes(r.UsedBytes || 0)),
@@ -7838,7 +7838,7 @@ async function viewReps() {
   const bar = h("div", { class: "chips", role: "tablist" }), hint = h("p", { class: "small muted rp-hint" }), extra = h("div", {}), body = h("tbody", {});
   const none = h("p", { class: "muted" }, t("empty"));
   const table = h("div", { class: "card table-wrap" }, h("table", { class: "table reps-table" },
-    h("thead", {}, h("tr", {}, ...[fa ? "نماینده" : "Reseller", t("volumeCredit"), fa ? "فروش این ماه" : "Sold this month", fa ? "فعال / کل" : "Active / all", fa ? "آنلاین" : "Online", T("مصرف این ماه", "This month"), fa ? "مصرف کل" : "Total traffic", fa ? "آخرین ورود" : "Last sign-in", ""].map((x) => h("th", {}, x)))), body));
+    h("thead", {}, h("tr", {}, ...[fa ? "نماینده" : "Reseller", t("volumeCredit"), fa ? "فروش این ماه" : "Sold this month", fa ? "فعال / کل" : "Active / all", T("مصرف این ماه", "This month"), fa ? "مصرف کل" : "Total traffic", fa ? "آخرین ورود" : "Last sign-in", ""].map((x) => h("th", {}, x)))), body));
   const draw = () => {
     bar.replaceChildren(...TABS.map(([k, l]) => h("button", { role: "tab", "aria-selected": String(k === tab), class: `chip ${k === tab ? "on" : ""}`,
       onclick: () => { tab = k; try { sessionStorage.setItem("repsTab", k); } catch {} draw(); } }, l, h("span", { class: "count" }, fmtNum(k === "all" ? top.length : top.filter((r) => tabOf(r) === k).length)))));
