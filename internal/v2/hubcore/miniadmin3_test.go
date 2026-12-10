@@ -98,8 +98,8 @@ func TestMiniAdminStage25(t *testing.T) {
 	if code != 200 || r["username"] != "hand-shop" || len(r["password"].(string)) < 10 || r["bill"].(float64) == 0 {
 		t.Fatalf("sell %d %s", code, body)
 	}
-	if !s.IsSellerOf(ctx, "ali", "hand-shop") || s.RepCredit(ctx, "hand-shop") != 100<<30 {
-		t.Fatal("sold panel")
+	if s.IsSubSeller(ctx, "hand-shop") || s.SellerOfPanel(ctx, "hand-shop") != "ali" || s.RepCredit(ctx, "hand-shop") != 100<<30 {
+		t.Fatal("sold panel: free-standing, topped up from ali")
 	}
 	if code, r, _ := call(aliTok, "600", "POST", "/app/api/m/resale/panel", map[string]any{"id": "hand-shop", "password": true}); code != 200 || r["password"] == "" {
 		t.Fatal("new password")
@@ -157,8 +157,8 @@ func TestMiniAdminStage25(t *testing.T) {
 	if code, _, body := call(aliTok, "600", "POST", "/app/api/m/decide", map[string]any{"kind": "panel", "id": oid, "ok": true}); code != 200 {
 		t.Fatalf("decide %d %s", code, body)
 	}
-	if !s.IsSellerOf(ctx, "ali", "bot-shop") {
-		t.Fatal("the bought panel")
+	if s.SellerOfPanel(ctx, "bot-shop") != "ali" || s.IsSubSeller(ctx, "bot-shop") {
+		t.Fatal("the bought panel: free-standing, topped up from ali")
 	}
 	if code, _, _ := call(aliTok, "600", "POST", "/app/api/m/decide", map[string]any{"kind": "panel", "id": oid, "ok": true}); code == 200 {
 		t.Fatal("decided twice")

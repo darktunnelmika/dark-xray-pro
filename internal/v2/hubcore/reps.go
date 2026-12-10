@@ -278,9 +278,12 @@ func (s *Store) RepPutClient(ctx context.Context, actor, repID string, c Client,
 	if err := checkPolicy(ctx, tx, repID, c, plan, isNew, now); err != nil {
 		return err
 	}
-	if isNew && ctx.Value(trialClaim{}) == nil { // a free trial is no plan sale
-		if err := s.subSellerPlan(ctx, repID, plan, c.VolumeBytes, termDays(c, now), c.MaxIPs, false); err != nil {
-			return err
+	if isNew {
+		// A free trial is no plan sale: a sub-seller runs its own.
+		if ctx.Value(trialClaim{}) == nil {
+			if err := s.subSellerPlan(ctx, repID, plan, c.VolumeBytes, termDays(c, now), c.MaxIPs, false); err != nil {
+				return err
+			}
 		}
 	} else if s.IsSubSeller(ctx, repID) && (plan != oldPlan || c.VolumeBytes != old.VolumeBytes || longer || c.MaxIPs > old.MaxIPs) {
 		return fmt.Errorf("%w: sub-sellers renew with a plan their reseller defined", ErrPolicy)
