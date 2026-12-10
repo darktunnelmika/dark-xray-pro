@@ -493,12 +493,12 @@ html { overflow-anchor: auto; scrollbar-gutter: stable; }
   --ion: #5eead4; --ion-2: #a78bfa; --ember: #f0abfc; --on-ion: #041318;
   --bg: #050816; --surface: #0c1226; --surface-2: #131b36; --line: rgb(255 255 255 / .09);
   --text: #eef2ff; --muted: #94a0c8; --good: #5eead4;
-  --page-bg: radial-gradient(80% 45% at 100% 0%, rgb(94 234 212 / .2), transparent 70%), radial-gradient(70% 45% at 0% 38%, rgb(167 139 250 / .22), transparent 70%),
-    radial-gradient(60% 40% at 85% 100%, rgb(56 189 248 / .16), transparent 70%);
-  --card-bg: rgb(255 255 255 / .05); --card-line: rgb(255 255 255 / .1); --card-blur: blur(14px) saturate(140%);
+  --page-bg: radial-gradient(90% 50% at 100% -5%, rgb(52 211 153 / .38), transparent 70%), radial-gradient(80% 50% at -10% 40%, rgb(139 92 246 / .4), transparent 70%),
+    radial-gradient(70% 45% at 90% 105%, rgb(56 189 248 / .3), transparent 70%);
+  --card-bg: rgb(255 255 255 / .055); --card-line: rgb(255 255 255 / .12); --card-blur: blur(16px) saturate(150%);
   --card-shadow: inset 0 1px 0 rgb(255 255 255 / .07), 0 8px 24px rgb(0 0 0 / .22);
   --r-card: 20px; --r-row: 18px; --r-tile: 20px; --r-btn: 14px; --r-hero: 26px; --r-tab: 24px;
-  --hero-bg: radial-gradient(120% 120% at 0% 0%, #115e59 0%, #1e1b4b 55%, #0b0f2a 100%);
+  --hero-bg: radial-gradient(90% 85% at 12% 110%, rgb(52 211 153 / .6), transparent 62%), radial-gradient(85% 80% at 95% -15%, rgb(167 139 250 / .65), transparent 62%), #0c1233;
   --hero-line: rgb(255 255 255 / .14); --hero-shadow: 0 20px 44px rgb(30 27 75 / .55), inset 0 1px 0 rgb(255 255 255 / .12);
   --tab-bg: rgb(12 18 38 / .72);
 }
@@ -506,7 +506,8 @@ html { overflow-anchor: auto; scrollbar-gutter: stable; }
   --ion: #0d9488; --ion-2: #7c3aed; --ember: #c026d3; --on-ion: #fff;
   --bg: #eef2ff; --surface: #ffffff; --surface-2: #f3f5ff; --line: rgb(70 80 160 / .12);
   --text: #111633; --muted: #5b6488; --good: #0d9488;
-  --page-bg: radial-gradient(80% 45% at 100% 0%, rgb(45 212 191 / .25), transparent 70%), radial-gradient(70% 45% at 0% 38%, rgb(167 139 250 / .25), transparent 70%);
+  --page-bg: radial-gradient(90% 50% at 100% -5%, rgb(45 212 191 / .35), transparent 70%), radial-gradient(80% 50% at -10% 40%, rgb(167 139 250 / .35), transparent 70%),
+    radial-gradient(70% 45% at 90% 105%, rgb(56 189 248 / .25), transparent 70%);
   --card-bg: rgb(255 255 255 / .62); --card-line: rgb(255 255 255 / .9);
   --card-shadow: 0 1px 2px rgb(40 50 120 / .06), 0 8px 24px rgb(40 50 120 / .08);
   --hero-bg: linear-gradient(135deg, #14b8a6 0%, #6366f1 55%, #7c3aed 100%);

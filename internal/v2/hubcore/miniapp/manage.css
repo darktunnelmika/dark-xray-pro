@@ -277,7 +277,8 @@ body:has(.sheet-back) .dk-compose { display: none; }
 .swatch.sw-theme { background: var(--btn-bg); }
 .lk-card > b { display: block; margin-block-start: 4px; font-size: 13.5px; }
 /* The bottom bar, drawn in place. */
-.tabs.tabs-preview { position: relative; inset: auto; margin-block: 2px 8px; z-index: 0; pointer-events: none; }
+.tabs.tabs-preview { position: relative; inset: auto; margin-block: 18px 8px; z-index: 0; pointer-events: none; }
+.tabs.tabs-preview button { font-size: 10.5px; } .tabs.tabs-preview span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-inline-size: 100%; }
 .tabs.tabs-preview button:first-child { color: var(--ion); background: color-mix(in oklab, var(--ion) 13%, transparent); }
 /* Rows that move (sortable). */
 .ro-list { display: grid; gap: 6px; margin-block-start: 8px; }

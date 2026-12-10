@@ -1357,7 +1357,7 @@ const LOOK_THEMES = [
 ];
 const LOOK_MODES = [["auto", "مثل تلگرام مشتری"], ["dark", "همیشه تیره"], ["light", "همیشه روشن"]];
 const LOOK_ACCENTS = [["", "رنگ خود تم"], ["brand", "رنگ برند"], ["teal", "فیروزه‌ای"], ["emerald", "زمردی"], ["rose", "صورتی"], ["coral", "مرجانی"], ["violet", "بنفش"], ["amber", "کهربایی"]];
-const LOOK_TABS = { services: ["سرویس من", "shield"], shop: ["خرید", "bolt"], wallet: ["کیف پول", "wallet"], guide: ["راهنما", null], status: ["وضعیت سرورها", null], panel: ["نمایندگی", "users"] };
+const LOOK_TABS = { services: ["سرویس من", "shield"], shop: ["خرید", "bolt"], wallet: ["کیف پول", "wallet"], guide: ["راهنما", null], status: ["وضعیت سرورها", null, "سرورها"], panel: ["نمایندگی", "users"] };
 const LOOK_TAB_D = { guide: TAB_GUIDE, status: "M3 12h4l3-8 4 16 3-8h4" };
 const LOOK_HOME = { sky: ["کارت حجم و دکمه‌ها", "حجم باقی‌مانده، اتصال، تمدید، خرید"], services: ["سرویس‌های من", "همیشه هست"], wheel: ["گردونهٔ شانس", "اگر روشن باشد"],
   history: ["سفارش‌های قبلی", ""], trial: ["تست رایگان", "اگر روشن باشد و مشتری نگرفته باشد"], links: ["لینک‌های شما", "کانال، پشتیبانی، سایت؛ پایین همین صفحه"],
@@ -1436,7 +1436,7 @@ const roSwitch = (on, locked, toggle, label) => h("button", { class: `sw ${on ? 
 function tpPhone(k) {
   return h("div", { class: `tp-phone th ${k ? "th-" + k : ""}`, "aria-hidden": "true" },
     h("div", { class: "tp-top" }, h("i", { class: "tp-av" }), h("i", { class: "tp-line" })),
-    h("div", { class: "tp-hero" }, h("small", {}, "حجم باقی‌مانده"), h("b", {}, "۴۲ GB"), h("i", { class: "tp-bar" }, h("i"))),
+    h("div", { class: "tp-hero" }, h("small", {}, "حجم باقی‌مانده"), h("b", {}, "۴۲ گیگ"), h("i", { class: "tp-bar" }, h("i"))),
     h("div", { class: "tp-row" }, h("i", { class: "tp-card" }), h("i", { class: "tp-card" })),
     h("i", { class: "tp-btn" }),
     h("div", { class: "tp-tabs" }, h("i"), h("i", { class: "mid" }), h("i")));
@@ -1470,7 +1470,7 @@ function lookView() {
   const onTabs = D.tabRows.filter((x) => x.on);
   const bar = h("nav", { class: "tabs tabs-preview", "aria-label": "پیش‌نمایش نوار پایین" }, onTabs.filter((x) => x.id !== "panel" || srv.panel).map((x) => {
     const mid = x.id === D.mid;
-    return h("button", { class: mid ? "mid" : "", tabindex: "-1" }, mid ? h("span", { class: "mid-ic" }, icon(lookTabIcon(x.id))) : icon(lookTabIcon(x.id)), h("span", {}, LOOK_TABS[x.id][0]));
+    return h("button", { class: mid ? "mid" : "", tabindex: "-1" }, mid ? h("span", { class: "mid-ic" }, icon(lookTabIcon(x.id))) : icon(lookTabIcon(x.id)), h("span", {}, LOOK_TABS[x.id][2] || LOOK_TABS[x.id][0]));
   }));
   const touched = () => { D.auto = false; };
   const tabList = sortable(D.tabRows, (x, i, move) => {
@@ -1487,7 +1487,7 @@ function lookView() {
   }, () => { touched(); redo(); });
   out.push(h("div", { class: "section-title" }, "نوار پایین"),
     h("div", { class: "card" }, bar,
-      h("p", { class: "muted small" }, D.auto ? "الان خودکار است. با جابه‌جا کردن یا روشن و خاموش کردن، چیدمان خودتان ذخیره می‌شود." : "★ = دکمهٔ بزرگ و رنگی. حداکثر ۵ دکمه؛ «سرویس من» و «خرید» همیشه هستند."),
+      h("p", { class: "muted small" }, D.auto ? "الان خودکار است. با جابه‌جا کردن یا روشن و خاموش کردن، چیدمان خودتان ذخیره می‌شود." : "★ = دکمهٔ بزرگ و رنگی (وسط نوار قشنگ‌تر است). حداکثر ۵ دکمه؛ «سرویس من» و «خرید» همیشه هستند."),
       tabList));
 
   // The home page.
