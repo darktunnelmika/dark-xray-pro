@@ -127,3 +127,82 @@ func TestRepGroupsWebAndWrittenDebt(t *testing.T) {
 		t.Fatalf("after removing %+v", a)
 	}
 }
+
+// The owner's categories: made, renamed, ordered and removed as a list; a
+// reseller listed in one keeps its rights, a move to a built-in group takes
+// it out, and a removed category lets its resellers go back.
+func TestRepCats(t *testing.T) {
+	s, _ := newStore(t)
+	ctx := context.Background()
+	for _, id := range []string{"spec", "plain"} {
+		if err := s.PutRep(ctx, Rep{ID: id, Name: id, Enabled: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.PutResaleOwner(ctx, "spec", true, false, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.PutRepCats(ctx, []RepCat{{Name: "VIP"}, {Name: " vip "}}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("two with one name: %v", err)
+	}
+	if _, err := s.PutRepCats(ctx, []RepCat{{Name: "  "}}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("no name: %v", err)
+	}
+	cats, err := s.PutRepCats(ctx, []RepCat{{Name: "🔥  VIP"}, {Name: "Slow payers", ID: "made-up"}})
+	if err != nil || len(cats) != 2 || cats[0].Name != "🔥 VIP" || cats[0].ID == "" || cats[1].ID == "made-up" {
+		t.Fatalf("cats %+v %v", cats, err)
+	}
+	vip, slow := cats[0].ID, cats[1].ID
+	if err := s.SetRepCat(ctx, "boss", "spec", "nope"); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("unknown category: %v", err)
+	}
+	if err := s.SetRepCat(ctx, "boss", "ghost", vip); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unknown reseller: %v", err)
+	}
+	if err := s.SetRepCat(ctx, "boss", "spec", vip); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetRepCat(ctx, "boss", "plain", slow); err != nil {
+		t.Fatal(err)
+	}
+	cat := func() map[string]RepGroupRow {
+		t.Helper()
+		v, err := s.RepGroups(ctx, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]RepGroupRow{}
+		for _, r := range v.Reps {
+			out[r.ID] = r
+		}
+		if len(v.Cats) != len(s.RepCats(ctx)) {
+			t.Fatalf("cats in the view %+v", v.Cats)
+		}
+		return out
+	}
+	g := cat()
+	if g["spec"].Cat != vip || !g["spec"].Special || g["spec"].Group != RepGroupSpecial || g["plain"].Cat != slow {
+		t.Fatalf("listed %+v %+v", g["spec"], g["plain"])
+	}
+	// Renamed and reordered: ids stay, members stay.
+	if cats, err = s.PutRepCats(ctx, []RepCat{{ID: slow, Name: "Late"}, {ID: vip, Name: "VIP"}}); err != nil || cats[0].ID != slow || cats[1].Name != "VIP" {
+		t.Fatalf("renamed %+v %v", cats, err)
+	}
+	if g = cat(); g["spec"].Cat != vip || g["plain"].Cat != slow {
+		t.Fatal("members lost on rename")
+	}
+	// A move to a built-in group takes it out of its category.
+	if err := s.MoveRep(ctx, "boss", "plain", RepGroupBot, ""); err != nil {
+		t.Fatal(err)
+	}
+	if g = cat(); g["plain"].Cat != "" || g["plain"].Group != RepGroupBot {
+		t.Fatalf("after the move %+v", g["plain"])
+	}
+	// A removed category lets its resellers go back.
+	if _, err := s.PutRepCats(ctx, []RepCat{{ID: slow, Name: "Late"}}); err != nil {
+		t.Fatal(err)
+	}
+	if g = cat(); g["spec"].Cat != "" || g["spec"].Group != RepGroupSpecial || s.Setting(ctx, repCatKey("spec")) != "" {
+		t.Fatalf("after removing %+v", g["spec"])
+	}
+}

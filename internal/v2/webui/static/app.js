@@ -7650,6 +7650,8 @@ async function viewReps() {
   const byRep = Object.fromEntries((reps || []).map((r) => [r.ID, r]));
   const nm = (id) => (byRep[id] && byRep[id].Name) || id;
   const specials = (ps && ps.sellers) || [];
+  const cats = gv.cats || [], catOf = Object.fromEntries(cats.map((c) => [c.id, c]));
+  const catName = (c) => (/^\p{Extended_Pictographic}/u.test(c.name) ? c.name : `📁 ${c.name}`);
   const toman = (v) => `${money(v)} ${T("تومان", "toman")}`;
   const isoDay = (u) => new Date((u + 12600) * 1000).toISOString().slice(0, 10);
   const dayOf = (v) => new Intl.DateTimeFormat(fa ? "fa-IR" : "en-GB", { dateStyle: "medium" }).format(typeof v === "number" ? new Date(v * 1000) : new Date(`${v}T12:00:00Z`));
@@ -7657,21 +7659,61 @@ async function viewReps() {
   // Its group: special, the main bot's, the rest, or under a special reseller.
   const groupForm = (r) => {
     const g = G[r.ID] || {};
-    const cur = g.under ? "under" : g.group === "special" || g.group === "bot" ? g.group : "normal";
+    const cur = g.cat && catOf[g.cat] ? `cat:${g.cat}` : g.under ? "under" : g.group === "special" || g.group === "bot" ? g.group : "normal";
+    const mineOpts = g.under ? [] : [...cats.map((c) => [`cat:${c.id}`, catName(c)]), ["new", T("➕ دستهٔ تازه…", "➕ New category…")]];
     const sel = h("select", {}, [["special", T("⭐ نمایندهٔ ویژه (اجازهٔ فروش پنل)", "⭐ Special reseller (may sell panels)")], ["bot", T("🛒 فروش ربات اصلی", "🛒 Sold in the main bot")],
-      ["normal", T("🗂 بدون دسته", "🗂 No category")], ["under", T("🏪 زیر یک نمایندهٔ ویژه", "🏪 Under a special reseller")]].map(([v, l]) => h("option", { value: v, selected: v === cur }, l)));
+      ["normal", T("🗂 بدون دسته", "🗂 No category")], ["under", T("🏪 زیر یک نمایندهٔ ویژه", "🏪 Under a special reseller")], ...mineOpts].map(([v, l]) => h("option", { value: v, selected: v === cur }, l)));
+    const newName = h("input", { maxlength: "40", placeholder: T("مثلاً: 🔥 VIP یا خوش‌حساب‌ها", "e.g. 🔥 VIP") });
+    const newRow = h("label", {}, h("span", {}, T("اسم دستهٔ تازه", "New category's name")), newName);
     const seller = h("select", {}, specials.filter((x) => x.id !== r.ID).map((x) => h("option", { value: x.id, selected: g.under === x.id }, `${x.name || x.id} (${x.id})`)));
     const sellerRow = h("label", {}, h("span", {}, T("نمایندهٔ ویژه", "Special reseller")), seller);
-    const sync = () => { sellerRow.hidden = sel.value !== "under"; };
+    const sync = () => { sellerRow.hidden = sel.value !== "under"; newRow.hidden = sel.value !== "new"; if (sel.value === "new") newName.focus(); };
     sel.onchange = sync; sync();
     const err = h("div", { class: "error" });
     const d = openModal(`${T("دستهٔ نماینده", "Reseller group")} · ${r.Name || r.ID}`, h("div", { class: "form" },
       h("p", { class: "small muted" }, T("⭐ ویژه: اجازهٔ فروش پنل می‌گیرد. 🛒 و 🗂: فقط دسته‌اش عوض می‌شود (اگر ویژه بود، اجازهٔ فروش پنل برداشته می‌شود). 🏪 زیر یک ویژه: از این به بعد حجمش را از ربات همان نماینده و با قیمت عمدهٔ او می‌خرد؛ پنل، کاربرها، اعتبار، ربات و برندش دست نمی‌خورد.",
         "⭐ Special: may sell panels. 🛒 and 🗂: only its list changes (a special one stops selling panels). 🏪 Under a special reseller: from now on it buys volume in that reseller's bot at its wholesale price; the panel, clients, credit, bot and brand stay.")),
-      h("label", {}, h("span", {}, T("دسته", "Group")), sel), sellerRow, err),
+      g.under ? null : h("p", { class: "small muted" }, T("📁 دسته‌های خودتان: فقط جای نمایش عوض می‌شود؛ ویژه بودن، فروشنده، حساب و ربات دست نمی‌خورد.", "📁 Your own categories: only where it is listed changes; special rights, seller, account and bot stay.")),
+      h("label", {}, h("span", {}, T("دسته", "Group")), sel), sellerRow, newRow, err),
       [h("button", { class: "primary", type: "button", onclick: async () => {
-        try { await api("PUT", `/api/v2/admin/reps/${encodeURIComponent(r.ID)}/group`, { group: sel.value, seller: sel.value === "under" ? seller.value : "" }); toast(t("saved")); d.close(); route(); } catch (x) { err.textContent = x.message; }
+        try {
+          let group = sel.value;
+          if (group === "new") {
+            if (!newName.value.trim()) { err.textContent = T("اسم دسته را بنویسید.", "Name the category."); return; }
+            const res = await api("PUT", "/api/v2/admin/rep-cats", { cats: [...cats, { id: "", name: newName.value }] });
+            group = `cat:${res.cats[res.cats.length - 1].id}`;
+          }
+          await api("PUT", `/api/v2/admin/reps/${encodeURIComponent(r.ID)}/group`, { group, seller: group === "under" ? seller.value : "" }); toast(t("saved")); d.close(); route();
+        } catch (x) { err.textContent = x.message; }
       } }, t("save"))]);
+  };
+  const catsForm = (add) => {
+    const list = h("div", { class: "rc-list" }), err = h("div", { class: "error" });
+    let warned = false;
+    const line = (c) => {
+      const name = h("input", { value: c.name || "", maxlength: "40", placeholder: T("اسم دسته (مثلاً: 🔥 VIP)", "Category name (e.g. 🔥 VIP)"), "aria-label": T("اسم دسته", "Category name") });
+      const row = h("div", { class: "row tight rc-row" }, name,
+        h("button", { type: "button", class: "ghost", "aria-label": T("بالاتر", "Up"), onclick: () => row.previousElementSibling && list.insertBefore(row, row.previousElementSibling) }, "↑"),
+        h("button", { type: "button", class: "ghost", "aria-label": T("پایین‌تر", "Down"), onclick: () => row.nextElementSibling && list.insertBefore(row.nextElementSibling, row) }, "↓"),
+        h("button", { type: "button", class: "ghost danger", "aria-label": t("delete"), onclick: () => row.remove() }, "✕"));
+      row.cat = { id: c.id || "", name };
+      list.append(row);
+      return name;
+    };
+    cats.forEach(line);
+    const first = add || !cats.length ? line({}) : null;
+    const count = (id) => (reps || []).filter((r) => (G[r.ID] || {}).cat === id).length;
+    const d = openModal(T("دسته‌های من", "My categories"), h("div", { class: "form" },
+      h("p", { class: "small muted" }, T("هر نماینده را از منوی ⋯ ← «🗂 جابه‌جایی به دستهٔ دیگر» به هر دسته‌ای ببرید. دسته‌ای که حذف شود، نماینده‌هایش به تب قبلی خودشان برمی‌گردند.", "Move any reseller from its ⋯ menu → \"🗂 Move to another group\". The resellers of a removed category go back to their own tab.")),
+      cats.length ? h("p", { class: "small muted" }, cats.map((c) => `${c.name}: ${fmtNum(count(c.id))}`).join(" · ")) : null,
+      list, h("div", { class: "row" }, h("button", { type: "button", onclick: () => line({}).focus() }, T("➕ دستهٔ دیگر", "➕ Another category"))), err),
+      [h("button", { class: "primary", type: "button", onclick: async () => {
+        const rows = [...list.children].map((x) => ({ id: x.cat.id, name: x.cat.name.value.trim() })).filter((x) => x.name || x.id);
+        const gone = cats.filter((c) => !rows.some((x) => x.id === c.id) && count(c.id));
+        if (gone.length && !warned) { warned = true; err.textContent = T(`دستهٔ ${gone.map((c) => c.name).join("، ")} نماینده دارد و با حذفش نماینده‌هایش به تب قبلی خودشان برمی‌گردند. برای حذف دوباره «ذخیره» را بزنید.`, `${gone.map((c) => c.name).join(", ")} still lists resellers; they go back to their own tab. Press Save again to remove it.`); return; }
+        try { await api("PUT", "/api/v2/admin/rep-cats", { cats: rows }); toast(t("saved")); d.close(); route(); } catch (x) { err.textContent = x.message; }
+      } }, t("save"))]);
+    if (first) first.focus();
   };
   const detach = async (r) => {
     const p = nm(r.ParentID);
@@ -7753,12 +7795,13 @@ async function viewReps() {
     const item = (label, fn, cls) => h("button", { class: `pm-item ${cls || ""}`, onclick: () => { m.remove(); fn(); } }, label);
     const isTop = !r.ParentID;
     m.append(
+      ...(isTop ? [item(T("🗂 جابه‌جایی به دستهٔ دیگر", "🗂 Move to another group"), () => groupForm(r))] : []),
       item(t("policy"), () => policyForm(r, inbounds)),
       item(t("payment"), () => paymentForm(r)),
       item(fa ? "صفحهٔ اشتراک" : "Sub page", () => openModal(`${fa ? "برند و صفحهٔ اشتراک" : "Brand & subscription page"} · ${r.Name || r.ID}`, repBrandCard(`/api/v2/admin/reps/${encodeURIComponent(r.ID)}/brand`))),
       item(fa ? "ربات و کارت" : "Bot & card", () => openModal(`${fa ? "ربات و کارت" : "Bot & card"} · ${r.Name || r.ID}`, h("div", { class: "form" }, repBotCard(`/api/v2/admin/reps/${encodeURIComponent(r.ID)}/bot`), sellerCardCard(`/api/v2/shop/card?seller=${encodeURIComponent(r.ID)}`)))),
       item(t("activity"), () => { location.hash = `#/activity?rep=${encodeURIComponent(r.ID)}`; }),
-      ...(isTop ? [item(fa ? "دورهٔ نمایندگی" : "Reseller term", () => termForm(r)), item(T("🗂 دسته (ویژه، ربات، بدون دسته، زیر یک ویژه)", "🗂 Group (special, main bot, none, under a special one)"), () => groupForm(r))]
+      ...(isTop ? [item(fa ? "دورهٔ نمایندگی" : "Reseller term", () => termForm(r))]
         : [item(T("🔓 جدا کردن (پنل مستقل)", "🔓 Make it a panel of its own"), () => detach(r))]),
       ...(isTop && own ? [item(T("💳 بدهی و پرداخت", "💳 Debt and payments"), () => accountView(r))] : []),
       ...(fullOwner() ? [item(fa ? "کلیدهای API نماینده" : "Reseller API keys", () => openModal(`${fa ? "کلیدهای API" : "API keys"} · ${r.Name || r.ID}`,
@@ -7772,7 +7815,7 @@ async function viewReps() {
   for (const r of reps || []) { const up = (G[r.ID] || {}).under; if (up && up !== r.ID && byRep[up]) (kids[up] = kids[up] || []).push(r); }
   const top = (reps || []).filter((r) => { const up = (G[r.ID] || {}).under; return !(up && up !== r.ID && byRep[up]); });
   const under = (r, seen = new Set([r.ID])) => (kids[r.ID] || []).filter((k) => !seen.has(k.ID) && seen.add(k.ID)).flatMap((k) => [k, ...under(k, seen)]);
-  const tabOf = (r) => { const g = (G[r.ID] || {}).group; return g === "special" || g === "bot" ? g : "other"; };
+  const tabOf = (r) => { const g = G[r.ID] || {}; return g.cat && catOf[g.cat] ? `cat:${g.cat}` : g.group === "special" || g.group === "bot" ? g.group : "other"; };
   const mine = (r) => (G[r.ID] || {}).month_bytes || 0;
   let open = new Set(), tab = "special", q = "";
   try { open = new Set(JSON.parse(sessionStorage.getItem("repsOpen") || "[]")); tab = sessionStorage.getItem("repsTab") || tab; } catch {}
@@ -7788,7 +7831,7 @@ async function viewReps() {
       h("td", { style: depth ? `padding-inline-start:${10 + depth * 26}px` : null },
         h("div", { class: "rp-name" }, tog, depth ? h("span", { class: "muted" }, "↳") : null, h("a", { class: "name", href: `#/repview?rep=${encodeURIComponent(r.ID)}` }, r.Name || r.ID)),
         h("div", { class: "small muted" }, r.ID, depth && KIND[g.kind] ? ` · ${KIND[g.kind]}` : "", r.Enabled ? "" : ` · ${t("disabled")}`),
-        h("div", { class: "rp-badges" }, g.group === "api" ? h("span", { class: "badge" }, "🔌 API") : null, termOf[r.ID] ? termBadge(termOf[r.ID]) : null,
+        h("div", { class: "rp-badges" }, g.special && tabOf(r) !== "special" ? h("span", { class: "badge" }, T("⭐ ویژه", "⭐ special")) : null, g.group === "api" ? h("span", { class: "badge" }, "🔌 API") : null, termOf[r.ID] ? termBadge(termOf[r.ID]) : null,
           r.UsageBilling ? h("span", { class: "badge", title: fa ? "فقط ترافیک واقعی کاربرها از اعتبار کم می‌شود" : "Only the clients' real traffic is taken" }, fa ? "مصرفی" : "usage") : null,
           g.credit && g.balance > 0 ? h("button", { type: "button", class: "badge warn", onclick: () => accountView(r) }, `💳 ${T("بدهی", "owes")} ${toman(g.balance)}`) : null)),
       h("td", { dir: "ltr" }, h("b", {}, gbs(r.VolumeCredit)), r.UnlimitedUnits && !r.UsageBilling ? h("div", { class: "small muted" }, `${fmtNum(r.UnlimitedUnits)} ${t("units")}`) : null,
@@ -7811,7 +7854,7 @@ async function viewReps() {
 
   // The special resellers' debts (full owner).
   const debtBox = () => {
-    const list = top.filter((r) => (G[r.ID] || {}).group === "special").sort((a, b) => ((G[b.ID] || {}).balance || 0) - ((G[a.ID] || {}).balance || 0));
+    const list = top.filter((r) => (G[r.ID] || {}).special).sort((a, b) => ((G[b.ID] || {}).balance || 0) - ((G[a.ID] || {}).balance || 0));
     if (!own || !list.length) return null;
     return h("section", { class: "card rep-debts" },
       h("div", { class: "row" }, h("h2", {}, "💳 ", T("بدهی نماینده‌های ویژه", "Special resellers' debts")), h("span", { class: "spacer" }),
@@ -7832,7 +7875,9 @@ async function viewReps() {
 
   const TABS = [["special", T("⭐ نماینده‌های ویژه", "⭐ Special"), T("اجازهٔ فروش پنل دارند؛ زیر هر کدام پنل‌هایی که فروخته و زیرفروشنده‌هایش.", "They may sell panels; under each, the panels it sold and its sub-sellers.")],
     ["bot", T("🛒 فروش ربات", "🛒 Main bot"), T("پنل‌هایی که خودشان از ربات اصلی خریده‌اند.", "Panels bought in the main bot.")],
-    ["other", T("🗂 بدون دسته", "🗂 No category"), T("نماینده‌هایی که دستی ساخته شده‌اند (و پنل‌های API).", "Resellers made by hand (and API panels).")], ["all", T("همه", "All"), ""]];
+    ["other", T("🗂 بدون دسته", "🗂 No category"), T("نماینده‌هایی که دستی ساخته شده‌اند (و پنل‌های API).", "Resellers made by hand (and API panels).")],
+    ...cats.map((c) => [`cat:${c.id}`, catName(c), T("دستهٔ خودتان؛ از منوی ⋯ هر نماینده ← «🗂 جابه‌جایی» نماینده‌ها را بیاورید یا ببرید.", "Your own category; bring resellers here or take them out from their ⋯ menu → \"🗂 Move to another group\".")]),
+    ["all", T("همه", "All"), ""]];
   if (!TABS.some((x) => x[0] === tab)) tab = "special";
   const match = (r) => `${r.Name} ${r.ID}`.toLowerCase().includes(q);
   const bar = h("div", { class: "chips", role: "tablist" }), hint = h("p", { class: "small muted rp-hint" }), extra = h("div", {}), body = h("tbody", {});
@@ -7841,7 +7886,9 @@ async function viewReps() {
     h("thead", {}, h("tr", {}, ...[fa ? "نماینده" : "Reseller", t("volumeCredit"), fa ? "فروش این ماه" : "Sold this month", fa ? "فعال / کل" : "Active / all", T("مصرف این ماه", "This month"), fa ? "مصرف کل" : "Total traffic", fa ? "آخرین ورود" : "Last sign-in", ""].map((x) => h("th", {}, x)))), body));
   const draw = () => {
     bar.replaceChildren(...TABS.map(([k, l]) => h("button", { role: "tab", "aria-selected": String(k === tab), class: `chip ${k === tab ? "on" : ""}`,
-      onclick: () => { tab = k; try { sessionStorage.setItem("repsTab", k); } catch {} draw(); } }, l, h("span", { class: "count" }, fmtNum(k === "all" ? top.length : top.filter((r) => tabOf(r) === k).length)))));
+      onclick: () => { tab = k; try { sessionStorage.setItem("repsTab", k); } catch {} draw(); } }, l, h("span", { class: "count" }, fmtNum(k === "all" ? top.length : top.filter((r) => tabOf(r) === k).length)))),
+      h("button", { type: "button", class: "chip rp-add", onclick: () => catsForm(true) }, T("➕ دستهٔ جدید", "➕ New category")),
+      cats.length ? h("button", { type: "button", class: "chip rp-add", title: T("اسم، ترتیب و حذف دسته‌ها", "Rename, order and remove categories"), onclick: () => catsForm(false) }, "⚙️ ", T("مدیریت دسته‌ها", "Categories")) : null);
     const list = top.filter((r) => (q ? match(r) || under(r).some(match) : tab === "all" || tabOf(r) === tab));
     hint.textContent = q ? T("نتیجهٔ جستجو در همهٔ دسته‌ها", "Search results in every group") : TABS.find((x) => x[0] === tab)[2];
     extra.replaceChildren(...(tab === "special" && !q ? [debtBox()].filter(Boolean) : []));

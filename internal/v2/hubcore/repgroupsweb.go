@@ -2,7 +2,10 @@ package hubcore
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -22,12 +25,107 @@ import (
 // as before (fin_entries, kind rep); one balance, which the reseller sees and
 // pays in the main bot.
 
+// The owner may also make categories of its own (rep_cats) and list any
+// reseller in one (rep_cat:<rep>): only where the page lists it changes; a
+// special reseller keeps selling panels, a sold panel keeps its seller, and
+// the owner's bot keeps its own groups. Moving a reseller to one of the
+// built-in groups takes it out of its category.
+
+// RepCat is a category the owner made.
+type RepCat struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+const repCatsKey = "rep_cats"
+
+func repCatKey(rep string) string { return "rep_cat:" + rep }
+
+// RepCats are the owner's categories, in its order.
+func (s *Store) RepCats(ctx context.Context) []RepCat {
+	out := []RepCat{}
+	if v := s.Setting(ctx, repCatsKey); v != "" {
+		_ = json.Unmarshal([]byte(v), &out)
+	}
+	return out
+}
+
+// PutRepCats saves the owner's categories in order (a new one without an
+// id gets one); the resellers of a category left out go back to their own
+// groups.
+func (s *Store) PutRepCats(ctx context.Context, list []RepCat) ([]RepCat, error) {
+	if len(list) > 30 {
+		return nil, fmt.Errorf("%w: at most 30 categories", ErrInvalid)
+	}
+	old := map[string]bool{}
+	for _, c := range s.RepCats(ctx) {
+		old[c.ID] = true
+	}
+	seen, names := map[string]bool{}, map[string]bool{}
+	out := make([]RepCat, 0, len(list))
+	for _, c := range list {
+		c.Name = strings.Join(strings.Fields(c.Name), " ")
+		if n := len([]rune(c.Name)); n == 0 || n > 40 {
+			return nil, fmt.Errorf("%w: a category name is 1 to 40 letters", ErrInvalid)
+		}
+		if names[strings.ToLower(c.Name)] {
+			return nil, fmt.Errorf("%w: two categories with one name", ErrInvalid)
+		}
+		names[strings.ToLower(c.Name)] = true
+		if !old[c.ID] {
+			b := make([]byte, 4)
+			_, _ = rand.Read(b)
+			c.ID = "c" + hex.EncodeToString(b)
+		}
+		if seen[c.ID] {
+			return nil, fmt.Errorf("%w: a category twice", ErrInvalid)
+		}
+		seen[c.ID] = true
+		out = append(out, c)
+	}
+	b, _ := json.Marshal(out)
+	if err := s.SetSetting(ctx, repCatsKey, string(b)); err != nil {
+		return nil, err
+	}
+	for id := range old {
+		if !seen[id] {
+			if _, err := s.db.ExecContext(ctx, `DELETE FROM settings WHERE key LIKE 'rep_cat:%' AND value=?`, id); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return out, nil
+}
+
+// SetRepCat lists a reseller in one of the owner's categories.
+func (s *Store) SetRepCat(ctx context.Context, actor, rep, cat string) error {
+	var x int
+	if strings.HasPrefix(rep, tenantMark) || s.ro.QueryRowContext(ctx, `SELECT 1 FROM reps WHERE id=?`, rep).Scan(&x) != nil {
+		return ErrNotFound
+	}
+	name := ""
+	for _, c := range s.RepCats(ctx) {
+		if c.ID == cat {
+			name = c.Name
+		}
+	}
+	if name == "" {
+		return fmt.Errorf("%w: unknown category", ErrInvalid)
+	}
+	if err := s.SetSetting(ctx, repCatKey(rep), cat); err != nil {
+		return err
+	}
+	_, _ = s.db.ExecContext(ctx, `INSERT INTO credit_ledger(unix,rep_id,actor,kind,note) VALUES(?,?,?,'adjust',?)`, s.now().Unix(), rep, actor, "listed in the category "+name)
+	return nil
+}
+
 // RepGroupRow is one reseller on the web panel's resellers page.
 type RepGroupRow struct {
 	ID      string   `json:"id"`
 	Group   string   `json:"group"`   // special | bot | api | normal | under
 	Under   string   `json:"under"`   // under: the reseller it sits under
 	Kind    string   `json:"kind"`    // under: sub (a sub-seller) | sold (a panel a special reseller sold)
+	Cat     string   `json:"cat"`     // the owner's category it is listed in, "" for none
 	Special bool     `json:"special"` // may sell panels
 	Subs    []string `json:"subs"`
 	Panels  []string `json:"panels"`
@@ -43,6 +141,7 @@ type RepGroupRow struct {
 // RepGroupsView is the page's list.
 type RepGroupsView struct {
 	Month string        `json:"month"` // the Persian month of month_bytes, e.g. 1405-09
+	Cats  []RepCat      `json:"cats"`  // the owner's categories, in order
 	Reps  []RepGroupRow `json:"reps"`
 	Owed  int64         `json:"owed"` // full owners: what the special resellers owe together
 }
@@ -50,7 +149,21 @@ type RepGroupsView struct {
 // RepGroups is the resellers page's list; money only when withMoney.
 func (s *Store) RepGroups(ctx context.Context, withMoney bool) (RepGroupsView, error) {
 	month := jMonthOf(s.now().Unix())
-	v := RepGroupsView{Month: month, Reps: []RepGroupRow{}}
+	v := RepGroupsView{Month: month, Cats: s.RepCats(ctx), Reps: []RepGroupRow{}}
+	catOK := map[string]bool{}
+	for _, c := range v.Cats {
+		catOK[c.ID] = true
+	}
+	cat := map[string]string{}
+	if rows, err := s.ro.QueryContext(ctx, `SELECT substr(key, 9), value FROM settings WHERE key LIKE 'rep_cat:%'`); err == nil {
+		for rows.Next() {
+			var rep, c string
+			if rows.Scan(&rep, &c) == nil && catOK[c] {
+				cat[rep] = c
+			}
+		}
+		rows.Close()
+	}
 	cards, err := s.RepCards(ctx)
 	if err != nil {
 		return v, err
@@ -64,7 +177,7 @@ func (s *Store) RepGroups(ctx context.Context, withMoney bool) (RepGroupsView, e
 		return v, err
 	}
 	for _, c := range cards {
-		row := RepGroupRow{ID: c.ID, Group: c.Group, Special: c.Special, Subs: c.Subs, Panels: c.Panels,
+		row := RepGroupRow{ID: c.ID, Group: c.Group, Cat: cat[c.ID], Special: c.Special, Subs: c.Subs, Panels: c.Panels,
 			MonthBytes: monthBytes[c.ID], TodayBytes: todayBytes[c.ID]}
 		switch {
 		case c.ParentID != "":
@@ -255,8 +368,8 @@ func (s *Store) repGroupRoutes(mux routeMux, guard func(http.HandlerFunc) http.H
 		v, err := s.RepGroups(r.Context(), p.Role == "owner" && p.Level == "")
 		reply(w, v, err)
 	}))
-	// Another group: special | bot | normal | api, or under a special
-	// reseller (seller).
+	// Another group: special | bot | normal | api, under a special reseller
+	// (seller), or cat:<id> one of the owner's categories.
 	mux.HandleFunc("PUT /api/v2/admin/reps/{id}/group", guard(func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Group  string `json:"group"`
@@ -265,8 +378,24 @@ func (s *Store) repGroupRoutes(mux routeMux, guard func(http.HandlerFunc) http.H
 		if !decode(w, r, &in) {
 			return
 		}
-		err := s.MoveRep(r.Context(), who(r).User, r.PathValue("id"), in.Group, strings.TrimSpace(in.Seller))
+		var err error
+		if cat, ok := strings.CutPrefix(in.Group, "cat:"); ok {
+			err = s.SetRepCat(r.Context(), who(r).User, r.PathValue("id"), cat)
+		} else {
+			err = s.MoveRep(r.Context(), who(r).User, r.PathValue("id"), in.Group, strings.TrimSpace(in.Seller))
+		}
 		reply(w, map[string]bool{"ok": err == nil}, err)
+	}))
+	// The owner's categories, the whole list in order (a new one without an id).
+	mux.HandleFunc("PUT /api/v2/admin/rep-cats", guard(func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Cats []RepCat `json:"cats"`
+		}
+		if !decode(w, r, &in) {
+			return
+		}
+		list, err := s.PutRepCats(r.Context(), in.Cats)
+		reply(w, map[string]any{"ok": err == nil, "cats": list}, err)
 	}))
 	// A sub-seller becomes a panel of its own (under its parent when that one is special).
 	mux.HandleFunc("POST /api/v2/admin/reps/{id}/detach", guard(func(w http.ResponseWriter, r *http.Request) {

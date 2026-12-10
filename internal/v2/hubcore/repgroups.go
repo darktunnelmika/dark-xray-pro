@@ -202,6 +202,7 @@ func (s *Store) MoveRep(ctx context.Context, actor, rep, to, seller string) erro
 	if to != RepGroupBot && to != RepGroupNormal && to != RepGroupAPI {
 		_, _ = s.db.ExecContext(ctx, `DELETE FROM settings WHERE key=?`, repGroupKey(rep))
 	}
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM settings WHERE key=?`, repCatKey(rep)) // out of the owner's category (repgroupsweb.go)
 	_, _ = s.db.ExecContext(ctx, `INSERT INTO credit_ledger(unix,rep_id,actor,kind,note) VALUES(?,?,?,'adjust',?)`, s.now().Unix(), rep, actor, note)
 	return nil
 }

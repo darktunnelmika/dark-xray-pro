@@ -847,6 +847,9 @@ a.kpi:hover { border-color: color-mix(in oklab, var(--ion) 45%, transparent); }
 .rd-who { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; min-inline-size: 0; }
 .rd-bal { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .rd-owe { color: var(--warn); }
+.chip.rp-add { border-style: dashed; }
+.rc-list { display: grid; gap: 6px; }
+.rc-row > input { flex: 1; min-inline-size: 0; }
 .rd-kv { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
 .rd-kv > div { display: grid; gap: 2px; padding: 8px 10px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--glass-line); }
 @media (max-width: 640px) { .rd-row { grid-template-columns: 1fr auto; } .rd-row > .row { grid-column: 1 / -1; } .rp-search { max-inline-size: none; flex: 1; } }
