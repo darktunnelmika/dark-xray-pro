@@ -4,7 +4,7 @@
 @font-face { font-family: "Dark Latin"; src: url("inter-regular.woff") format("woff"); font-weight: 100 500; font-display: swap; }
 @font-face { font-family: "Dark Latin"; src: url("inter-semibold.woff") format("woff"); font-weight: 600 900; font-display: swap; }
 @font-face { font-family: "Dark Kufi"; src: url("kufi.woff") format("woff"); font-weight: 100 900; font-display: swap; }
-:root {
+:root, .th {
   color-scheme: dark;
   --ion: #28f7a0;
   --ion-2: #4bb9ff;
@@ -21,10 +21,23 @@
   --upg: #4bb9ff; /* a server being upgraded (status page): blue, never red */
   --r: 10px;
   --on-ion: #02140c;
+  /* A theme is these tokens (and colours above); see "themes" at the end. */
+  --page-bg: none;
+  --card-bg: var(--surface);
+  --card-line: var(--line);
+  --card-blur: none;
+  --card-shadow: inset 0 1px 0 rgb(255 255 255 / .035), 0 1px 2px rgb(0 0 0 / .25);
+  --r-card: var(--r); --r-row: 17px; --r-tile: 18px; --r-btn: 13px; --r-hero: 24px; --r-tab: 20px;
+  --btn-bg: linear-gradient(135deg, var(--ion), var(--ion-2));
+  --btn-glow: 0 6px 18px color-mix(in oklab, var(--ion) 30%, transparent);
+  --hero-bg: radial-gradient(130% 120% at 100% 0%, #1b2a6b 0%, #0b1033 45%, #050716 100%);
+  --hero-line: rgb(255 255 255 / .08);
+  --hero-shadow: 0 18px 40px rgb(6 10 40 / .55), inset 0 1px 0 rgb(255 255 255 / .08);
+  --tab-bg: color-mix(in oklab, var(--surface) 88%, transparent);
   font: 15px/1.7 "Dark Latin", "Dark Kufi", system-ui, -apple-system, "Segoe UI", sans-serif;
   font-feature-settings: "tnum" 1;
 }
-:root.light {
+:root.light, .light .th {
   color-scheme: light;
   --on-ion: #ffffff;
   --ion: #04875f;
@@ -40,9 +53,13 @@
   --warn: #b7791f;
   --bad: #e11d48;
   --upg: #1f6fd1;
+  --card-line: rgb(30 40 90 / .08);
+  --card-shadow: 0 1px 2px rgb(20 30 70 / .06), 0 4px 14px rgb(20 30 70 / .05);
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; background: var(--bg); color: var(--text); overflow-x: hidden; overflow-x: clip; overscroll-behavior: none; max-inline-size: 100vw; }
+html, body { margin: 0; color: var(--text); overflow-x: hidden; overflow-x: clip; overscroll-behavior: none; max-inline-size: 100vw; }
+html { background: var(--bg); }
+body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; background: var(--page-bg); }
 body { min-block-size: var(--tg-viewport-stable-height, 100vh); padding: 14px 14px calc(92px + env(safe-area-inset-bottom)); -webkit-tap-highlight-color: transparent; }
 button, input { font: inherit; color: inherit; }
 /* No zoom inside Telegram: iOS zooms into any field under 16px, and a double tap zooms the page. */
@@ -55,7 +72,7 @@ svg { inline-size: 18px; block-size: 18px; fill: none; stroke: currentColor; str
 /* header */
 .hello { display: flex; align-items: center; gap: 12px; margin: 4px 2px 14px; }
 .av { inline-size: 44px; block-size: 44px; border-radius: 14px; display: grid; place-items: center; font-weight: 800; font-size: 18px; color: var(--on-ion);
-  background: linear-gradient(135deg, var(--ion), var(--ion-2)); box-shadow: 0 6px 18px rgb(40 247 160 / .35); }
+  background: var(--btn-bg); box-shadow: var(--btn-glow); }
 .av.logo { object-fit: cover; background: var(--surface); }
 .hello-t { flex: 1; min-inline-size: 0; }
 .hello-t p { margin: 0; color: var(--muted); font-size: 13px; }
@@ -70,7 +87,7 @@ svg { inline-size: 18px; block-size: 18px; fill: none; stroke: currentColor; str
    of pushing the page sideways (long names, configs, rows of buttons). */
 .view > *, .grid > *, .ulist > *, .sheet > * { min-inline-size: 0; max-inline-size: 100%; }
 img, video, canvas { max-inline-size: 100%; }
-.card { position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 16px; }
+.card { position: relative; background: var(--card-bg); border: 1px solid var(--card-line); border-radius: var(--r-card); padding: 16px; -webkit-backdrop-filter: var(--card-blur); backdrop-filter: var(--card-blur); }
 .section-title { font-weight: 800; font-size: 16px; margin: 10px 2px -2px; }
 .section-title.sub { font-size: 13px; color: var(--muted); font-weight: 700; }
 .grid { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
@@ -113,11 +130,11 @@ img, video, canvas { max-inline-size: 100%; }
 .chips.pick .chip { cursor: pointer; font-weight: 700; }
 
 /* buttons */
-.btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-block-size: 44px; padding: 9px 14px; border-radius: 13px; border: 1px solid var(--line);
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-block-size: 44px; padding: 9px 14px; border-radius: var(--r-btn); border: 1px solid var(--line);
   background: var(--surface-2); font-weight: 700; cursor: pointer; transition: transform .12s, filter .12s; }
 .btn:active { transform: scale(.97); }
 .btn:disabled { opacity: .55; pointer-events: none; }
-.btn.primary { border-color: transparent; color: var(--on-ion); background: linear-gradient(135deg, var(--ion), var(--ion-2)); box-shadow: 0 6px 18px rgb(40 247 160 / .3); }
+.btn.primary { border-color: transparent; color: var(--on-ion); background: var(--btn-bg); box-shadow: var(--btn-glow); }
 .btn.ghost { background: transparent; }
 .btn.small { min-block-size: 32px; padding: 4px 10px; font-size: 13px; }
 .btn.block { inline-size: 100%; margin-block-start: 8px; }
@@ -133,7 +150,7 @@ input:focus-visible, .btn:focus-visible, .chip:focus-visible { outline: 2px soli
 .product .price { display: flex; align-items: baseline; gap: 6px; margin-block: 6px 2px; }
 .product .price b { font-size: 24px; letter-spacing: -.02em; }
 .product .price small { color: var(--muted); }
-.product.featured { border-color: color-mix(in oklab, var(--ion) 55%, transparent); box-shadow: 0 0 0 1px color-mix(in oklab, var(--ion) 35%, transparent), 0 10px 30px rgb(40 247 160 / .15); }
+.product.featured { border-color: color-mix(in oklab, var(--ion) 55%, transparent); box-shadow: 0 0 0 1px color-mix(in oklab, var(--ion) 35%, transparent), 0 10px 30px color-mix(in oklab, var(--ion) 15%, transparent); }
 .ribbon { position: absolute; inset-block-start: -10px; inset-inline-end: 14px; padding: 2px 10px; border-radius: 99px; font-size: 11.5px; font-weight: 800; color: #fff; background: var(--ember); }
 
 /* wallet */
@@ -164,14 +181,14 @@ input:focus-visible, .btn:focus-visible, .chip:focus-visible { outline: 2px soli
 .empty { text-align: center; }
 .empty h2 { margin: 6px 0 4px; } .empty p { color: var(--muted); margin: 0 0 6px; }
 .glow-mark { inline-size: 64px; block-size: 64px; margin: 4px auto 6px; border-radius: 20px; display: grid; place-items: center; color: var(--on-ion);
-  background: linear-gradient(135deg, var(--ion), var(--ion-2)); box-shadow: 0 10px 30px rgb(40 247 160 / .4); }
+  background: var(--btn-bg); box-shadow: 0 10px 30px color-mix(in oklab, var(--ion) 40%, transparent); }
 .glow-mark svg { inline-size: 30px; block-size: 30px; }
 .error-page { text-align: center; padding-block-start: 22vh; }
 .error-page p { color: var(--muted); }
 
 /* tabs */
 .tabs { position: fixed; inset-inline: 10px; inset-block-end: calc(10px + env(safe-area-inset-bottom)); display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; padding: 6px;
-  border-radius: 20px; background: color-mix(in oklab, var(--surface) 88%, transparent); border: 1px solid var(--line); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); z-index: 5; }
+  border-radius: var(--r-tab); background: var(--tab-bg); border: 1px solid var(--line); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); z-index: 5; }
 .tabs button { display: grid; justify-items: center; gap: 2px; padding: 7px 4px; border: 0; border-radius: 14px; background: transparent; color: var(--muted); font-size: 11.5px; font-weight: 700; cursor: pointer; }
 .tabs button[aria-current="page"] { color: var(--ion); background: color-mix(in oklab, var(--ion) 13%, transparent); }
 .tabs svg { inline-size: 21px; block-size: 21px; }
@@ -211,7 +228,7 @@ body { background-image: radial-gradient(color-mix(in oklab, var(--muted) 14%, t
 #splash.out { opacity: 0; pointer-events: none; }
 /* Services as a short list (the full card opens in a sheet). */
 .svc-list { display: grid; gap: 8px; }
-.svc-row { display: flex; align-items: center; gap: 10px; padding: 12px; border-radius: 15px; border: 1px solid var(--line); background: var(--surface); cursor: pointer; }
+.svc-row { display: flex; align-items: center; gap: 10px; padding: 12px; border-radius: 15px; border: 1px solid var(--card-line); background: var(--card-bg); -webkit-backdrop-filter: var(--card-blur); backdrop-filter: var(--card-blur); cursor: pointer; }
 .svc-row:active { transform: scale(.99); }
 .svc-row.warn { border-color: color-mix(in oklab, var(--warn) 35%, var(--line)); } .svc-row.bad { border-color: color-mix(in oklab, var(--bad) 35%, var(--line)); }
 .sr-main { flex: 1; min-inline-size: 0; display: grid; gap: 6px; }
@@ -319,16 +336,15 @@ button.chip { cursor: pointer; font-weight: 700; color: var(--muted); }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
 
 /* cards get a soft top light */
-.card, .svc-row, .pkg, .lrow, .tile, .kpi { box-shadow: inset 0 1px 0 rgb(255 255 255 / .035), 0 1px 2px rgb(0 0 0 / .25); }
-:root.light .card, :root.light .svc-row, :root.light .pkg, :root.light .lrow, :root.light .tile, :root.light .kpi { box-shadow: 0 1px 2px rgb(20 30 70 / .06), 0 4px 14px rgb(20 30 70 / .05); border-color: rgb(30 40 90 / .08); }
+.card, .svc-row, .pkg, .lrow, .tile, .kpi { box-shadow: var(--card-shadow); }
+:root.light .card, :root.light .svc-row, :root.light .pkg, :root.light .lrow, :root.light .tile, :root.light .kpi { border-color: var(--card-line); }
 .section-title { display: flex; align-items: center; gap: 8px; }
 .section-title::before { content: ""; inline-size: 4px; block-size: 16px; border-radius: 4px; background: linear-gradient(var(--ion), var(--ion-2)); }
 .section-title.sub::before { display: none; }
 
 /* the night-sky summary card */
-.sky { position: relative; overflow: hidden; isolation: isolate; display: grid; gap: 4px; padding: 18px; border-radius: 24px; color: #fff;
-  background: radial-gradient(130% 120% at 100% 0%, #1b2a6b 0%, #0b1033 45%, #050716 100%); border: 1px solid rgb(255 255 255 / .08);
-  box-shadow: 0 18px 40px rgb(6 10 40 / .55), inset 0 1px 0 rgb(255 255 255 / .08); }
+.sky { position: relative; overflow: hidden; isolation: isolate; display: grid; gap: 4px; padding: 18px; border-radius: var(--r-hero); color: #fff;
+  background: var(--hero-bg); border: 1px solid var(--hero-line); box-shadow: var(--hero-shadow); }
 .sky-stars { position: absolute; inset: 0; z-index: -1; opacity: .9;
   background-image: radial-gradient(1.2px 1.2px at 12% 22%, #fff 50%, transparent 51%), radial-gradient(1px 1px at 30% 70%, #fff 50%, transparent 51%),
     radial-gradient(1.4px 1.4px at 48% 18%, #cfe3ff 50%, transparent 51%), radial-gradient(1px 1px at 62% 58%, #fff 50%, transparent 51%),
@@ -373,7 +389,7 @@ button.tile > svg { box-sizing: content-box; padding: 8px; border-radius: 12px; 
 .tile b { font-size: 14px; }
 
 /* service rows breathe a little more */
-.svc-row { padding: 13px 14px; border-radius: 17px; transition: transform .15s, border-color .2s; }
+.svc-row { padding: 13px 14px; border-radius: var(--r-row); transition: transform .15s, border-color .2s; }
 .sr-bar { block-size: 6px; }
 .sky-actions .btn, .order-side .btn, .pkg-foot .btn { white-space: nowrap; }
 .order-side .btn { padding-inline: 10px; font-size: 13px; }
@@ -459,30 +475,167 @@ html { overflow-anchor: auto; scrollbar-gutter: stable; }
 .hubc-vol b { font-size: 22px; }
 .hubc p { margin: 0; }
 .hubpks { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); margin-block: 6px 4px; }
-.hubpk { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 14px 16px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); color: var(--text); font: inherit; cursor: pointer; text-align: start; }
+.hubpk { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 14px 16px; border-radius: var(--r-row); border: 1px solid var(--card-line); background: var(--card-bg); color: var(--text); font: inherit; cursor: pointer; text-align: start; }
 .hubpk:active { transform: scale(0.99); }
 .hubpk-gb { font-weight: 800; font-size: 16px; }
 .hubpk-price { display: grid; text-align: end; }
 .hubpk-price s { color: var(--muted); font-size: 12px; }
 
-/* ---------- theme "blossom" (دخترونه): soft pink and lilac, hearts for stars ---------- */
-:root.th-blossom {
+/* ---------- themes ----------
+   A store picks one (theme:<seller>; applook.go). A theme is a set of tokens:
+   the colours, the page's light, the cards, corners, the volume card and
+   the bar. The same tokens dress the small previews in the editor (.th), so
+   everything a theme changes lives here; only decorations use :root. Each
+   has a light side for Telegram's light mode (or a store that wants it). */
+
+/* شفق — aurora: night glass over moving northern lights */
+.th-aurora {
+  --ion: #5eead4; --ion-2: #a78bfa; --ember: #f0abfc; --on-ion: #041318;
+  --bg: #050816; --surface: #0c1226; --surface-2: #131b36; --line: rgb(255 255 255 / .09);
+  --text: #eef2ff; --muted: #94a0c8; --good: #5eead4;
+  --page-bg: radial-gradient(80% 45% at 100% 0%, rgb(94 234 212 / .2), transparent 70%), radial-gradient(70% 45% at 0% 38%, rgb(167 139 250 / .22), transparent 70%),
+    radial-gradient(60% 40% at 85% 100%, rgb(56 189 248 / .16), transparent 70%);
+  --card-bg: rgb(255 255 255 / .05); --card-line: rgb(255 255 255 / .1); --card-blur: blur(14px) saturate(140%);
+  --card-shadow: inset 0 1px 0 rgb(255 255 255 / .07), 0 8px 24px rgb(0 0 0 / .22);
+  --r-card: 20px; --r-row: 18px; --r-tile: 20px; --r-btn: 14px; --r-hero: 26px; --r-tab: 24px;
+  --hero-bg: radial-gradient(120% 120% at 0% 0%, #115e59 0%, #1e1b4b 55%, #0b0f2a 100%);
+  --hero-line: rgb(255 255 255 / .14); --hero-shadow: 0 20px 44px rgb(30 27 75 / .55), inset 0 1px 0 rgb(255 255 255 / .12);
+  --tab-bg: rgb(12 18 38 / .72);
+}
+.th-aurora.light, .light .th-aurora {
+  --ion: #0d9488; --ion-2: #7c3aed; --ember: #c026d3; --on-ion: #fff;
+  --bg: #eef2ff; --surface: #ffffff; --surface-2: #f3f5ff; --line: rgb(70 80 160 / .12);
+  --text: #111633; --muted: #5b6488; --good: #0d9488;
+  --page-bg: radial-gradient(80% 45% at 100% 0%, rgb(45 212 191 / .25), transparent 70%), radial-gradient(70% 45% at 0% 38%, rgb(167 139 250 / .25), transparent 70%);
+  --card-bg: rgb(255 255 255 / .62); --card-line: rgb(255 255 255 / .9);
+  --card-shadow: 0 1px 2px rgb(40 50 120 / .06), 0 8px 24px rgb(40 50 120 / .08);
+  --hero-bg: linear-gradient(135deg, #14b8a6 0%, #6366f1 55%, #7c3aed 100%);
+  --hero-shadow: 0 18px 40px rgb(99 102 241 / .35); --tab-bg: rgb(255 255 255 / .75);
+}
+
+/* طلایی — royal: black and gold, quiet and expensive */
+.th-royal {
+  --ion: #e9c46a; --ion-2: #c8962e; --ember: #c8962e; --on-ion: #1c1404;
+  --bg: #0a0805; --surface: #14100a; --surface-2: #1c170e; --line: rgb(233 196 106 / .16);
+  --text: #f6efdd; --muted: #a99b7b; --good: #8fd6a4;
+  --page-bg: radial-gradient(70% 40% at 50% -6%, rgb(233 196 106 / .13), transparent 70%);
+  --card-bg: linear-gradient(180deg, #17120b, #110d08); --card-line: rgb(233 196 106 / .17);
+  --card-shadow: inset 0 1px 0 rgb(244 213 141 / .06), 0 2px 10px rgb(0 0 0 / .4);
+  --r-card: 14px; --r-row: 14px; --r-tile: 14px; --r-btn: 12px; --r-hero: 20px; --r-tab: 18px;
+  --btn-bg: linear-gradient(135deg, color-mix(in oklab, var(--ion) 65%, #fff), var(--ion) 50%, var(--ion-2));
+  --btn-glow: 0 6px 18px color-mix(in oklab, var(--ion-2) 30%, transparent);
+  --hero-bg: radial-gradient(120% 120% at 100% 0%, #3d2c0c 0%, #19130a 50%, #0a0805 100%);
+  --hero-line: rgb(233 196 106 / .38); --hero-shadow: 0 18px 40px rgb(0 0 0 / .55), inset 0 1px 0 rgb(244 213 141 / .15);
+  --tab-bg: rgb(20 16 10 / .88);
+}
+.th-royal.light, .light .th-royal {
+  --ion: #a8781c; --ion-2: #7a5512; --ember: #a8781c; --on-ion: #fff;
+  --bg: #f8f4ea; --surface: #fffdf8; --surface-2: #f6f0e2; --line: rgb(150 110 30 / .16);
+  --text: #2a2112; --muted: #7d6d4e; --good: #2f855a;
+  --page-bg: radial-gradient(70% 40% at 50% -6%, rgb(212 161 58 / .16), transparent 70%);
+  --card-bg: #fffdf8; --card-line: rgb(150 110 30 / .16); --card-shadow: 0 1px 2px rgb(90 60 10 / .06), 0 6px 18px rgb(90 60 10 / .06);
+  --btn-glow: 0 6px 16px color-mix(in oklab, var(--ion-2) 25%, transparent);
+  --tab-bg: rgb(255 253 248 / .9);
+}
+
+/* نئون — cyber: hard edges, magenta and cyan light on a grid */
+.th-cyber {
+  --ion: #ff2bd6; --ion-2: #00e5ff; --ember: #ff2bd6; --on-ion: #120018;
+  --bg: #07020f; --surface: #0e0619; --surface-2: #160a26; --line: rgb(255 43 214 / .2);
+  --text: #f6ecff; --muted: #a491c8; --good: #00e5ff; --warn: #faff00;
+  --page-bg: linear-gradient(rgb(0 229 255 / .055) 1px, transparent 1px) 0 0 / 28px 28px, linear-gradient(90deg, rgb(0 229 255 / .055) 1px, transparent 1px) 0 0 / 28px 28px,
+    radial-gradient(70% 40% at 100% 0%, rgb(255 43 214 / .18), transparent 70%);
+  --card-bg: linear-gradient(180deg, rgb(255 43 214 / .07), rgb(0 229 255 / .03)), #0c0517; --card-line: rgb(255 43 214 / .28);
+  --card-shadow: 0 0 0 1px rgb(255 43 214 / .06), 0 0 22px rgb(255 43 214 / .09);
+  --r-card: 4px; --r-row: 4px; --r-tile: 4px; --r-btn: 3px; --r-hero: 6px; --r-tab: 6px;
+  --btn-bg: linear-gradient(90deg, var(--ion), color-mix(in oklab, var(--ion) 50%, var(--ion-2)) 55%, var(--ion-2)); --btn-glow: 0 0 22px color-mix(in oklab, var(--ion) 45%, transparent);
+  --hero-bg: linear-gradient(140deg, #2a0645 0%, #0d0420 55%, #07020f 100%);
+  --hero-line: rgb(0 229 255 / .45); --hero-shadow: 0 0 34px rgb(255 43 214 / .28), inset 0 0 0 1px rgb(255 43 214 / .15);
+  --tab-bg: rgb(14 6 25 / .9);
+}
+.th-cyber.light, .light .th-cyber {
+  --ion: #c026d3; --ion-2: #0891b2; --ember: #c026d3; --on-ion: #fff;
+  --bg: #f7f2ff; --surface: #ffffff; --surface-2: #f3ecff; --line: rgb(160 30 200 / .16);
+  --text: #1d0b33; --muted: #6d5a8a; --good: #0891b2; --warn: #b45309;
+  --page-bg: linear-gradient(rgb(192 38 211 / .05) 1px, transparent 1px) 0 0 / 28px 28px, linear-gradient(90deg, rgb(192 38 211 / .05) 1px, transparent 1px) 0 0 / 28px 28px;
+  --card-bg: #ffffff; --card-line: rgb(192 38 211 / .22); --card-shadow: 0 0 0 1px rgb(192 38 211 / .04), 0 4px 16px rgb(192 38 211 / .07);
+  --btn-glow: 0 0 16px color-mix(in oklab, var(--ion) 30%, transparent);
+  --tab-bg: rgb(255 255 255 / .9);
+}
+
+/* مینیمال — minimal: no glow, no gradient, big type and air */
+.th-minimal {
+  --ion: #f4f4f5; --ion-2: #f4f4f5; --ember: #ff5a36; --on-ion: #0b0b0c;
+  --bg: #0b0b0c; --surface: #151517; --surface-2: #1e1e21; --line: rgb(255 255 255 / .08);
+  --text: #f4f4f5; --muted: #9a9aa2; --good: #34d399;
+  --card-bg: #151517; --card-line: rgb(255 255 255 / .06); --card-shadow: none;
+  --r-card: 18px; --r-row: 16px; --r-tile: 18px; --r-btn: 14px; --r-hero: 22px; --r-tab: 22px;
+  --btn-bg: var(--ion); --btn-glow: none;
+  --hero-bg: #1c1c1f; --hero-line: rgb(255 255 255 / .06); --hero-shadow: none;
+  --tab-bg: rgb(21 21 23 / .92);
+}
+.th-minimal.light, .light .th-minimal {
+  --ion: #0b0b0c; --ion-2: #0b0b0c; --ember: #ff5a36; --on-ion: #fff;
+  --bg: #f4f4f5; --surface: #ffffff; --surface-2: #f4f4f5; --line: rgb(0 0 0 / .07);
+  --text: #0b0b0c; --muted: #6b6b73; --good: #059669;
+  --card-bg: #ffffff; --card-line: rgb(0 0 0 / .05); --card-shadow: 0 1px 2px rgb(0 0 0 / .04);
+  --hero-bg: #0b0b0c; --tab-bg: rgb(255 255 255 / .92);
+}
+
+/* غروب — sunset: warm orange to pink, the sun under the volume */
+.th-sunset {
+  --ion: #fb923c; --ion-2: #ec4899; --ember: #ec4899; --on-ion: #1a0606;
+  --bg: #0f0709; --surface: #1a0d10; --surface-2: #241216; --line: rgb(251 146 60 / .15);
+  --text: #fff1ea; --muted: #c49a8f; --good: #fbbf24;
+  --page-bg: radial-gradient(90% 45% at 50% -10%, rgb(236 72 153 / .22), transparent 70%), radial-gradient(60% 40% at 100% 22%, rgb(251 146 60 / .15), transparent 70%);
+  --card-line: rgb(251 146 60 / .14);
+  --r-card: 18px; --r-row: 18px; --r-tile: 18px; --r-btn: 14px; --r-hero: 26px; --r-tab: 22px;
+  --hero-bg: linear-gradient(165deg, #f97316 0%, #db2777 52%, #581c87 100%);
+  --hero-line: rgb(255 255 255 / .18); --hero-shadow: 0 20px 44px rgb(219 39 119 / .35);
+  --btn-glow: 0 6px 18px color-mix(in oklab, var(--ion-2) 30%, transparent);
+}
+.th-sunset.light, .light .th-sunset {
+  --ion: #ea580c; --ion-2: #db2777; --ember: #db2777; --on-ion: #fff;
+  --bg: #fff6f0; --surface: #ffffff; --surface-2: #fff1ea; --line: rgb(219 39 119 / .12);
+  --text: #3b0f1d; --muted: #8f5f62; --good: #b45309;
+  --page-bg: radial-gradient(90% 45% at 50% -10%, rgb(251 146 60 / .2), transparent 70%);
+  --card-line: rgb(219 39 119 / .1); --tab-bg: rgb(255 255 255 / .9);
+}
+
+/* دخترونه — blossom: soft pink and lilac, hearts for stars */
+.th-blossom {
   --ion: #f472b6; --ion-2: #c084fc; --ember: #f9a8d4; --on-ion: #fff;
   --bg: #170a16; --surface: #221021; --surface-2: #2c1530; --line: #3a1d3a;
   --text: #fbe9f5; --muted: #c9a3bf; --good: #f472b6;
+  --page-bg: radial-gradient(60% 40% at 100% 0%, rgb(244 114 182 / .16), transparent 70%), radial-gradient(50% 35% at 0% 30%, rgb(192 132 252 / .12), transparent 70%);
+  --r-card: 20px; --r-row: 20px; --r-tile: 20px; --r-btn: 16px; --r-hero: 26px; --r-tab: 24px;
+  --hero-bg: radial-gradient(130% 120% at 100% 0%, #b83280 0%, #6b2a7a 45%, #2a0f33 100%);
+  --hero-shadow: 0 18px 40px rgb(120 20 80 / .45), inset 0 1px 0 rgb(255 255 255 / .12);
 }
-:root.th-blossom.light {
+.th-blossom.light, .light .th-blossom {
   --ion: #db2777; --ion-2: #a855f7; --ember: #ec4899; --on-ion: #fff;
   --bg: #fff1f7; --surface: #ffffff; --surface-2: #fff5fa; --line: rgb(219 39 119 / .14);
   --text: #4a1d3d; --muted: #9d6b8c; --good: #db2777;
+  --card-line: rgb(219 39 119 / .1);
+  --hero-bg: radial-gradient(130% 120% at 100% 0%, #f9a8d4 0%, #e879f9 45%, #a855f7 100%);
 }
-:root.th-blossom body { background:
-  radial-gradient(60% 40% at 100% 0%, color-mix(in oklab, var(--ion) 16%, transparent), transparent 70%),
-  radial-gradient(50% 35% at 0% 30%, color-mix(in oklab, var(--ion-2) 12%, transparent), transparent 70%), var(--bg);
-  background-attachment: fixed; }
-:root.th-blossom .card { border-radius: 20px; }
-:root.th-blossom .sky { background: radial-gradient(130% 120% at 100% 0%, #b83280 0%, #6b2a7a 45%, #2a0f33 100%); box-shadow: 0 18px 40px rgb(120 20 80 / .45), inset 0 1px 0 rgb(255 255 255 / .12); }
-:root.th-blossom.light .sky { background: radial-gradient(130% 120% at 100% 0%, #f9a8d4 0%, #e879f9 45%, #a855f7 100%); }
+
+/* Decorations (the live page only). */
+:root.th-aurora .sky-aurora { opacity: .8; }
+:root.th-royal .sky-stars { filter: sepia(1) saturate(5) brightness(1.15); opacity: .55; }
+:root.th-royal .sky-aurora { opacity: .25; }
+:root.th-royal .sky-val b { background: linear-gradient(180deg, #fff4cf, #e9c46a 60%, #b8862b); -webkit-background-clip: text; background-clip: text; color: transparent; text-shadow: none; }
+:root.th-royal .section-title { letter-spacing: .01em; }
+:root.th-cyber .sky-stars { background-image: repeating-linear-gradient(0deg, rgb(255 255 255 / .05) 0 1px, transparent 1px 3px); animation: none; opacity: 1; }
+:root.th-cyber .sky-val b { text-shadow: 0 0 18px var(--ion), 0 0 2px #fff; }
+:root.th-cyber .sky, :root.th-cyber .btn.primary { clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 14px 100%, 0 calc(100% - 14px)); }
+:root.th-cyber .section-title::before { content: "//"; inline-size: auto; block-size: auto; background: none; color: var(--ion-2); font-weight: 900; }
+:root.th-minimal .sky-stars, :root.th-minimal .sky-aurora, :root.th-minimal .section-title::before { display: none; }
+:root.th-minimal .sky-val b { text-shadow: none; } :root.th-minimal .sky-bar i { box-shadow: none; background: #fff; }
+:root.th-minimal.light .sky-bar i { background: #fff; }
+:root.th-sunset .sky-stars { opacity: .3; }
+:root.th-sunset .sky-aurora { background: radial-gradient(circle, #fde68a, transparent 65%); opacity: .7; }
+:root.th-sunset .sky-aurora::after { background: radial-gradient(circle, #fb7185, transparent 65%); }
 :root.th-blossom .sky-stars { background-image: none; }
 :root.th-blossom .sky-stars::before, :root.th-blossom .sky-stars::after {
   position: absolute; font-size: 13px; letter-spacing: 18px; line-height: 2.6; opacity: .5; color: #fff; white-space: pre; pointer-events: none; }
@@ -554,7 +707,7 @@ svg.st-map { display: block; inline-size: 100%; block-size: auto; margin-block: 
 .sky-actions.three .btn { padding-inline: 6px; }
 /* The shop: plans two to a row. */
 .pgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.ptile { position: relative; display: grid; gap: 4px; justify-items: start; padding: 14px 12px 12px; border-radius: 18px; border: 1px solid var(--line); background: var(--surface); color: var(--text); text-align: start; cursor: pointer; font: inherit; min-inline-size: 0; }
+.ptile { position: relative; display: grid; gap: 4px; justify-items: start; padding: 14px 12px 12px; border-radius: var(--r-tile); border: 1px solid var(--card-line); background: var(--card-bg); color: var(--text); text-align: start; cursor: pointer; font: inherit; min-inline-size: 0; }
 .ptile:active { transform: scale(.97); }
 .ptile.featured { border-color: color-mix(in oklab, var(--ion) 60%, transparent); box-shadow: 0 0 0 1px color-mix(in oklab, var(--ion) 35%, transparent), 0 10px 26px color-mix(in oklab, var(--ion) 18%, transparent); }
 .ptile .ribbon { position: absolute; inset-block-start: -9px; inset-inline-end: 10px; }
@@ -582,3 +735,12 @@ svg.st-map { display: block; inline-size: 100%; block-size: auto; margin-block: 
 .dp.ok .dp-dot { background: var(--good); animation: none; }
 @keyframes dp-pulse { 50% { opacity: .25; transform: scale(.7); } }
 @media (prefers-reduced-motion: reduce) { .dp-dot { animation: none; } }
+
+/* The store's own links (home page). */
+.links-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.link-tile { display: flex; align-items: center; gap: 10px; min-inline-size: 0; padding: 11px 12px; border-radius: var(--r-row); border: 1px solid var(--card-line); background: var(--card-bg);
+  -webkit-backdrop-filter: var(--card-blur); backdrop-filter: var(--card-blur); box-shadow: var(--card-shadow); color: var(--text); font: inherit; font-weight: 700; font-size: 13.5px; text-align: start; cursor: pointer; }
+.link-tile:only-child, .link-tile:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.link-tile:active { transform: scale(.98); }
+.link-tile span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.link-ic { inline-size: 34px; block-size: 34px; flex: none; border-radius: calc(var(--r-btn) - 2px); display: grid; place-items: center; color: var(--ion); background: color-mix(in oklab, var(--ion) 14%, transparent); }

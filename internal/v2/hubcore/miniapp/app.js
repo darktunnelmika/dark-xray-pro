@@ -501,7 +501,8 @@ async function hubTopup(p) {
 
 function services() {
   const out = [...hubCards()];
-  if (!state.services.length) {
+  const has = state.services.length > 0;
+  if (!has) {
     const input = h("input", { placeholder: "https://…/sub/…", "aria-label": "لینک اشتراک", dir: "ltr" });
     out.push(h("div", { class: "card empty hero-empty" },
       h("div", { class: "glow-mark", "aria-hidden": "true" }, icon(IC.shield)),
@@ -509,21 +510,29 @@ function services() {
       h("p", {}, "یک پلن بخرید یا اگر سرویس دارید، لینک اشتراکش را اینجا بگذارید."),
       btn("دیدن پلن‌ها", "primary block", () => setTab("shop"), "bolt"),
       h("div", { class: "field" }, input, btn("اتصال", "", () => link(input.value), "link"))));
-    out.push(...ordersPart(true), ...ordersPart(false));
-    const wc0 = wheelCard(); if (wc0) out.push(wc0);
-    out.push(...extras());
-    return out;
   }
-  // A short list; the rings, usage and actions open with a tap.
-  // What a customer comes for first: the volume and its three actions, a
-  // payment still waiting, the services; the wheel and history after.
-  out.push(skyCard());
-  out.push(...ordersPart(true));
-  out.push(h("div", { class: "section-title" }, "سرویس‌های من"), h("div", { class: "svc-list" }, state.services.map(serviceRow)));
-  const wc = wheelCard(); if (wc) out.push(wc);
-  out.push(...ordersPart(false));
-  out.push(...extras());
-  out.push(btn("راهنما، وضعیت سرورها و پشتیبانی", "ghost block", () => setTab("guide"), "chat"));
+  // The sections in the store's order (applook.go); by default: the volume
+  // and its three actions, the services, the wheel, the history, the trial.
+  // A payment still waiting comes first, under the volume card.
+  const L = curLook();
+  const order = (L.home && L.home.length ? L.home : HOME_DEFAULT).filter((x) => x.on).map((x) => x.id);
+  const part = {
+    sky: () => (has ? [skyCard()] : []),
+    services: () => (has ? [h("div", { class: "section-title" }, "سرویس‌های من"), h("div", { class: "svc-list" }, state.services.map(serviceRow))] : []),
+    wheel: () => [wheelCard()],
+    history: () => ordersPart(false),
+    trial: () => extras(),
+    links: () => [linksCard()],
+    panel: () => [panelTeaser()],
+    guide: () => (has ? [btn("راهنما، وضعیت سرورها و پشتیبانی", "ghost block", () => setTab("guide"), "chat")] : []),
+  };
+  let waiting = false;
+  for (const id of order) {
+    if (!waiting && !(id === "sky" && has)) { out.push(...ordersPart(true)); waiting = true; }
+    out.push(...(part[id] ? part[id]() : []).filter(Boolean));
+    if (!waiting) { out.push(...ordersPart(true)); waiting = true; }
+  }
+  if (!waiting) out.push(...ordersPart(true));
   return out;
 }
 
@@ -1083,6 +1092,7 @@ function guideView() {
 // the middle, then نمایندگی (while panels are on sale here) and راهنما or
 // مدیریت. Inside management the bar is management's own: داشبورد, کاربرها, a
 // raised «ساخت کاربر», صندوق and بیشتر (with the way back to the store).
+const TAB_GUIDE = "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01";
 function layoutTabs() {
   const have = {};
   for (const b of tabs.querySelectorAll("button[data-tab]")) have[b.dataset.tab] = b;
@@ -1106,6 +1116,17 @@ function layoutTabs() {
       c.orders ? badge(make("m:inbox", "صندوق", IC.inbox), inboxN ? num(inboxN) : "") : null,
       typeof M2V === "object" ? badge(make("m:more", "بیشتر", IC.grid), M.home.tickets ? num(M.home.tickets) : "") : null,
     ].filter(Boolean);
+  } else if ((curLook().tabs || []).length) {
+    // The store's own bar: its buttons in its order, one of them big.
+    const L = curLook();
+    const T = { services: ["سرویس من", IC.shield], shop: ["خرید", IC.bolt], wallet: ["کیف پول", IC.wallet], guide: ["راهنما", TAB_GUIDE],
+      status: ["سرورها", "M3 12h4l3-8 4 16 3-8h4"], panel: ["نمایندگی", IC.users] };
+    order = L.tabs.filter((id) => T[id] && (id !== "panel" || (panelSale && panelSale.on))).map((id) => {
+      const b = make(id, T[id][0], T[id][1], id === L.mid ? "mid" : "");
+      if (id === "panel") badge(b, panelSale.promo && panelSale.promo.percent ? `${num(panelSale.promo.percent)}٪` : panelSale.trial ? "رایگان" : "", "gold");
+      return b;
+    });
+    if (role.manage) order.push(make("manage", "مدیریت", "M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z"));
   } else {
     const shopB = make("shop", "خرید", IC.bolt, "mid");
     const svc = make("services", "سرویس من", IC.shield);
@@ -1117,7 +1138,7 @@ function layoutTabs() {
       others.push(pb);
     }
     if (role.manage) others.push(make("manage", "مدیریت", "M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z"));
-    if (others.length < 3) others.push(make("guide", "راهنما", "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"));
+    if (others.length < 3) others.push(make("guide", "راهنما", TAB_GUIDE));
     order = [svc, others[0], shopB, ...others.slice(1)];
   }
   tabs.replaceChildren(...order);
@@ -1359,6 +1380,61 @@ function statusView() {
   return [h("div", { class: "st-head" }, h("h2", {}, "وضعیت سرورها"), btn("بازگشت", "ghost", () => setTab("services"))), ST.root];
 }
 
+// ---------- the store's look (applook.go; themes in app.css) ----------
+// The first themes were only colours; a store that chose one has the
+// default theme in that colour.
+const LEGACY_COLORS = ["teal", "emerald", "rose", "coral"];
+const ACCENTS = { teal: ["#22d3ee", "#3b82f6", "#fff"], emerald: ["#34d399", "#059669", "#fff"], rose: ["#fb7185", "#e11d48", "#fff"],
+  coral: ["#fb923c", "#f43f5e", "#fff"], violet: ["#a78bfa", "#7c3aed", "#fff"], amber: ["#fbbf24", "#f97316", "#1a1000"] };
+const HOME_DEFAULT = ["sky", "services", "wheel", "history", "trial", "links", "panel", "guide"].map((id) => ({ id, on: id !== "panel" }));
+let lookPreview = null; // the look being edited (مدیریت ← ظاهر مینی‌اپ), worn live meanwhile
+function storeLook() {
+  const lk = Object.assign({ mode: "auto", accent: "", tabs: null, mid: "", home: null, links: [] }, (state && state.look) || {});
+  let theme = (state && state.theme) || "";
+  if (LEGACY_COLORS.includes(theme)) { if (!lk.accent) lk.accent = theme; theme = ""; }
+  return { ...lk, theme, brand: (state && state.accent) || "" };
+}
+function curLook() {
+  if (tab === "manage" && typeof M === "object" && M.view === "look" && lookPreview) return lookPreview;
+  return storeLook();
+}
+function applyLook(L) {
+  const root = document.documentElement;
+  for (const c of [...root.classList]) if (c.startsWith("th-")) root.classList.remove(c);
+  if (L.theme) root.classList.add("th-" + L.theme);
+  root.classList.toggle("light", L.mode === "light" || (L.mode !== "dark" && !!tg && tg.colorScheme === "light"));
+  const st = root.style;
+  for (const p of ["--ion", "--ion-2", "--on-ion"]) st.removeProperty(p);
+  let acc = ACCENTS[L.accent];
+  const brand = /^#[0-9a-f]{6}$/i.test(L.brand || "") ? L.brand : "";
+  // The shop's own colour: when asked for, or on the default theme with no other.
+  if (!acc && brand && (L.accent === "brand" || (!L.accent && !L.theme))) acc = [brand, brand, "#fff"];
+  if (acc) { st.setProperty("--ion", acc[0]); st.setProperty("--ion-2", acc[1]); st.setProperty("--on-ion", acc[2]); }
+  // Telegram's own bar and background follow the page.
+  const bg = getComputedStyle(root).getPropertyValue("--bg").trim();
+  if (tg && /^#[0-9a-f]{6}$/i.test(bg) && bg !== applyLook.bg) {
+    applyLook.bg = bg;
+    try { tg.setHeaderColor(bg); tg.setBackgroundColor(bg); if (tg.setBottomBarColor) tg.setBottomBarColor(bg); } catch {}
+  }
+}
+if (tg && tg.onEvent) tg.onEvent("themeChanged", () => { if (state) applyLook(curLook()); });
+// openOut opens a link the store added: Telegram's own inside Telegram.
+function openOut(u) {
+  try { if (/^https:\/\/t\.me\//i.test(u) || /^tg:/i.test(u)) tg.openTelegramLink(u); else tg.openLink(u); } catch { location.href = u; }
+}
+function linkIcon(u) {
+  if (/^https:\/\/t\.me\/|^tg:/i.test(u)) return "M22 2 11 13M22 2l-7 20-4-9-9-4z";
+  if (/instagram\.com/i.test(u)) return "M4 4h16v16H4zM12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM17.5 6.5h.01";
+  if (/youtube\.com|youtu\.be/i.test(u)) return "M2 7a3 3 0 0 1 3-3h14a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3zM10 9l5 3-5 3z";
+  return IC.globe;
+}
+function linksCard() {
+  const ls = curLook().links || [];
+  if (!ls.length) return null;
+  return h("div", { class: "links-row" }, ls.map((l) => h("button", { class: "link-tile", onclick: () => { tap(); openOut(l.url); } },
+    h("span", { class: "link-ic" }, icon(linkIcon(l.url))), h("span", {}, l.title))));
+}
+
 function render() {
   if (!state) { // management only (the store is closed)
     app.replaceChildren(h("header", { class: "hello" }, h("div", { class: "av" }, (role.first_name || "D").slice(0, 1)),
@@ -1370,13 +1446,8 @@ function render() {
   const u = state.user || {};
   const name = u.first_name || "";
   const initials = (name || "D").slice(0, 1);
-  // A reseller's store wears its brand: a theme, else its accent colour, and its logo.
-  const THEMES = { teal: ["#22d3ee", "#3b82f6"], emerald: ["#34d399", "#059669"], rose: ["#fb7185", "#e11d48"], coral: ["#fb923c", "#f43f5e"], blossom: ["#f472b6", "#c084fc"] };
-  const root = document.documentElement.style;
-  // "blossom": the whole page in soft pink and lilac, with hearts for stars (app.css).
-  document.documentElement.classList.toggle("th-blossom", state.theme === "blossom");
-  if (THEMES[state.theme]) { root.setProperty("--ion", THEMES[state.theme][0]); root.setProperty("--ion-2", THEMES[state.theme][1]); root.setProperty("--on-ion", "#fff"); }
-  else if (state.accent && /^#[0-9a-f]{6}$/i.test(state.accent)) { root.setProperty("--ion", state.accent); root.setProperty("--ion-2", state.accent); root.setProperty("--on-ion", "#fff"); }
+  // The store wears its look: theme, light or dark, colour (and its logo below).
+  applyLook(curLook());
   const head = h("header", { class: "hello" },
     avatar(u, initials),
     h("div", { class: "hello-t" }, h("p", {}, name ? `سلام ${name} 👋` : "سلام 👋"),

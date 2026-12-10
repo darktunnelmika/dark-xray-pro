@@ -249,3 +249,57 @@ html.desk-chat body { padding-block-end: calc(150px + env(safe-area-inset-bottom
 body:has(.sheet-back) .dk-compose { display: none; }
 .dk-head .iconbtn { flex: none; inline-size: 40px; block-size: 40px; border-radius: 50%; }
 .dk-head .iconbtn svg { inline-size: 20px; block-size: 20px; }
+
+/* ---------- ظاهر مینی‌اپ (lookView) ---------- */
+.lk-lead { margin: -4px 2px 0; }
+.tp-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.tp { display: grid; gap: 3px; justify-items: start; padding: 8px 8px 10px; border-radius: 18px; border: 1.5px solid var(--line); background: var(--surface); color: var(--text);
+  font: inherit; text-align: start; cursor: pointer; transition: border-color .15s, transform .12s; }
+.tp:active { transform: scale(.98); }
+.tp.on { border-color: var(--ion); box-shadow: 0 0 0 3px color-mix(in oklab, var(--ion) 22%, transparent); }
+.tp b { margin-block-start: 5px; font-size: 14px; } .tp small { font-size: 11.5px; line-height: 1.5; }
+/* The small phone: everything from its theme's tokens. */
+.tp-phone { inline-size: 100%; aspect-ratio: 3 / 3.6; display: grid; grid-template-rows: auto 1fr auto auto auto; gap: 6px; padding: 8px; border-radius: 12px; overflow: hidden;
+  background: var(--page-bg), var(--bg); color: var(--text); font-size: 9px; line-height: 1.4; border: 1px solid var(--line); }
+.tp-top { display: flex; align-items: center; gap: 5px; }
+.tp-av { inline-size: 14px; block-size: 14px; border-radius: 5px; background: var(--btn-bg); }
+.tp-line { block-size: 5px; inline-size: 45%; border-radius: 9px; background: var(--muted); opacity: .45; }
+.tp-hero { display: grid; align-content: end; gap: 1px; padding: 7px; border-radius: calc(var(--r-hero) * .42); background: var(--hero-bg); border: 1px solid var(--hero-line); color: #fff; }
+.tp-hero small { font-size: 7px; opacity: .7; } .tp-hero b { font-size: 13px; line-height: 1.1; }
+.tp-bar { display: block; block-size: 3px; border-radius: 9px; background: rgb(255 255 255 / .15); margin-block-start: 3px; overflow: hidden; }
+.tp-bar i { display: block; block-size: 100%; inline-size: 62%; border-radius: inherit; background: linear-gradient(90deg, var(--ion), var(--ion-2)); }
+.tp-row { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+.tp-card { block-size: 18px; border-radius: calc(var(--r-card) * .45); background: var(--card-bg); border: 1px solid var(--card-line); }
+.tp-btn { display: block; block-size: 11px; border-radius: calc(var(--r-btn) * .5); background: var(--btn-bg); }
+.tp-tabs { display: flex; justify-content: space-around; align-items: center; block-size: 15px; border-radius: calc(var(--r-tab) * .45); background: var(--tab-bg); border: 1px solid var(--line); }
+.tp-tabs i { inline-size: 5px; block-size: 5px; border-radius: 50%; background: var(--muted); opacity: .6; }
+.tp-tabs i.mid { inline-size: 9px; block-size: 9px; background: var(--btn-bg); opacity: 1; }
+.swatch.sw-theme { background: var(--btn-bg); }
+.lk-card > b { display: block; margin-block-start: 4px; font-size: 13.5px; }
+/* The bottom bar, drawn in place. */
+.tabs.tabs-preview { position: relative; inset: auto; margin-block: 2px 8px; z-index: 0; pointer-events: none; }
+.tabs.tabs-preview button:first-child { color: var(--ion); background: color-mix(in oklab, var(--ion) 13%, transparent); }
+/* Rows that move (sortable). */
+.ro-list { display: grid; gap: 6px; margin-block-start: 8px; }
+.ro { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--line); transition: opacity .15s; }
+.ro > svg { color: var(--ion); flex: none; }
+.ro.off { opacity: .55; }
+.ro.drag { position: relative; z-index: 3; border-color: var(--ion); box-shadow: 0 14px 30px rgb(0 0 0 / .35); background: var(--surface); }
+.ro-list > .ro:not(.drag) { transition: transform .18s cubic-bezier(.2, .8, .2, 1), opacity .15s; }
+.ro-grip { display: grid; place-items: center; inline-size: 30px; block-size: 36px; margin-inline-start: -6px; color: var(--muted); cursor: grab; touch-action: none; flex: none; }
+.ro-t { flex: 1; min-inline-size: 0; display: grid; line-height: 1.45; text-align: start; }
+.ro-t b { font-size: 14px; } .ro-t small { font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ro-ar { display: grid; gap: 2px; flex: none; }
+.ro-ar button { inline-size: 26px; block-size: 18px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 6px; background: var(--surface); color: var(--muted); cursor: pointer; }
+.ro-ar button:disabled { opacity: .3; cursor: default; }
+.ro-ar svg { inline-size: 14px; block-size: 14px; }
+.ro-star { inline-size: 32px; block-size: 32px; flex: none; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--muted); font-size: 16px; line-height: 1; cursor: pointer; }
+.ro-star.on { color: var(--on-ion); background: var(--btn-bg); border-color: transparent; }
+.sw:disabled { opacity: .55; cursor: default; }
+.lk-link { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; padding-block: 8px; border-block-end: 1px dashed var(--line); }
+.lk-link input { padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); min-inline-size: 0; }
+.lk-link input:first-child { grid-column: 1 / -1; }
+.lk-foot { display: grid; gap: 2px; }
+.card.lk-go { display: flex; align-items: center; gap: 12px; inline-size: 100%; color: var(--text); font: inherit; text-align: start; cursor: pointer; }
+.card.lk-go .tp-phone { inline-size: 64px; flex: none; padding: 5px; gap: 3px; }
+@media (prefers-reduced-motion: reduce) { .ro-list > .ro:not(.drag) { transition: none; } }

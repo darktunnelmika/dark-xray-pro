@@ -4,6 +4,7 @@
 // manage.js and uses its helpers (M, mSet, mic, can, …) and app.js's.
 
 Object.assign(IC, {
+  palette: "M12 22a10 10 0 1 1 10-10c0 2.2-1.8 3-3.5 3H16a2 2 0 0 0-1.4 3.4A2 2 0 0 1 12 22zM7.5 11.5h.01M10.5 7.5h.01M15 7.5h.01M17.5 11.5h.01",
   bot: "M12 8V4H8M4 8h16v12H4zM2 14h2M20 14h2M9 13v2M15 13v2",
   tag: "M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8zM7.5 7.5h.01",
   chart: "M3 3v18h18M7 15l4-4 3 3 5-6",
@@ -55,6 +56,7 @@ async function m2Fetch(view) {
     case "admins": M2.admins = await api("GET", "m/admins"); break;
     case "sale": M2.sale = await api("GET", "m/sale"); break;
     case "wheel": M2.wheel = await api("GET", "m/wheel"); break;
+    case "look": M2.lookSrv = await api("GET", "m/look"); M2.lookDraft = lookDraftOf(M2.lookSrv); lookPreview = lookLive(M2.lookDraft); break;
   }
 }
 const m2Reload = () => m2Fetch(M.view).then(render).catch((e) => toast(e.message));
@@ -82,7 +84,8 @@ function moreView() {
       c.sellers && !d.sub_seller ? tile("sellers", d.owner ? "نماینده‌ها" : "زیرمجموعه‌ها", "users", "ساخت، اعتبار، دعوت") : null,
       c.bot ? tile("bot", "ربات من", "bot", "توکن، روشن و خاموش") : null,
       c.settings ? tile("customers", "مشتری‌ها", "users", "پیام، کیف پول، مسدود") : null,
-      c.settings ? tile("settings", "تنظیمات ربات", "gear", "خوش‌آمد، تست، کانال، ظاهر") : null,
+      c.settings ? tile("settings", "تنظیمات ربات", "gear", "خوش‌آمد، تست، کانال، برند") : null,
+      c.settings ? tile("look", "ظاهر مینی‌اپ", "palette", "تم، رنگ، چیدمان دکمه‌ها") : null,
       c.settings ? tile("sale", "تنظیمات فروش", "gauge", "لینک ساب، پاک‌سازی، پاسخ آماده") : null,
       d.role === "owner" && !d.owner ? tile("admins", "ادمین‌های ربات", "bot", "دعوت، نقش، حذف") : null,
       su && su.total ? tile("setup", "راه‌اندازی پنل", "gear", su.done >= su.total ? "کامل ✅" : `${num(su.done)} از ${num(su.total)} قدم`) : null,
@@ -849,10 +852,10 @@ function settingsView() {
   const out = [backHead("تنظیمات ربات"),
     h("div", { class: "section-title" }, "متن‌ها"),
     h("div", { class: "card" }, field("خوش‌آمد (برای مشتری تازه)", welcome), field("متن بالای پلن‌ها (ربات و فروشگاه)", shopText))];
-  const THEMES = [["", "پیش‌فرض", "#2de2e6"], ["teal", "فیروزه‌ای", "#22d3ee"], ["emerald", "زمردی", "#34d399"], ["rose", "صورتی", "#fb7185"], ["coral", "نارنجی", "#fb923c"], ["blossom", "دخترونه 🌸", "#f472b6"]];
-  M2.theme = M2.theme ?? d.theme ?? "";
-  const themeRow = h("div", { class: "chips themes" }, THEMES.map(([k, label, c]) => h("button", { class: `chip ${M2.theme === k ? "on" : ""}`, style: `--sw:${c}`, onclick: (e) => { M2.theme = k; themeRow.querySelectorAll(".chip").forEach((c) => c.classList.remove("on")); e.currentTarget.classList.add("on"); } }, h("i", { class: "swatch" }), label)));
-  out.push(h("div", { class: "section-title" }, "تم فروشگاه"), h("div", { class: "card" }, themeRow, h("p", { class: "muted small" }, "رنگ فروشگاه و دکمه‌ها برای مشتری‌های شما.")));
+  // The theme and layout have their own page (lookView).
+  const thName = (LOOK_THEMES.find(([k]) => k === (LEGACY_COLORS.includes(d.theme) ? "" : d.theme || "")) || LOOK_THEMES[0])[1];
+  out.push(h("div", { class: "section-title" }, "ظاهر مینی‌اپ"), h("button", { class: "card lk-go", onclick: () => mSet("look") },
+    tpPhone(LEGACY_COLORS.includes(d.theme) ? "" : d.theme || ""), h("span", { class: "ro-t" }, h("b", {}, `تم: ${thName}`), h("small", { class: "muted" }, "تم، روشن و تیره، رنگ، نوار پایین، صفحهٔ اول و لینک‌ها")), icon("M15 18l-6-6 6-6")));
   let brand = null;
   if (d.brand) {
     const b = d.brand;
@@ -868,7 +871,7 @@ function settingsView() {
       }, "card"),
       M2.logo ? btn("حذف", "ghost", () => { M2.logo = ""; brand.logoBox.firstChild.replaceWith(h("span", { class: "muted small" }, "بعد از ذخیره حذف می‌شود")); }) : null);
     out.push(h("div", { class: "section-title" }, "ظاهر فروشگاه"),
-      h("div", { class: "card" }, field("اسم فروشگاه", brand.title), brand.logoBox, field("رنگ اصلی (وقتی تم پیش‌فرض است)", brand.accent), field("خبر بالای فروشگاه", brand.announce), field("آیدی پشتیبانی", brand.telegram)));
+      h("div", { class: "card" }, field("اسم فروشگاه", brand.title), brand.logoBox, field("رنگ برند (برای تم پیش‌فرض یا «رنگ برند» در ظاهر مینی‌اپ)", brand.accent), field("خبر بالای فروشگاه", brand.announce), field("آیدی پشتیبانی", brand.telegram)));
   }
   let trial = null;
   if (d.trial) {
@@ -889,13 +892,13 @@ function settingsView() {
     h("div", { class: "card" }, jrow, chans, h("p", { class: "muted small" }, "ربات باید ادمین کانال باشد تا بتواند عضویت را بررسی کند.")));
   const save = btn("ذخیرهٔ همه", "primary block big", async () => {
     save.disabled = true;
-    const body = { theme: M2.theme || "", welcome: welcome.value, shop_text: shopText.value, join: { enabled: jon.checked, channels: chans.map((c) => c.value.trim()).filter(Boolean) } };
+    const body = { welcome: welcome.value, shop_text: shopText.value, join: { enabled: jon.checked, channels: chans.map((c) => c.value.trim()).filter(Boolean) } };
     if (trial) {
       const mbv = Math.max(0, Math.round(+trial.mb.value || 0));
       body.trial = { enabled: trial.on.checked, mb: mbv % 1024 === 0 ? 0 : mbv, gb: mbv % 1024 === 0 ? mbv / 1024 : 0, hours: Math.round(+trial.hours.value || 0), max_ips: Math.round(+trial.ips.value || 0) };
     }
     if (brand) body.brand = { title: brand.title.value, accent: brand.accent.value, announce: brand.announce.value, telegram: brand.telegram.value, support_url: d.brand.support_url || "", logo: M2.logo || "" };
-    try { await api("POST", "m/settings", body); M2.theme = undefined; M2.logo = undefined; haptic("success"); toast("ذخیره شد"); m2Reload(); }
+    try { await api("POST", "m/settings", body); M2.logo = undefined; haptic("success"); toast("ذخیره شد"); m2Reload(); }
     catch (e) { save.disabled = false; haptic("error"); toast(e.message); }
   }, "check");
   out.push(save);
@@ -1124,7 +1127,7 @@ function permsSheet(a, all) {
     h("div", { class: "card" }, boxes.map((x) => x.row)), go);
 }
 
-const M2V = { setup: setupView, wheel: wheelView, sale: saleView, customers: customersView, admins: adminsView, settings: settingsView, discounts: discountsView, broadcast: broadcastView, more: moreView, resale: resaleView, wallet: walletView, sellers: sellersView, bot: botView, cards: cardsView, plans: plansView, tickets: ticketsView, report: reportView };
+const M2V = { setup: setupView, wheel: wheelView, sale: saleView, customers: customersView, admins: adminsView, settings: settingsView, look: lookView, discounts: discountsView, broadcast: broadcastView, more: moreView, resale: resaleView, wallet: walletView, sellers: sellersView, bot: botView, cards: cardsView, plans: plansView, tickets: ticketsView, report: reportView };
 
 // ---------- the panel-sale banner and discount ----------
 async function promoSheet() {
@@ -1338,4 +1341,191 @@ function subPlansCard() {
       }, "check")));
   }).catch(() => box.remove());
   return box;
+}
+
+// ---------- the store's Mini App look (applook.go; themes in app.css) ----------
+// Theme, light or dark, colour, the bottom bar and the home page, worn live
+// on this page while it is edited (lookPreview, app.js) and saved together.
+const LOOK_THEMES = [
+  ["", "تاریک", "مشکی مات و نئون سبز (پیش‌فرض)"],
+  ["aurora", "شفق", "شیشه‌ای روی نورهای شمالی"],
+  ["royal", "طلایی", "مشکی و طلایی، لوکس"],
+  ["cyber", "نئون", "گوشه‌های تیز، صورتی و فیروزه‌ای"],
+  ["minimal", "مینیمال", "ساده و تمیز، بی‌نور"],
+  ["sunset", "غروب", "نارنجی تا صورتی، گرم"],
+  ["blossom", "دخترونه", "صورتی و یاسی با قلب"],
+];
+const LOOK_MODES = [["auto", "مثل تلگرام مشتری"], ["dark", "همیشه تیره"], ["light", "همیشه روشن"]];
+const LOOK_ACCENTS = [["", "رنگ خود تم"], ["brand", "رنگ برند"], ["teal", "فیروزه‌ای"], ["emerald", "زمردی"], ["rose", "صورتی"], ["coral", "مرجانی"], ["violet", "بنفش"], ["amber", "کهربایی"]];
+const LOOK_TABS = { services: ["سرویس من", "shield"], shop: ["خرید", "bolt"], wallet: ["کیف پول", "wallet"], guide: ["راهنما", null], status: ["وضعیت سرورها", null], panel: ["نمایندگی", "users"] };
+const LOOK_TAB_D = { guide: TAB_GUIDE, status: "M3 12h4l3-8 4 16 3-8h4" };
+const LOOK_HOME = { sky: ["کارت حجم و دکمه‌ها", "حجم باقی‌مانده، اتصال، تمدید، خرید"], services: ["سرویس‌های من", "همیشه هست"], wheel: ["گردونهٔ شانس", "اگر روشن باشد"],
+  history: ["سفارش‌های قبلی", ""], trial: ["تست رایگان", "اگر روشن باشد و مشتری نگرفته باشد"], links: ["لینک‌های شما", "کانال، پشتیبانی، سایت؛ پایین همین صفحه"],
+  panel: ["تبلیغ نمایندگی", "وقتی پنل نمایندگی می‌فروشید"], guide: ["دکمهٔ راهنما و پشتیبانی", ""] };
+const lookTabIcon = (id) => (LOOK_TABS[id][1] ? IC[LOOK_TABS[id][1]] : LOOK_TAB_D[id]);
+
+function lookAutoTabs(d) { return ["services", "wallet", "shop", ...(d.panel ? ["panel"] : []), "guide"]; }
+function lookDraftOf(d) {
+  const lk = d.look || {};
+  let theme = d.theme || "", accent = lk.accent || "";
+  if (LEGACY_COLORS.includes(theme)) { if (!accent) accent = theme; theme = ""; }
+  const auto = !(lk.tabs && lk.tabs.length);
+  const on = auto ? lookAutoTabs(d) : lk.tabs.slice();
+  return { theme, mode: lk.mode || "auto", accent, brand: d.brand_accent || "", auto, mid: auto ? "shop" : lk.mid || "",
+    tabRows: [...on.map((id) => ({ id, on: true })), ...Object.keys(LOOK_TABS).filter((id) => !on.includes(id)).map((id) => ({ id, on: false }))],
+    home: (lk.home && lk.home.length ? lk.home : HOME_DEFAULT).map((x) => ({ ...x })), links: (lk.links || []).map((x) => ({ ...x })) };
+}
+// tabs/home as app.js reads them (curLook while this page is open).
+function lookLive(D) { return Object.assign(D, { tabs: D.auto ? null : D.tabRows.filter((x) => x.on).map((x) => x.id) }); }
+
+// sortable: a list whose rows move by dragging their handle (touch or mouse)
+// or with their arrows; rowOf(item, i, move) builds a row with a .ro-grip.
+function sortable(list, rowOf, changed) {
+  const box = h("div", { class: "ro-list" });
+  const move = (from, to) => {
+    if (to < 0 || to >= list.length || from === to) return;
+    const [x] = list.splice(from, 1); list.splice(to, 0, x);
+    try { tg.HapticFeedback.selectionChanged(); } catch {}
+    changed();
+  };
+  const drag = (e, grip, row, from) => {
+    if (e.button > 0) return;
+    e.preventDefault();
+    const kids = [...box.children], rects = kids.map((k) => k.getBoundingClientRect());
+    const step = rects[from].height + 6, y0 = e.clientY;
+    let to = from;
+    try { grip.setPointerCapture(e.pointerId); } catch {}
+    row.classList.add("drag");
+    const onMove = (ev) => {
+      const dy = ev.clientY - y0;
+      row.style.transform = `translateY(${dy}px)`;
+      const c = rects[from].top + rects[from].height / 2 + dy;
+      let t = from;
+      for (let j = 0; j < from; j++) if (c < rects[j].top + rects[j].height / 2) { t = j; break; }
+      if (t === from) for (let j = kids.length - 1; j > from; j--) if (c > rects[j].top + rects[j].height / 2) { t = j; break; }
+      if (t !== to) { to = t; try { tg.HapticFeedback.selectionChanged(); } catch {} }
+      kids.forEach((k, j) => {
+        if (k === row) return;
+        const sh = from < to && j > from && j <= to ? -step : from > to && j >= to && j < from ? step : 0;
+        k.style.transform = sh ? `translateY(${sh}px)` : "";
+      });
+    };
+    const end = () => {
+      grip.removeEventListener("pointermove", onMove); grip.removeEventListener("pointerup", end); grip.removeEventListener("pointercancel", end);
+      kids.forEach((k) => { k.style.transform = ""; }); row.classList.remove("drag");
+      if (to !== from) move(from, to);
+    };
+    grip.addEventListener("pointermove", onMove); grip.addEventListener("pointerup", end); grip.addEventListener("pointercancel", end);
+  };
+  box.replaceChildren(...list.map((it, i) => {
+    const row = rowOf(it, i, move);
+    const grip = row.querySelector(".ro-grip");
+    if (grip) grip.addEventListener("pointerdown", (e) => drag(e, grip, row, i));
+    return row;
+  }));
+  return box;
+}
+const roGrip = () => h("span", { class: "ro-grip", "aria-hidden": "true" }, icon("M9 5h.01M9 12h.01M9 19h.01M15 5h.01M15 12h.01M15 19h.01"));
+const roArrows = (i, n, move) => h("span", { class: "ro-ar" },
+  h("button", { "aria-label": "بالاتر", disabled: i === 0 ? "" : null, onclick: () => move(i, i - 1) }, icon("M6 15l6-6 6 6")),
+  h("button", { "aria-label": "پایین‌تر", disabled: i === n - 1 ? "" : null, onclick: () => move(i, i + 1) }, icon("M6 9l6 6 6-6")));
+const roSwitch = (on, locked, toggle, label) => h("button", { class: `sw ${on ? "on" : ""}`, role: "switch", "aria-checked": on ? "true" : "false", "aria-label": label,
+  disabled: locked ? "" : null, onclick: toggle }, h("i"));
+
+// tpPhone: a small phone in a theme's own tokens (the .th wrapper).
+function tpPhone(k) {
+  return h("div", { class: `tp-phone th ${k ? "th-" + k : ""}`, "aria-hidden": "true" },
+    h("div", { class: "tp-top" }, h("i", { class: "tp-av" }), h("i", { class: "tp-line" })),
+    h("div", { class: "tp-hero" }, h("small", {}, "حجم باقی‌مانده"), h("b", {}, "۴۲ GB"), h("i", { class: "tp-bar" }, h("i"))),
+    h("div", { class: "tp-row" }, h("i", { class: "tp-card" }), h("i", { class: "tp-card" })),
+    h("i", { class: "tp-btn" }),
+    h("div", { class: "tp-tabs" }, h("i"), h("i", { class: "mid" }), h("i")));
+}
+
+function lookView() {
+  const D = M2.lookDraft, srv = M2.lookSrv;
+  if (!D) return [backHead("ظاهر مینی‌اپ"), spin()];
+  lookPreview = lookLive(D);
+  const redo = () => { lookLive(D); render(); };
+  const out = [backHead("ظاهر مینی‌اپ"),
+    h("p", { class: "muted small lk-lead" }, "همین حالا روی همین صفحه می‌بینید؛ تا «ذخیره» نزنید مشتری‌ها چیزی نمی‌بینند.")];
+
+  // Theme: one phone per theme.
+  out.push(h("div", { class: "section-title" }, "تم"),
+    h("div", { class: "tp-grid" }, LOOK_THEMES.map(([k, name, vibe]) => h("button", { class: `tp ${D.theme === k ? "on" : ""}`, "aria-pressed": D.theme === k ? "true" : "false",
+      onclick: () => { D.theme = k; tap(); redo(); } }, tpPhone(k), h("b", {}, name), h("small", { class: "muted" }, vibe)))));
+
+  // Light or dark, and the colour.
+  const chipRow = (list, cur, set, sw) => h("div", { class: "chips" }, list.map(([k, label]) => h("button", { class: `chip ${cur === k ? "on" : ""}`, onclick: () => { set(k); tap(); redo(); } },
+    sw ? sw(k) : null, label)));
+  const accents = LOOK_ACCENTS.filter(([k]) => k !== "brand" || D.brand);
+  out.push(h("div", { class: "card lk-card" },
+    h("b", {}, "روشن یا تیره"), chipRow(LOOK_MODES, D.mode, (k) => { D.mode = k; }),
+    h("b", {}, "رنگ دکمه‌ها"), chipRow(accents, D.accent, (k) => { D.accent = k; }, (k) => {
+      const c = k === "brand" ? [D.brand, D.brand] : k ? ACCENTS[k] : null;
+      return h("i", { class: `swatch ${c ? "" : `th ${D.theme ? "th-" + D.theme : ""} sw-theme`}`, style: c ? `background:linear-gradient(135deg,${c[0]},${c[1]})` : null });
+    })));
+
+  // The bottom bar.
+  const onTabs = D.tabRows.filter((x) => x.on);
+  const bar = h("nav", { class: "tabs tabs-preview", "aria-label": "پیش‌نمایش نوار پایین" }, onTabs.filter((x) => x.id !== "panel" || srv.panel).map((x) => {
+    const mid = x.id === D.mid;
+    return h("button", { class: mid ? "mid" : "", tabindex: "-1" }, mid ? h("span", { class: "mid-ic" }, icon(lookTabIcon(x.id))) : icon(lookTabIcon(x.id)), h("span", {}, LOOK_TABS[x.id][0]));
+  }));
+  const touched = () => { D.auto = false; };
+  const tabList = sortable(D.tabRows, (x, i, move) => {
+    const locked = x.id === "services" || x.id === "shop";
+    return h("div", { class: `ro ${x.on ? "" : "off"}` }, roGrip(), icon(lookTabIcon(x.id)),
+      h("span", { class: "ro-t" }, h("b", {}, LOOK_TABS[x.id][0]), x.id === "panel" && !srv.panel ? h("small", { class: "muted" }, "وقتی فروش پنل روشن باشد") : locked ? h("small", { class: "muted" }, "همیشه هست") : null),
+      x.on ? h("button", { class: `ro-star ${D.mid === x.id ? "on" : ""}`, "aria-label": "دکمهٔ بزرگ وسط", "aria-pressed": D.mid === x.id ? "true" : "false",
+        onclick: () => { touched(); D.mid = D.mid === x.id ? "" : x.id; tap(); redo(); } }, "★") : null,
+      roArrows(i, D.tabRows.length, move),
+      roSwitch(x.on, locked, () => {
+        if (!x.on && D.tabRows.filter((r) => r.on).length >= 5) { toast("نوار پایین حداکثر ۵ دکمه دارد"); return; }
+        touched(); x.on = !x.on; if (!x.on && D.mid === x.id) D.mid = ""; tap(); redo();
+      }, LOOK_TABS[x.id][0]));
+  }, () => { touched(); redo(); });
+  out.push(h("div", { class: "section-title" }, "نوار پایین"),
+    h("div", { class: "card" }, bar,
+      h("p", { class: "muted small" }, D.auto ? "الان خودکار است. با جابه‌جا کردن یا روشن و خاموش کردن، چیدمان خودتان ذخیره می‌شود." : "★ = دکمهٔ بزرگ و رنگی. حداکثر ۵ دکمه؛ «سرویس من» و «خرید» همیشه هستند."),
+      tabList));
+
+  // The home page.
+  out.push(h("div", { class: "section-title" }, "صفحهٔ اول"),
+    h("div", { class: "card" }, h("p", { class: "muted small" }, "ترتیب بخش‌های صفحهٔ «سرویس من». پرداخت در انتظار همیشه بالا می‌ماند."),
+      sortable(D.home, (x, i, move) => {
+        const [name, note] = LOOK_HOME[x.id] || [x.id, ""];
+        return h("div", { class: `ro ${x.on ? "" : "off"}` }, roGrip(),
+          h("span", { class: "ro-t" }, h("b", {}, name), note ? h("small", { class: "muted" }, note) : null),
+          roArrows(i, D.home.length, move),
+          roSwitch(x.on, x.id === "services", () => { x.on = !x.on; tap(); redo(); }, name));
+      }, redo)));
+
+  // Links.
+  const linkRows = D.links.map((l, i) => h("div", { class: "lk-link" },
+    h("input", { value: l.title, maxlength: "32", placeholder: "اسم دکمه، مثلاً کانال ما", "aria-label": "اسم دکمه", oninput: (e) => { l.title = e.target.value; } }),
+    h("input", { class: "ltr", value: l.url, maxlength: "300", placeholder: "@mychannel یا https://…", "aria-label": "لینک", oninput: (e) => { l.url = e.target.value; } }),
+    h("button", { class: "iconbtn mini", "aria-label": "حذف لینک", onclick: () => { D.links.splice(i, 1); redo(); } }, mic("trash"))));
+  out.push(h("div", { class: "section-title" }, "لینک‌ها"),
+    h("div", { class: "card" }, h("p", { class: "muted small" }, "تا ۴ دکمه به کانال، پشتیبانی، اینستاگرام یا سایتتان، روی صفحهٔ اول."), ...linkRows,
+      D.links.length < 4 ? btn("افزودن لینک", "ghost block", () => { D.links.push({ title: "", url: "" }); redo(); }, "plus") : null));
+
+  // Save, or start again from the default look.
+  const save = btn("ذخیره و اعمال برای مشتری‌ها", "primary block big", async () => {
+    save.disabled = true;
+    const body = { theme: D.theme, look: { mode: D.mode, accent: D.accent, tabs: D.auto ? [] : D.tabRows.filter((x) => x.on).map((x) => x.id), mid: D.auto ? "" : D.mid,
+      home: D.home, links: D.links.filter((l) => l.title.trim() || l.url.trim()) } };
+    try {
+      await api("POST", "m/look", body);
+      haptic("success"); celebrate("ظاهر فروشگاه عوض شد");
+      await m2Fetch("look");
+      try { await load(false); } catch {}
+      render();
+    } catch (e) { save.disabled = false; haptic("error"); toast(e.message); }
+  }, "check");
+  out.push(h("div", { class: "lk-foot" }, save,
+    btn("برگشت به ظاهر پیش‌فرض", "ghost block", () => {
+      Object.assign(D, lookDraftOf({ theme: "", look: { links: D.links }, panel: srv.panel, brand_accent: srv.brand_accent })); tap(); redo();
+    }, "renew")));
+  return out;
 }

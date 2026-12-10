@@ -1,6 +1,7 @@
 package hubcore
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 )
@@ -62,9 +63,7 @@ func registerMiniAdmin4(mux *http.ServeMux, s *Store,
 		}
 		ctx := r.Context()
 		if in.Theme != nil {
-			switch *in.Theme {
-			case "", "teal", "emerald", "rose", "coral", "blossom":
-			default:
+			if !validTheme(*in.Theme) {
 				http.Error(w, "تم نامعتبر است.", http.StatusBadRequest)
 				return
 			}
@@ -114,6 +113,68 @@ func registerMiniAdmin4(mux *http.ServeMux, s *Store,
 			}
 		}
 		ok(w, nil)
+	})
+
+	// ---------- the store's Mini App look (applook.go) ----------
+	mux.HandleFunc("GET /app/api/m/look", func(w http.ResponseWriter, r *http.Request) {
+		m, okm := mgr(w, r)
+		if !okm || deny(w, m, "settings") {
+			return
+		}
+		ctx := r.Context()
+		out := map[string]any{"theme": s.Setting(ctx, "theme:"+m.Seller), "look": s.AppLookFor(ctx, m.Seller)}
+		// For the preview: the shop's name, logo and colour, and whether its
+		// store sells panels (the «نمایندگی» button).
+		if m.Owner {
+			ss := s.SubSettings(ctx)
+			out["title"], out["logo"], out["brand_accent"] = ss.Title, ss.Logo, ss.Accent
+			out["panel"] = s.RepSale(ctx).Enabled
+		} else {
+			b := s.RepBrand(ctx, m.Seller)
+			out["title"], out["logo"], out["brand_accent"] = b.Title, b.Logo, b.Accent
+			rs := s.ResaleOf(ctx, m.Seller)
+			out["panel"] = rs.Allowed && rs.Enabled && !s.IsSubSeller(ctx, m.Seller)
+		}
+		reply(w, out, nil)
+	})
+	mux.HandleFunc("POST /app/api/m/look", func(w http.ResponseWriter, r *http.Request) {
+		m, okm := mgr(w, r)
+		if !okm || deny(w, m, "settings") {
+			return
+		}
+		var in struct {
+			Theme *string  `json:"theme"`
+			Look  *AppLook `json:"look"`
+		}
+		if !read(w, r, &in) {
+			return
+		}
+		ctx := r.Context()
+		if in.Theme != nil && !validTheme(*in.Theme) {
+			http.Error(w, "تم نامعتبر است.", http.StatusBadRequest)
+			return
+		}
+		out := map[string]any{}
+		if in.Look != nil {
+			l, err := s.PutAppLook(ctx, m.Seller, *in.Look)
+			var le LookError
+			if errors.As(err, &le) {
+				http.Error(w, le.Fa, http.StatusBadRequest)
+				return
+			}
+			if err != nil {
+				miniErr(w, err)
+				return
+			}
+			out["look"] = l
+		}
+		if in.Theme != nil {
+			if err := s.SetSetting(ctx, "theme:"+m.Seller, *in.Theme); err != nil {
+				miniErr(w, err)
+				return
+			}
+		}
+		reply(w, out, nil)
 	})
 
 	// ---------- discount codes ----------
