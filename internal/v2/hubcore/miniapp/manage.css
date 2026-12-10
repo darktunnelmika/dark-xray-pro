@@ -305,3 +305,4 @@ body:has(.sheet-back) .dk-compose { display: none; }
 .card.lk-go .tp-phone { inline-size: 64px; flex: none; padding: 5px; gap: 3px; }
 @media (prefers-reduced-motion: reduce) { .ro-list > .ro:not(.drag) { transition: none; } }
 .loc-field span { unicode-bidi: plaintext; text-align: start; }
+.field select { inline-size: 100%; padding: 10px 12px; border-radius: 13px; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); font: inherit; }
