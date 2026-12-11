@@ -128,7 +128,9 @@ func TestOneTapResellerBot(t *testing.T) {
 
 	// Only the hub's own panels: a sub-seller gets no button and its bot
 	// is not connected.
-	_ = s.PutRep(ctx, hubcore.Rep{ID: "moonkid", Name: "Kid", Enabled: true, ParentID: "moon"})
+	if err := s.PutSeller(ctx, "moon", hubcore.Rep{ID: "moonkid", Name: "Kid", Enabled: true}, "moonkid", "password-123456"); err != nil {
+		t.Fatal(err)
+	}
 	const kid = int64(4301)
 	_ = s.SetTgRepOwners(ctx, "moonkid", []int64{kid})
 	if l := b.newBotLink(ctx, "moonkid"); l != "" {
