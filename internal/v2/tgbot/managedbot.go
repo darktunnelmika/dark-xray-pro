@@ -70,6 +70,9 @@ func (b *Bot) readCanManage(ctx context.Context) {
 // newBotLink is rep's one-tap link; while the switch reads off it is read
 // again now and then (the owner may have just turned it on).
 func (b *Bot) newBotLink(ctx context.Context, rep string) string {
+	if !b.oneTapFor(ctx, rep) {
+		return ""
+	}
 	if b.Store.Setting(ctx, "tg_can_manage") != "1" {
 		b.mu.Lock()
 		stale := time.Since(b.canCheck) > 5*time.Minute
@@ -79,6 +82,13 @@ func (b *Bot) newBotLink(ctx context.Context, rep string) string {
 		}
 	}
 	return b.Store.NewBotLink(ctx, rep)
+}
+
+// oneTapFor reports whether rep may make its bot with one tap: only in the
+// panel's main bot, and only the hub's own panels (not panels a special
+// reseller sold, nor sub-sellers).
+func (b *Bot) oneTapFor(ctx context.Context, rep string) bool {
+	return b.Seller == "" && b.Store.SellerOfPanel(ctx, rep) == ""
 }
 
 // onManagedBot: a user made a bot managed by this (main) bot, or its token
@@ -98,6 +108,11 @@ func (b *Bot) onManagedBot(ctx context.Context, mb *ManagedBotUpdated) {
 	if rep == "" || role != "owner" {
 		b.send(ctx, chat, "🤖 ربات ساخته شد، ولی وصل کردن ربات با این روش فقط برای نماینده‌های فروش است.\n"+
 			"اگر نماینده هستید، از دکمهٔ «ربات من» در پنل نمایندگی اقدام کنید؛ وگرنه ربات را می‌توانید از @BotFather پاک کنید.", nil)
+		return
+	}
+	if !b.oneTapFor(ctx, rep) {
+		b.send(ctx, chat, "🤖 ربات ساخته شد، ولی این روش فقط برای پنل‌های اصلی هاب است.\n"+
+			"توکن ربات را از @BotFather بگیرید و از «🤖 ربات من» با «🔑 ثبت توکن ربات» وصلش کنید.", nil)
 		return
 	}
 	if !b.Store.RepBotOf(ctx, rep).HasToken {

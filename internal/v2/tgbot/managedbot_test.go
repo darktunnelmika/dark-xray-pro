@@ -126,6 +126,26 @@ func TestOneTapResellerBot(t *testing.T) {
 		t.Fatal("second bot not connected on yes")
 	}
 
+	// Only the hub's own panels: a sub-seller gets no button and its bot
+	// is not connected.
+	_ = s.PutRep(ctx, hubcore.Rep{ID: "moonkid", Name: "Kid", Enabled: true, ParentID: "moon"})
+	const kid = int64(4301)
+	_ = s.SetTgRepOwners(ctx, "moonkid", []int64{kid})
+	if l := b.newBotLink(ctx, "moonkid"); l != "" {
+		t.Fatalf("one-tap link for a sub-seller: %q", l)
+	}
+	mgr.tokens[70004] = "70004:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+	b.Handle(ctx, Update{ManagedBot: &ManagedBotUpdated{User: User{ID: kid}, Bot: User{ID: 70004, Username: "kid_bot"}}})
+	api.take()
+	if s.RepOfBotID(ctx, 70004) != "" {
+		t.Fatal("sub-seller's bot connected")
+	}
+	// Nor inside a reseller's own bot.
+	rb := &Bot{Store: s, API: &fakeAPI{}, Owners: map[int64]bool{}, Logf: t.Logf, Seller: "moon", Manager: mgr}
+	if l := rb.newBotLink(ctx, "moon"); l != "" {
+		t.Fatalf("one-tap link inside a reseller's bot: %q", l)
+	}
+
 	// Someone who is not a reseller is told so; nothing is stored.
 	b.Handle(ctx, Update{ManagedBot: &ManagedBotUpdated{User: User{ID: stranger}, Bot: User{ID: 70003, Username: "x_bot"}}})
 	find(t, api.take(), stranger, "فقط برای نماینده")
