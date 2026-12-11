@@ -261,7 +261,7 @@ func (b *Bot) repCallback(ctx context.Context, chat int64, data string) bool {
 		// A panel with its own bot is run there: here only its card,
 		// switching panels and the customer side.
 		switch parts[0] {
-		case "home", "sw", "cust", "acct", "dpay":
+		case "home", "sw", "cust", "acct", "dpay", "mbok", "mbno":
 		default:
 			b.takeAwait(chat)
 			b.repHubHome(ctx, chat, rep, role)
@@ -276,7 +276,7 @@ func (b *Bot) repCallback(ctx context.Context, chat int64, data string) bool {
 		return true
 	}
 	switch parts[0] {
-	case "bot", "bottok", "boton", "botoff", "botdel", "botdelok": // the reseller's own bot (repgrow.go)
+	case "bot", "bottok", "boton", "botoff", "botdel", "botdelok", "botrot", "mbok", "mbno": // the reseller's own bot (repgrow.go, managedbot.go)
 		b.takeAwait(chat)
 		b.repBotCallback(ctx, chat, rep, role, parts[0])
 	case "grow", "inv", "reqon", "reqoff": // invite link and requests (repgrow.go)

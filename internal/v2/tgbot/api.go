@@ -34,6 +34,20 @@ type Update struct {
 	Message     *Message          `json:"message"`
 	Callback    *CallbackQuery    `json:"callback_query"`
 	PreCheckout *PreCheckoutQuery `json:"pre_checkout_query"`
+	// ManagedBot: a user made a bot this bot manages, or its token or
+	// owner changed (the panel's main bot only; managedbot.go).
+	ManagedBot *ManagedBotUpdated `json:"managed_bot"`
+}
+
+// ManagedBotUpdated names the user who owns a managed bot and the bot.
+type ManagedBotUpdated struct {
+	User User `json:"user"`
+	Bot  User `json:"bot"`
+}
+
+// ManagedBotCreated is the service message about a new managed bot.
+type ManagedBotCreated struct {
+	Bot User `json:"bot"`
 }
 
 // PreCheckoutQuery asks the bot to confirm a payment before Telegram charges.
@@ -58,6 +72,8 @@ type User struct {
 	FirstName string `json:"first_name"`
 	LastName  string `json:"last_name"`
 	Username  string `json:"username"`
+	// CanManageBots: getMe only; the bot may create bots for users.
+	CanManageBots bool `json:"can_manage_bots,omitempty"`
 }
 
 type Chat struct {
@@ -80,6 +96,7 @@ type Message struct {
 	Paid            *SuccessfulPayment `json:"successful_payment"`
 	Entities        []MessageEntity    `json:"entities"`
 	CaptionEntities []MessageEntity    `json:"caption_entities"`
+	ManagedCreated  *ManagedBotCreated `json:"managed_bot_created"`
 }
 
 // PhotoSize is one size of a received photo.
@@ -297,9 +314,12 @@ func (a *HTTPAPI) callJSON(ctx context.Context, method string, payload, out any)
 	return a.call(ctx, method, bytes.NewReader(b), "application/json", out)
 }
 
+// allowedUpdates are the update kinds the bots ask Telegram for.
+var allowedUpdates = []string{"message", "callback_query", "pre_checkout_query", "managed_bot"}
+
 func (a *HTTPAPI) Updates(ctx context.Context, offset int64) ([]Update, error) {
 	var ups []Update
-	err := a.callJSON(ctx, "getUpdates", map[string]any{"offset": offset, "timeout": 50, "allowed_updates": []string{"message", "callback_query", "pre_checkout_query"}}, &ups)
+	err := a.callJSON(ctx, "getUpdates", map[string]any{"offset": offset, "timeout": 50, "allowed_updates": allowedUpdates}, &ups)
 	return ups, err
 }
 
@@ -403,7 +423,7 @@ func (a *HTTPAPI) Answer(ctx context.Context, id, text string) error {
 // the X-Telegram-Bot-Api-Secret-Token header, one request at a time.
 func (a *HTTPAPI) SetWebhook(ctx context.Context, url, secret string) error {
 	return a.callJSON(ctx, "setWebhook", map[string]any{"url": url, "secret_token": secret, "max_connections": 1,
-		"allowed_updates": []string{"message", "callback_query", "pre_checkout_query"}}, nil)
+		"allowed_updates": allowedUpdates}, nil)
 }
 
 // DeleteWebhook goes back to getUpdates (updates waiting are kept).
@@ -415,6 +435,27 @@ func (a *HTTPAPI) Me(ctx context.Context) (string, error) {
 	var u User
 	err := a.callJSON(ctx, "getMe", map[string]any{}, &u)
 	return u.Username, err
+}
+
+// MeFull is getMe with the fields Me drops (can_manage_bots).
+func (a *HTTPAPI) MeFull(ctx context.Context) (User, error) {
+	var u User
+	err := a.callJSON(ctx, "getMe", map[string]any{}, &u)
+	return u, err
+}
+
+// ManagedBotToken is the token of a bot this bot manages.
+func (a *HTTPAPI) ManagedBotToken(ctx context.Context, botID int64) (string, error) {
+	var tok string
+	err := a.callJSON(ctx, "getManagedBotToken", map[string]any{"user_id": botID}, &tok)
+	return tok, err
+}
+
+// ReplaceManagedBotToken revokes a managed bot's token and returns a new one.
+func (a *HTTPAPI) ReplaceManagedBotToken(ctx context.Context, botID int64) (string, error) {
+	var tok string
+	err := a.callJSON(ctx, "replaceManagedBotToken", map[string]any{"user_id": botID}, &tok)
+	return tok, err
 }
 
 // SetCommands sets the "/" menu; chat 0 is the default for everyone.

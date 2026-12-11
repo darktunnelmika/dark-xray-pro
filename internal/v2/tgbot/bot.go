@@ -58,6 +58,9 @@ type Bot struct {
 	lastDebtCheck time.Time
 	// SyncSchedule sends scheduled broadcasts inside Tick (tests).
 	SyncSchedule bool
+	// Manager replaces the main bot's managed-bot calls (tests).
+	Manager  managedBotAPI
+	canCheck time.Time // when the main bot's manager switch was last read
 
 	annMu     sync.Mutex           // one announceOrders at a time
 	dpMu      sync.Mutex           // one DarkPay run at a time (darkpay.go)
@@ -224,6 +227,7 @@ func (b *Bot) start(ctx context.Context) {
 		if name, err := b.API.Me(ctx); err == nil && name != "" {
 			_ = b.Store.SetSetting(ctx, "tg_username", name)
 		}
+		b.readCanManage(ctx)
 		hubcore.SetDarkPayHook(func() { b.darkpayRun(ctx) }) // a payment confirmed: deliver now
 	}
 	_ = b.API.SetCommands(ctx, 0, [][2]string{{"start", "🏠 منوی اصلی"}, {"my", "📦 سرویس‌های من"}, {"buy", "🛍 خرید اشتراک"}, {"help", "📚 آموزش اتصال"}, {"status", "🌐 وضعیت سرورها"}, {"support", "💬 پشتیبانی"}})
@@ -336,6 +340,12 @@ func (b *Bot) Handle(ctx context.Context, u Update) {
 	switch {
 	case u.PreCheckout != nil:
 		b.onPreCheckout(ctx, u.PreCheckout)
+	case u.ManagedBot != nil:
+		if b.Seller == "" {
+			b.onManagedBot(ctx, u.ManagedBot)
+		}
+	case u.Message != nil && u.Message.ManagedCreated != nil:
+		// the service note about a new managed bot: managed_bot handles it
 	case u.Callback != nil:
 		b.onCallback(ctx, u.Callback)
 	case u.Message != nil && u.Message.Chat.Type == "private" && u.Message.From != nil:

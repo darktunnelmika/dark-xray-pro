@@ -37,12 +37,28 @@ func (b *Bot) repBotMenu(ctx context.Context, chat int64, rep string) {
 		if st.Error != "" {
 			fmt.Fprintf(&sb, "⚠️ خطا: %s\n", esc(st.Error))
 		}
+		managed := b.Store.RepManagedBot(ctx, rep)
+		if managed {
+			sb.WriteString("⚡ ساخته‌شده با روش سریع: اگر توکن لو رفت، «🔄 توکن تازه» را بزنید.\n")
+		}
 		sb.WriteString("\nبا عوض کردن توکن (ربات تازه)، مشتری‌ها، سفارش‌ها، کیف پول‌ها و تنظیمات همه می‌مانند.")
 		toggle := repBtn("⏸ خاموش کن", "botoff")
 		if !st.Enabled {
 			toggle = repBtn("▶️ روشن کن", "boton")
 		}
-		kb.Rows = append(kb.Rows, []Button{repBtn("🔑 تعویض توکن", "bottok"), toggle}, []Button{repBtn("🗑 حذف ربات", "botdel")})
+		kb.Rows = append(kb.Rows, []Button{repBtn("🔑 تعویض توکن", "bottok"), toggle})
+		if managed {
+			kb.Rows = append(kb.Rows, []Button{repBtn("🔄 توکن تازه", "botrot")})
+		}
+		if link := b.newBotLink(ctx, rep); link != "" {
+			kb.Rows = append(kb.Rows, []Button{{Text: "⚡ ربات تازه با یک لمس", URL: link}})
+		}
+		kb.Rows = append(kb.Rows, []Button{repBtn("🗑 حذف ربات", "botdel")})
+	} else if link := b.newBotLink(ctx, rep); link != "" {
+		sb.WriteString("هنوز رباتی وصل نکرده‌اید. با ربات خودتان، مشتری‌ها به اسم و برند شما خرید و تمدید می‌کنند.\n\n" +
+			"⚡ <b>روش سریع:</b> دکمهٔ «ساخت ربات با یک لمس» را بزنید و در پنجرهٔ تلگرام اسم و آیدی را تأیید کنید (می‌توانید عوضشان کنید). ربات خودش وصل و روشن می‌شود؛ بدون BotFather و کپی توکن.\n\n" +
+			"🔑 <b>روش دستی:</b> در @BotFather دستور /newbot را بزنید و توکن را با «ثبت توکن ربات» بفرستید.")
+		kb.Rows = append(kb.Rows, []Button{{Text: "⚡ ساخت ربات با یک لمس", URL: link}}, []Button{repBtn("🔑 ثبت توکن ربات", "bottok")})
 	} else {
 		sb.WriteString("هنوز رباتی وصل نکرده‌اید. با ربات خودتان، مشتری‌ها به اسم و برند شما خرید و تمدید می‌کنند.\n\n" +
 			"۱. در @BotFather دستور /newbot را بزنید و اسم و آیدی ربات را بدهید.\n" +
@@ -113,7 +129,10 @@ func (b *Bot) repBotCallback(ctx context.Context, chat int64, rep, role, verb st
 			b.send(ctx, chat, "انجام نشد: "+esc(faErr(err)), repBackKB)
 			return
 		}
+		_ = b.Store.SetRepManagedBot(ctx, rep, 0)
 		b.repBotMenu(ctx, chat, rep)
+	case "botrot", "mbok", "mbno": // one-tap bots (managedbot.go)
+		b.managedCallback(ctx, chat, rep, verb)
 	}
 }
 
