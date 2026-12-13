@@ -11,7 +11,7 @@
 | برای | سایت یا رباتی که **پنل نمایندگی می‌فروشد** | **ربات یا سایت خود نماینده** که به مشتری می‌فروشد |
 | کلید | `dp_<id>_<secret>`، ساخت مالک (نماینده‌ها ← API فروش پنل) | `dr_<id>_<secret>`، ساخت خود نماینده (تنظیمات ← API فروش من)، مالک یا پارتنری که پنل را فروخته |
 | آدرس پایه | `/api/v2/partner` | `/api/v2/reseller` |
-| چه می‌بیند | فقط پنل‌هایی که خودش ساخته | فقط مشتری‌های همان نماینده |
+| چه می‌بیند | فقط پنل‌هایی که خودش ساخته، و پنل‌هایی که مالک به آن وصل کرده | فقط مشتری‌های همان نماینده |
 
 هر دو دقیقاً قوانین خود پنل را دارند: کلید پارتنر هیچ‌وقت بیشتر از سقفش اعتبار نمی‌دهد و قوانین قالب یا پکیج را شل‌تر
 نمی‌کند؛ کلید نماینده از اعتبار نماینده و طبق قوانینش خرج می‌کند، با همان برگشت اعتبار و همان دفتر حساب پنل. مشخصات
@@ -120,7 +120,7 @@ POST /api/v2/partner/reps
 ### امکانات (`features`)
 
 `GET /api/v2/partner` در جواب `features` دارد: آنچه این نسخهٔ پنل بیشتر از API اول پشتیبانی می‌کند، مثلاً
-`"features": ["max_clients"]`. پیش از فرستادن فیلد تازه آن را بررسی کنید؛ نسخهٔ قدیمی‌تر فیلدی را که نمی‌شناسد نادیده می‌گیرد.
+`"features": ["max_clients", "attached"]`. پیش از فرستادن فیلد تازه آن را بررسی کنید؛ نسخهٔ قدیمی‌تر فیلدی را که نمی‌شناسد نادیده می‌گیرد.
 
 ### دورهٔ نمایندگی (فروش ماهانه)
 
@@ -171,6 +171,43 @@ POST /api/v2/partner/quote
 `action` یکی از `create` (`credit_gb`، `units`، `days` یا `package`)، `credit` (`credit_gb`، `units`) یا `renew` (`days` یا
 `package`) است. `GET /wallet` قیمت‌ها، موجودی و ردیف‌های گردش را می‌دهد: `topup`، `charge`، `refund`، `adjust`، هر کدام با
 `amount` (مثبت ورودی، منفی خروجی)، `panel` و `note`.
+
+### پنل‌هایی که مالک به کلید وصل می‌کند
+
+کلید فقط پنل‌هایی را می‌بیند که خودش ساخته. مالک می‌تواند پنلی را که جای دیگری ساخته شده (دستی در پنل، یا فروخته در ربات)
+هم به کلید بدهد تا یک ربات همهٔ پنل‌ها را با API پارتنر اداره کند و به کلید ادمین نیازی نداشته باشد. این کار فقط دست مالک
+است، در پنل (نماینده‌ها ← ⋯ ← «🔌 اتصال به کلید Partner») یا با API ادمین مالک؛ کلید پارتنر هیچ راهی برای برداشتن پنل ندارد:
+
+| روش | مسیر | |
+| --- | --- | --- |
+| GET | `/api/v2/admin/partner-keys/{key_id}/reps` | پنل‌های کلید، ساخته‌شده یا وصل‌شده |
+| POST | `/api/v2/admin/partner-keys/{key_id}/reps` | وصل کردن `{"rep_id": "shop7", "external_ref": "order-77", "note": ""}` |
+| DELETE | `/api/v2/admin/partner-keys/{key_id}/reps/{rep_id}` | جدا کردن |
+
+از آن به بعد کلید پنل را مثل پنل خودش اداره می‌کند: اعتبار، تمدید، روشن و خاموش، `PATCH`، و با `clients:read` مشتری‌هایش.
+چنین پنلی `"attached": true` جواب می‌دهد (و `GET /api/v2/partner` امکان `attached` را دارد)، و:
+
+- اعتباری که از قبل داشت جزو سقف کلید حساب نمی‌شود؛ فقط آنچه کلید بعداً اضافه می‌کند؛
+- قوانینش در لحظهٔ وصل شدن سقف آن است: `policy` می‌تواند سخت‌ترشان کند، نه بازتر؛
+- کلید نمی‌تواند حذفش کند (403، `policy_denied`) و `credit/revoke` فقط اعتباری را پس می‌گیرد که خود کلید داده (بیشتر از آن 403).
+
+وصل کردن رد می‌شود برای پنلی که مال کلیدی است (409؛ اول جدایش کنید)، زیرفروشنده و پنلی که یک نمایندهٔ ویژه فروخته (422؛
+اعتبارشان از همان نماینده است)، و `external_ref` ای که کلید برای پنل دیگری دارد (409). با جدا کردن، پنل و اعتبارش می‌ماند و
+آنچه کلید به آن داده در سقف کلید حساب‌شده باقی می‌ماند. کلید رویدادهای `panel.attached` و `panel.detached` را می‌گیرد.
+
+### API ادمین مالک برای نماینده‌ها
+
+با کلید API ادمین (`dk_…`، سطح admin):
+
+| روش | مسیر | |
+| --- | --- | --- |
+| GET | `/api/v2/admin/reps/{id}` | یک نماینده: `Name`، `Enabled`، `VolumeCredit` (بایت)، `UnlimitedUnits`، `Clients`، `UsedBytes`، `Policy` |
+| POST | `/api/v2/admin/reps/{id}/credit` | `{"VolumeGB": 50, "Units": 0, "Note": ""}`؛ با `Idempotency-Key` تکرار درخواست فقط یک بار اضافه می‌کند |
+| POST | `/api/v2/admin/reps/{id}/enable`، `/disable` | روشن یا خاموش؛ چیز دیگری عوض نمی‌شود |
+| PUT | `/api/v2/admin/reps/{id}` | `Name`، `Enabled`: فقط چیزی که فرستاده شود عوض می‌شود |
+
+همه برای نمایندهٔ ناموجود 404 می‌دهند؛ `PUT` هیچ‌وقت نماینده نمی‌سازد (برای ساختن `POST /api/v2/admin/reps`). `Idempotency-Key`
+مثل API پارتنر است: همان کلید با همان بدنه همان جواب اول را برمی‌گرداند (`Idempotent-Replayed: true`)، با بدنهٔ دیگر 422.
 
 ## API نماینده
 
@@ -241,7 +278,7 @@ $ok = hash_equals($want, $_SERVER["HTTP_X_DARK_SIGNATURE"]) && abs(time() - (int
 
 رویدادهای پارتنر: `panel.created`، `panel.updated`، `panel.enabled`، `panel.disabled`، `panel.password_reset`،
 `panel.credit_added`، `panel.credit_revoked`، `panel.credit_low`، `panel.deleted`، `panel.expiring`، `panel.expired`،
-`panel.suspended`، `panel.renewed` (دورهٔ نمایندگی)، `wallet.topped_up`، `wallet.charged`، `wallet.refunded` (کیف پول).
+`panel.suspended`، `panel.renewed` (دورهٔ نمایندگی)، `panel.attached`، `panel.detached` (وصل و جدا شدن به دست مالک)، `wallet.topped_up`، `wallet.charged`، `wallet.refunded` (کیف پول).
 
 رویدادهای نماینده (برای هر مشتری، از هر راهی فروخته شده باشد: پنل، ربات، فروشگاه یا API): `client.created`،
 `client.updated`، `client.enabled`، `client.disabled`، `client.revoked`، `client.deleted`، `client.renewed`،

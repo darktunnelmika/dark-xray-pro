@@ -7781,6 +7781,32 @@ async function viewReps() {
     d.classList.add("wide");
   };
 
+  // The partner key whose bot runs it through the partner API (partnerattach.go).
+  const partnerForm = async (r) => {
+    const keys = await api("GET", "/api/v2/admin/partner-keys").catch(() => []);
+    const cur = (G[r.ID] || {}).pkey || "", k = keys.find((x) => x.id === cur), err = h("div", { class: "error" });
+    const title = `🔌 ${T("کلید Partner", "Partner key")} · ${r.Name || r.ID}`;
+    if (cur) {
+      const d = openModal(title, h("div", { class: "form" }, h("p", {}, T(`این پنل دست کلید «${k ? k.name : cur}» است.`, `The key "${k ? k.name : cur}" runs this panel.`)),
+        h("p", { class: "small muted" }, T("با جدا کردن، پنل و اعتبارش سر جایش می‌ماند و فقط کلید دیگر به آن دسترسی ندارد.", "Detaching keeps the panel and its credit; only the key loses it.")), err),
+        [h("button", { class: "danger", type: "button", onclick: async () => {
+          try { await api("DELETE", `/api/v2/admin/partner-keys/${encodeURIComponent(cur)}/reps/${encodeURIComponent(r.ID)}`); toast(T("جدا شد", "Detached")); d.close(); route(); } catch (x) { err.textContent = x.message; }
+        } }, T("جدا کردن از کلید", "Detach from the key"))]);
+      return;
+    }
+    if (!keys.length) { toast(T("اول یک کلید Partner بسازید.", "Make a partner key first.")); return; }
+    const sel = h("select", {}, keys.map((x) => h("option", { value: x.id }, x.name)));
+    const ref = h("input", { maxlength: "128", dir: "ltr", placeholder: T("اختیاری: شناسهٔ این پنل در ربات شما", "Optional: its id in your bot") });
+    const note = h("input", { maxlength: "500", placeholder: T("توضیح (اختیاری)", "Note (optional)") });
+    const d = openModal(title, h("div", { class: "form" },
+      h("p", { class: "small muted" }, T("ربات این کلید پنل را مثل پنل‌هایی که خودش ساخته اداره می‌کند: اعتبار، تمدید، روشن و خاموش. اعتبار فعلی جزو سقف کلید حساب نمی‌شود و قوانین فعلی پنل سقف کلید است. کلید نمی‌تواند پنل را حذف کند و فقط اعتباری را پس می‌گیرد که خودش داده.",
+        "The key's bot runs it like the panels it made: credit, renewals, on and off. Its credit now is not counted in the key's limit and its rules now are the key's ceiling. The key cannot delete it and takes back only credit it added.")),
+      h("label", {}, h("span", {}, T("کلید", "Key")), sel), h("label", {}, h("span", {}, "external_ref"), ref), h("label", {}, h("span", {}, T("توضیح", "Note")), note), err),
+      [h("button", { class: "primary", type: "button", onclick: async () => {
+        try { await api("POST", `/api/v2/admin/partner-keys/${encodeURIComponent(sel.value)}/reps`, { rep_id: r.ID, external_ref: ref.value.trim(), note: note.value.trim() }); toast(T("وصل شد", "Attached")); d.close(); route(); } catch (x) { err.textContent = x.message; }
+      } }, T("وصل کن", "Attach"))]);
+  };
+
   const byID = Object.fromEntries((ov || []).map((o) => [o.rep_id, o]));
   const termOf = Object.fromEntries((terms || []).map((x) => [x.rep_id, x]));
   const del = async (r) => {
@@ -7804,6 +7830,7 @@ async function viewReps() {
       ...(isTop ? [item(fa ? "دورهٔ نمایندگی" : "Reseller term", () => termForm(r))]
         : [item(T("🔓 جدا کردن (پنل مستقل)", "🔓 Make it a panel of its own"), () => detach(r))]),
       ...(isTop && own ? [item(T("💳 بدهی و پرداخت", "💳 Debt and payments"), () => accountView(r))] : []),
+      ...(fullOwner() && !(G[r.ID] || {}).under ? [item((G[r.ID] || {}).pkey ? T("🔌 کلید Partner (وصل)", "🔌 Partner key (attached)") : T("🔌 اتصال به کلید Partner", "🔌 Attach to a partner key"), () => partnerForm(r))] : []),
       ...(fullOwner() ? [item(fa ? "کلیدهای API نماینده" : "Reseller API keys", () => openModal(`${fa ? "کلیدهای API" : "API keys"} · ${r.Name || r.ID}`,
         resKeysCard(`/api/v2/admin/reps/${encodeURIComponent(r.ID)}/apikeys`)))] : []),
       item(t("edit"), () => repForm(r)),

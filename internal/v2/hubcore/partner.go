@@ -73,6 +73,7 @@ func (s *Store) ensurePartnerSchema() error {
 		{"ceiling", "TEXT NOT NULL DEFAULT ''"},
 		{"given_bytes", "INTEGER NOT NULL DEFAULT 0"},
 		{"given_units", "INTEGER NOT NULL DEFAULT 0"},
+		{"attached", "INTEGER NOT NULL DEFAULT 0"}, // 1: the owner gave the key a panel made elsewhere (partnerattach.go)
 	} {
 		if err := s.addColumn("partner_reps", c.col, c.def); err != nil {
 			return err

@@ -352,23 +352,50 @@ func AdminHandlerWith(s *Store, adminToken, subBase string, ui http.Handler, ext
 		list, err := s.Reps(r.Context())
 		reply(w, list, err)
 	}))
+	mux.HandleFunc("GET /api/v2/admin/reps/{id}", guard(func(w http.ResponseWriter, r *http.Request) {
+		rep, err := s.RepByID(r.Context(), r.PathValue("id"))
+		reply(w, rep, err)
+	}))
+	// Only what is sent changes (no Name or an empty one keeps the name, no
+	// Enabled keeps it on or off); a reseller that does not exist is 404:
+	// POST /api/v2/admin/reps makes one.
 	mux.HandleFunc("PUT /api/v2/admin/reps/{id}", guard(func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
-			Name     string
-			Enabled  bool
+			Name     *string
+			Enabled  *bool
 			Username string
 			Password string
 		}
 		if !decode(w, r, &in) {
 			return
 		}
+		ctx := r.Context()
 		id := r.PathValue("id")
-		err := s.PutRep(r.Context(), Rep{ID: id, Name: in.Name, Enabled: in.Enabled})
+		changed, err := s.UpdateRep(ctx, id, in.Name, in.Enabled)
+		if err == nil && changed && in.Enabled != nil {
+			s.partnerPanelEvent(ctx, id, map[bool]string{true: "panel.enabled", false: "panel.disabled"}[*in.Enabled], nil)
+		}
 		if err == nil && in.Username != "" && in.Password != "" {
-			err = s.SetRepLogin(r.Context(), in.Username, in.Password, id)
+			err = s.SetRepLogin(ctx, in.Username, in.Password, id)
 		}
 		reply(w, map[string]bool{"ok": err == nil}, err)
 	}))
+	// On and off without sending the rest; 404 for a reseller that does not exist.
+	for _, on := range []bool{true, false} {
+		verb, ev := "disable", "panel.disabled"
+		if on {
+			verb, ev = "enable", "panel.enabled"
+		}
+		mux.HandleFunc("POST /api/v2/admin/reps/{id}/"+verb, guard(func(w http.ResponseWriter, r *http.Request) {
+			ctx := r.Context()
+			id := r.PathValue("id")
+			changed, err := s.UpdateRep(ctx, id, nil, &on)
+			if err == nil && changed {
+				s.partnerPanelEvent(ctx, id, ev, nil)
+			}
+			reply(w, map[string]any{"ok": err == nil, "id": id, "enabled": on}, err)
+		}))
+	}
 	mux.HandleFunc("POST /api/v2/admin/reps", guard(func(w http.ResponseWriter, r *http.Request) {
 		var in RepCreate
 		if !decode(w, r, &in) {
@@ -417,17 +444,21 @@ func AdminHandlerWith(s *Store, adminToken, subBase string, ui http.Handler, ext
 		n, err := s.DeleteRep(r.Context(), r.PathValue("id"), r.URL.Query().Get("clients") == "1")
 		reply(w, map[string]any{"ok": err == nil, "clients": n}, err)
 	}))
+	// With an Idempotency-Key header (as in the partner API, extapi.go) a
+	// request sent again, because its answer came late, adds the credit once.
 	mux.HandleFunc("POST /api/v2/admin/reps/{id}/credit", guard(func(w http.ResponseWriter, r *http.Request) {
-		var in struct {
-			VolumeGB float64
-			Units    int64
-			Note     string
-		}
-		if !decode(w, r, &in) {
-			return
-		}
-		err := s.AdjustCredit(r.Context(), who(r).User, r.PathValue("id"), int64(in.VolumeGB*(1<<30)), in.Units, in.Note)
-		reply(w, map[string]bool{"ok": err == nil}, err)
+		s.idempotent(w, r, "admin:"+who(r).User, func(w http.ResponseWriter, r *http.Request) {
+			var in struct {
+				VolumeGB float64
+				Units    int64
+				Note     string
+			}
+			if !decode(w, r, &in) {
+				return
+			}
+			err := s.AdjustCredit(r.Context(), who(r).User, r.PathValue("id"), int64(in.VolumeGB*(1<<30)), in.Units, in.Note)
+			reply(w, map[string]bool{"ok": err == nil}, err)
+		})
 	}))
 	mux.HandleFunc("PUT /api/v2/admin/reps/{id}/policy", guard(func(w http.ResponseWriter, r *http.Request) {
 		var p RepPolicy
@@ -1404,6 +1435,7 @@ func AdminHandlerWith(s *Store, adminToken, subBase string, ui http.Handler, ext
 		err := s.DeletePartnerKey(r.Context(), r.PathValue("id"))
 		reply(w, map[string]bool{"ok": err == nil}, err)
 	}))
+	partnerAttachRoutes(s, mux, guard) // the owner's panels given to a key (partnerattach.go)
 	// Panels a reseller sells in its own bot: wallet, bills, prices.
 	resaleRoutes(s, mux, guard, member)
 	resalePageRoutes(s, mux, guard, member)

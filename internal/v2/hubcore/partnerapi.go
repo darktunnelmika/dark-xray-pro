@@ -44,7 +44,8 @@ import (
 // partnerEvents are the events a partner key receives.
 var partnerEvents = []string{"panel.created", "panel.updated", "panel.enabled", "panel.disabled", "panel.deleted",
 	"panel.credit_added", "panel.credit_revoked", "panel.credit_low", "panel.password_reset",
-	"panel.expiring", "panel.expired", "panel.suspended", "panel.renewed", "wallet.topped_up", "wallet.charged", "wallet.refunded"}
+	"panel.expiring", "panel.expired", "panel.suspended", "panel.renewed", "panel.attached", "panel.detached",
+	"wallet.topped_up", "wallet.charged", "wallet.refunded"}
 
 func init() { apiEventSources = append(apiEventSources, lowCreditEvents) }
 
@@ -77,7 +78,7 @@ func lowCreditEvents(ctx context.Context, s *Store) {
 
 // PartnerFeatures names what this version of the partner API can do beyond
 // the first one, so a program can check before it sends a newer field.
-var PartnerFeatures = []string{"max_clients"}
+var PartnerFeatures = []string{"max_clients", "attached"}
 
 // PartnerInfo is GET /api/v2/partner: the key, and the features.
 type PartnerInfo struct {
@@ -101,6 +102,7 @@ type PartnerPanel struct {
 	Note        string    `json:"note"`
 	Package     string    `json:"package"`
 	Created     int64     `json:"created_unix"`
+	Attached    bool      `json:"attached"` // given to the key by the owner: the key cannot delete it, and takes back only credit it added
 	Policy      APIPolicy `json:"policy"`
 	TelegramIDs []int64   `json:"telegram_ids"`
 	LowCreditGB int64     `json:"low_credit_gb"`      // warn under this credit; 0 = off
@@ -152,7 +154,7 @@ OR EXISTS(SELECT 1 FROM admins a WHERE a.role='rep' AND a.rep_id=r.id AND a.user
 	rows, err := s.ro.QueryContext(ctx, `SELECT r.id,r.name,r.enabled,r.volume_credit,r.unlimited_units,
 (SELECT COUNT(*) FROM clients c WHERE c.rep_id=r.id),
 r.used_base+COALESCE((SELECT SUM(u.up+u.down) FROM client_usage u JOIN clients c ON c.email=u.email WHERE c.rep_id=r.id),0),
-p.external_ref,p.note,p.package,p.created_unix,
+p.external_ref,p.note,p.package,p.created_unix,p.attached,
 COALESCE((SELECT a.username FROM admins a WHERE a.role='rep' AND a.rep_id=r.id ORDER BY a.created_unix,a.username LIMIT 1),''),
 `+policyCols+from+` ORDER BY p.created_unix DESC, r.id LIMIT ? OFFSET ?`, append(args, limit, q.Page.Offset)...)
 	if err != nil {
@@ -162,7 +164,7 @@ COALESCE((SELECT a.username FROM admins a WHERE a.role='rep' AND a.rep_id=r.id O
 	for rows.Next() {
 		var p PartnerPanel
 		var credit, used int64
-		pol, err := scanPolicy(rows, &p.ID, &p.Name, &p.Enabled, &credit, &p.Units, &p.Clients, &used, &p.ExternalRef, &p.Note, &p.Package, &p.Created, &p.Username)
+		pol, err := scanPolicy(rows, &p.ID, &p.Name, &p.Enabled, &credit, &p.Units, &p.Clients, &used, &p.ExternalRef, &p.Note, &p.Package, &p.Created, &p.Attached, &p.Username)
 		if err != nil {
 			rows.Close()
 			return nil, 0, err
@@ -926,6 +928,10 @@ AND rep_id NOT IN (SELECT id FROM reps)`, in.ID, k.ID, in.ExternalRef, now-300) 
 		if !ok {
 			return
 		}
+		if p.Attached {
+			apiErr(w, http.StatusForbidden, codePolicy, "the owner gave this panel to the key; only the owner can delete it")
+			return
+		}
 		ctx := r.Context()
 		withClients := r.URL.Query().Get("clients") == "1" || r.URL.Query().Get("clients") == "true"
 		var leftBytes, leftUnits int64
@@ -1095,6 +1101,14 @@ AND rep_id NOT IN (SELECT id FROM reps)`, in.ID, k.ID, in.ExternalRef, now-300) 
 		}
 		ctx := r.Context()
 		bytes := int64(in.CreditGB * gibF)
+		if p.Attached {
+			// Credit the panel had, or the owner added, is not the key's.
+			gb, gu := s.partnerGivenTo(ctx, c.KeyID, p.ID)
+			if bytes > gb || in.Units > gu {
+				apiErr(w, http.StatusForbidden, codePolicy, fmt.Sprintf("on a panel the owner gave the key, it takes back only credit it added: up to %s GB and %d units now", fmtGB(float64(gb)/gibF), gu))
+				return
+			}
+		}
 		note := "partner API take-back"
 		if in.Note != "" {
 			note += ": " + in.Note

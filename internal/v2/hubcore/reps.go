@@ -109,10 +109,49 @@ ON CONFLICT(id) DO UPDATE SET name=excluded.name, enabled=excluded.enabled`, r.I
 	return err
 }
 
-func (s *Store) Reps(ctx context.Context) ([]Rep, error) {
+// UpdateRep changes a reseller's name and on/off; nil, or an empty name,
+// keeps what it is. ErrNotFound when there is no such reseller; changed
+// reports whether on/off changed.
+func (s *Store) UpdateRep(ctx context.Context, id string, name *string, enabled *bool) (changed bool, err error) {
+	var cur string
+	var on bool
+	if err := s.db.QueryRowContext(ctx, `SELECT name, enabled FROM reps WHERE id=?`, id).Scan(&cur, &on); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, ErrNotFound
+		}
+		return false, err
+	}
+	was := on
+	if name != nil && *name != "" {
+		cur = *name
+	}
+	if enabled != nil {
+		on = *enabled
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE reps SET name=?, enabled=? WHERE id=?`, cur, on, id); err != nil {
+		return false, err
+	}
+	return on != was, nil
+}
+
+func (s *Store) Reps(ctx context.Context) ([]Rep, error) { return s.repsWhere(ctx, "") }
+
+// RepByID is one reseller, as in Reps.
+func (s *Store) RepByID(ctx context.Context, id string) (Rep, error) {
+	list, err := s.repsWhere(ctx, ` WHERE r.id=?`, id)
+	if err != nil {
+		return Rep{}, err
+	}
+	if len(list) == 0 {
+		return Rep{}, ErrNotFound
+	}
+	return list[0], nil
+}
+
+func (s *Store) repsWhere(ctx context.Context, where string, args ...any) ([]Rep, error) {
 	rows, err := s.ro.QueryContext(ctx, `SELECT r.id,r.name,r.enabled,r.volume_credit,r.unlimited_units,
 (SELECT COUNT(*) FROM clients c WHERE c.rep_id=r.id),
-r.used_base+COALESCE((SELECT SUM(u.up+u.down) FROM client_usage u JOIN clients c ON c.email=u.email WHERE c.rep_id=r.id),0),r.used_here,r.parent_id,r.manage_products,r.usage_billing,r.usage_debt,`+policyCols+` FROM reps r ORDER BY r.id`)
+r.used_base+COALESCE((SELECT SUM(u.up+u.down) FROM client_usage u JOIN clients c ON c.email=u.email WHERE c.rep_id=r.id),0),r.used_here,r.parent_id,r.manage_products,r.usage_billing,r.usage_debt,`+policyCols+` FROM reps r`+where+` ORDER BY r.id`, args...)
 	if err != nil {
 		return nil, err
 	}

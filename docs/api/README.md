@@ -9,7 +9,7 @@ Two APIs for other programs, next to the panel's own:
 | For | a website or bot that **sells reseller panels** | a reseller's **own bot or website** that sells to customers |
 | Key | `dp_<id>_<secret>`, made by the owner (Resellers → Panel sales API) | `dr_<id>_<secret>`, made by the reseller (Settings → My sales API), the owner, or the partner that sold the panel |
 | Base | `/api/v2/partner` | `/api/v2/reseller` |
-| Sees | only the panels it made | only that reseller's customers |
+| Sees | only the panels it made, and the ones the owner attached to it | only that reseller's customers |
 
 Both follow the panel's own rules: a partner key never hands out more credit than its limit and never loosens the rules
 of its template or package; a reseller key pays from the reseller's credit under its policy, with the same refunds and the
@@ -130,7 +130,7 @@ Every panel answers `max_clients` (0 = no cap), the same number as `policy.max_c
 ### Features
 
 `GET /api/v2/partner` answers `features`, what this panel version supports beyond the first API, for example
-`"features": ["max_clients"]`. Check it before sending a newer field: an older panel ignores fields it does not know.
+`"features": ["max_clients", "attached"]`. Check it before sending a newer field: an older panel ignores fields it does not know.
 
 ### Panel terms
 
@@ -182,6 +182,46 @@ POST /api/v2/partner/quote
 `action` is `create` (`credit_gb`, `units`, `days` or `package`), `credit` (`credit_gb`, `units`) or `renew` (`days` or
 `package`). `GET /wallet` answers the prices, the balance and its rows: `topup`, `charge`, `refund`, `adjust`, each with
 `amount` (+ in, − out), `panel` and `note`.
+
+### Panels the owner attaches
+
+A key sees only the panels it made. The owner can also give it a panel made elsewhere (by hand in the panel, or sold in
+the bot), so one bot runs every panel through the partner API and never needs an admin key. Only the owner does this,
+in the panel (Resellers → ⋯ → 🔌 Attach to a partner key) or with the owner's admin API; a partner key has no way to
+take a panel:
+
+| Method | Path | |
+| --- | --- | --- |
+| GET | `/api/v2/admin/partner-keys/{key_id}/reps` | the key's panels, made or attached |
+| POST | `/api/v2/admin/partner-keys/{key_id}/reps` | attach `{"rep_id": "shop7", "external_ref": "order-77", "note": ""}` |
+| DELETE | `/api/v2/admin/partner-keys/{key_id}/reps/{rep_id}` | detach |
+
+From then on the key runs it like its own: credit, renewals, on and off, `PATCH`, its customers with `clients:read`.
+Such a panel answers `"attached": true` (and `GET /api/v2/partner` lists the feature `attached`), and:
+
+- the credit it already had is not counted in the key's limit, only what the key adds later;
+- its rules as they were when attached are its ceiling: `policy` can tighten them, never loosen them;
+- the key cannot delete it (403 `policy_denied`), and `credit/revoke` takes back only what the key added (403 past it).
+
+Attaching is refused for a panel that is already a key's (409, detach it first), a sub-seller and a panel a special
+reseller sold (422: their credit comes from that reseller), and an `external_ref` the key uses already (409). Detaching
+keeps the panel and its credit; what the key gave it stays counted in the key's limit. The key gets `panel.attached`
+and `panel.detached`.
+
+### The owner's admin API for resellers
+
+With an admin key (`dk_…`, level admin):
+
+| Method | Path | |
+| --- | --- | --- |
+| GET | `/api/v2/admin/reps/{id}` | one reseller: `Name`, `Enabled`, `VolumeCredit` (bytes), `UnlimitedUnits`, `Clients`, `UsedBytes`, `Policy` |
+| POST | `/api/v2/admin/reps/{id}/credit` | `{"VolumeGB": 50, "Units": 0, "Note": ""}`; send `Idempotency-Key` so a retry adds it once |
+| POST | `/api/v2/admin/reps/{id}/enable`, `/disable` | on or off, nothing else changes |
+| PUT | `/api/v2/admin/reps/{id}` | `Name`, `Enabled`: only what is sent changes |
+
+All of them answer 404 for a reseller that does not exist; `PUT` never makes one (`POST /api/v2/admin/reps` does). The
+`Idempotency-Key` works as in the partner API: the same key with the same body answers the first answer again
+(`Idempotent-Replayed: true`), with another body 422.
 
 ## Reseller API
 
@@ -289,6 +329,7 @@ $ok = hash_equals($want, $_SERVER["HTTP_X_DARK_SIGNATURE"]) && abs(time() - (int
 | `panel.expired` | `expires_unix`, `on_expiry` |
 | `panel.suspended` | `expires_unix`, `customers_off` (after the grace, with `on_expiry: suspend`) |
 | `panel.renewed` | `expires_unix`, `previous_unix`, `on_expiry`, `customers_back` |
+| `panel.attached`, `panel.detached` | the owner gave the key the panel, or took it off (`attached` on detach: whether it was attached) |
 | `wallet.topped_up` | `amount`, `balance`, `note` (not panel data) |
 | `wallet.charged`, `wallet.refunded` | `amount`, `balance`, `panel`, `note` (not panel data) |
 

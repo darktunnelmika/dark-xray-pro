@@ -129,6 +129,7 @@ type RepGroupRow struct {
 	Special bool     `json:"special"` // may sell panels
 	Subs    []string `json:"subs"`
 	Panels  []string `json:"panels"`
+	PKey    string   `json:"pkey,omitempty"` // the partner key that runs it (partnerattach.go)
 	// Its own clients' traffic (not its sub-sellers' or panels'), this
 	// Persian month and today.
 	MonthBytes int64 `json:"month_bytes"`
@@ -164,6 +165,16 @@ func (s *Store) RepGroups(ctx context.Context, withMoney bool) (RepGroupsView, e
 		}
 		rows.Close()
 	}
+	pkey := map[string]string{}
+	if rows, err := s.ro.QueryContext(ctx, `SELECT rep_id, key_id FROM partner_reps`); err == nil {
+		for rows.Next() {
+			var rep, k string
+			if rows.Scan(&rep, &k) == nil {
+				pkey[rep] = k
+			}
+		}
+		rows.Close()
+	}
 	cards, err := s.RepCards(ctx)
 	if err != nil {
 		return v, err
@@ -177,7 +188,7 @@ func (s *Store) RepGroups(ctx context.Context, withMoney bool) (RepGroupsView, e
 		return v, err
 	}
 	for _, c := range cards {
-		row := RepGroupRow{ID: c.ID, Group: c.Group, Cat: cat[c.ID], Special: c.Special, Subs: c.Subs, Panels: c.Panels,
+		row := RepGroupRow{ID: c.ID, Group: c.Group, Cat: cat[c.ID], Special: c.Special, Subs: c.Subs, Panels: c.Panels, PKey: pkey[c.ID],
 			MonthBytes: monthBytes[c.ID], TodayBytes: todayBytes[c.ID]}
 		switch {
 		case c.ParentID != "":
