@@ -7909,6 +7909,22 @@ async function viewReps() {
   const match = (r) => `${r.Name} ${r.ID}`.toLowerCase().includes(q);
   const bar = h("div", { class: "chips", role: "tablist" }), hint = h("p", { class: "small muted rp-hint" }), extra = h("div", {}), body = h("tbody", {});
   const none = h("p", { class: "muted" }, t("empty"));
+  // The cards follow the tab (or the search): its resellers and everything
+  // under them, so the tabs add up to "All".
+  const kpiCap = h("p", { class: "small muted rp-kcap" }), kpiBox = h("div", { class: "kpis" });
+  const kpis = (list) => {
+    const set = list.flatMap((r) => [r, ...under(r)]), sum = (f) => set.reduce((a, r) => a + (f(r) || 0), 0), o = (k) => (r) => (byID[r.ID] || {})[k];
+    const card = (ic, k, v, ltr) => h("div", { class: "card kpi" }, h("div", { class: "k" }, icon(ic), k), h("div", { class: "v", dir: ltr ? "ltr" : null }, v));
+    const subs = set.length - list.length;
+    kpiCap.textContent = q ? T("آمار نتیجهٔ جستجو", "Search results") : tab === "all" ? T("آمار همهٔ نماینده‌ها", "All resellers") : `${T("آمار دستهٔ", "Group:")} ${TABS.find((x) => x[0] === tab)[1]}`;
+    kpiBox.replaceChildren(
+      card("reps", fa ? "نماینده" : "Resellers", subs > 0 ? h("span", {}, fmtNum(set.length), h("span", { class: "small muted" }, ` (${fmtNum(subs)} ${T("زیرمجموعه", "under")})`)) : fmtNum(set.length)),
+      card("finance", fa ? "اعتبار دست نماینده‌ها" : "Credit held", gbs(sum((r) => r.VolumeCredit)), true),
+      card("shop", fa ? "فروش این ماه" : "Sold this month", gbs(sum(o("month_sold"))), true),
+      card("activity", T("مصرف این ماه", "Traffic this month"), bytes(sum(mine)), true),
+      card("clients", fa ? "کلاینت فعال" : "Active clients", fmtNum(sum(o("active")))),
+      card("online", fa ? "آنلاین" : "Online", fmtNum(sum(o("online")))));
+  };
   const table = h("div", { class: "card table-wrap" }, h("table", { class: "table reps-table" },
     h("thead", {}, h("tr", {}, ...[fa ? "نماینده" : "Reseller", t("volumeCredit"), fa ? "فروش این ماه" : "Sold this month", fa ? "فعال / کل" : "Active / all", T("مصرف این ماه", "This month"), fa ? "مصرف کل" : "Total traffic", fa ? "آخرین ورود" : "Last sign-in", ""].map((x) => h("th", {}, x)))), body));
   const draw = () => {
@@ -7921,20 +7937,16 @@ async function viewReps() {
     extra.replaceChildren(...(tab === "special" && !q ? [debtBox()].filter(Boolean) : []));
     body.replaceChildren(...list.flatMap((r) => rowsOf(r, 0, !!q && under(r).some(match))));
     table.hidden = !list.length; none.hidden = !!list.length;
+    kpis(list);
   };
   draw();
-  const tot = (k) => (ov || []).reduce((a, o) => a + (o[k] || 0), 0);
   return h("div", {},
     h("div", { class: "row" }, h("h1", {}, t("reps")), h("span", { class: "spacer" }),
       fullOwner() ? h("button", { onclick: () => partnerKeys(reps) }, "🔑 ", fa ? "API فروش پنل" : "Panel sales API") : null,
       fullOwner() ? h("button", { class: "ghost", onclick: () => openModal(fa ? "جذب نماینده از تلگرام" : "Resellers from Telegram", repGrowthBox()) }, "🧩 ", fa ? "جذب نماینده" : "Grow") : null,
       h("button", { class: "primary", onclick: () => repForm(null) }, t("add"))),
-    (reps || []).length ? h("div", { class: "kpis" },
-      h("div", { class: "card kpi" }, h("div", { class: "k" }, icon("reps"), fa ? "نماینده" : "Resellers"), h("div", { class: "v" }, fmtNum(reps.length))),
-      h("div", { class: "card kpi" }, h("div", { class: "k" }, icon("finance"), fa ? "اعتبار دست نماینده‌ها" : "Credit held"), h("div", { class: "v", dir: "ltr" }, gbs(reps.reduce((a, r) => a + r.VolumeCredit, 0)))),
-      h("div", { class: "card kpi" }, h("div", { class: "k" }, icon("shop"), fa ? "فروش این ماه" : "Sold this month"), h("div", { class: "v", dir: "ltr" }, gbs(tot("month_sold")))),
-      h("div", { class: "card kpi" }, h("div", { class: "k" }, icon("clients"), fa ? "کلاینت فعال" : "Active clients"), h("div", { class: "v" }, fmtNum(tot("active")))),
-      h("div", { class: "card kpi" }, h("div", { class: "k" }, icon("online"), fa ? "آنلاین" : "Online"), h("div", { class: "v" }, fmtNum(tot("online"))))) : null,
+    (reps || []).length ? kpiCap : null,
+    (reps || []).length ? kpiBox : null,
     (reps || []).length ? h("div", { class: "row rp-bar" }, bar, h("span", { class: "spacer" }),
       h("input", { type: "search", class: "rp-search", placeholder: T("جستجوی نماینده…", "Search resellers…"), "aria-label": T("جستجو", "Search"), oninput: (e) => { q = e.target.value.trim().toLowerCase(); draw(); } })) : null,
     hint, extra, table, none);

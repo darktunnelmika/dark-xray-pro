@@ -833,6 +833,7 @@ a.kpi:hover { border-color: color-mix(in oklab, var(--ion) 45%, transparent); }
 .rp-bar { margin-block-start: 6px; } .rp-bar .chips { margin: 0; }
 .rp-search { max-inline-size: 240px; }
 .rp-hint { margin: 6px 2px 10px; }
+.rp-kcap { margin: 0 2px 6px; }
 .rp-name { display: flex; align-items: center; gap: 6px; }
 .rp-tog { padding: 2px 8px; display: inline-flex; gap: 4px; align-items: center; font-size: 12px; border-radius: 99px; }
 .rp-tog .count { font-size: 11px; color: var(--muted); }
