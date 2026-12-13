@@ -73,9 +73,10 @@ func TestPipeCapped(t *testing.T) {
 		node.Close()
 	}()
 	start := time.Now()
-	n, _ := io.Copy(io.Discard, client)
-	if n != 400_000 {
-		t.Fatalf("got %d bytes", n)
+	// net.Pipe has no half-close, so read the 400 KB rather than to EOF.
+	n, err := io.ReadFull(client, make([]byte, 400_000))
+	if err != nil || n != 400_000 {
+		t.Fatalf("got %d bytes: %v", n, err)
 	}
 	if d := time.Since(start); d < 200*time.Millisecond || d > 1500*time.Millisecond {
 		t.Fatalf("400 KB at 1 MB/s with 100 KB held took %v, want about 0.3 s", d)
