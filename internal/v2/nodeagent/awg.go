@@ -61,6 +61,7 @@ type awgSettings struct {
 	H3        uint32    `json:"h3"`
 	H4        uint32    `json:"h4"`
 	Peers     []awgPeer `json:"peers"`
+	PeerKbps  int       `json:"peerKbps"` // each customer's cap, kbit/s each way; 0 = none (awglimit.go)
 }
 
 type awgInbound struct {
@@ -147,6 +148,7 @@ func startAWG(in awgInbound, logf func(string, ...any)) (*awgServer, error) {
 	}
 	s := &awgServer{tag: in.Tag, base: base, dev: dev, tun: t, peers: map[string]awgPeer{}, last: map[string][2]uint64{}, logf: logf}
 	s.setPeers(in.Settings.Peers)
+	t.lim.set(in.Settings.PeerKbps)
 	return s, nil
 }
 
@@ -181,6 +183,7 @@ func (s *awgServer) setPeers(list []awgPeer) {
 		}
 	}
 	s.peers = want
+	s.tun.lim.prune(10 * time.Minute)
 }
 
 func (s *awgServer) close() {
@@ -278,6 +281,7 @@ func (s *awgServer) online(now time.Time) map[string][]string {
 // ---------- user-space network stack ----------
 
 type awgTun struct {
+	lim      *peerLimiter // each customer's speed cap
 	ep       *channel.Endpoint
 	stack    *stack.Stack
 	events   chan tun.Event
@@ -292,7 +296,7 @@ func newAWGTun(mtu int, logf func(string, ...any)) (*awgTun, error) {
 		NetworkProtocols:   []stack.NetworkProtocolFactory{ipv4.NewProtocol, ipv6.NewProtocol},
 		TransportProtocols: []stack.TransportProtocolFactory{tcp.NewProtocol, udp.NewProtocol, icmp.NewProtocol4, icmp.NewProtocol6},
 	})
-	t := &awgTun{ep: channel.New(1024, uint32(mtu), ""), stack: s, events: make(chan tun.Event, 4), incoming: make(chan *buffer.View, 256), mtu: mtu, closed: make(chan struct{})}
+	t := &awgTun{lim: newPeerLimiter(), ep: channel.New(1024, uint32(mtu), ""), stack: s, events: make(chan tun.Event, 4), incoming: make(chan *buffer.View, 256), mtu: mtu, closed: make(chan struct{})}
 	sack := tcpip.TCPSACKEnabled(true)
 	_ = s.SetTransportProtocolOption(tcp.ProtocolNumber, &sack)
 	t.ep.AddNotify(t)
@@ -324,7 +328,8 @@ func newAWGTun(mtu int, logf func(string, ...any)) (*awgTun, error) {
 			return
 		}
 		r.Complete(false)
-		go pipe(gonet.NewTCPConn(&wq, ep), out)
+		up, down := t.lim.buckets(peerAddr(id.RemoteAddress))
+		go pipe(gonet.NewTCPConn(&wq, ep), out, up, down)
 	})
 	s.SetTransportProtocolHandler(tcp.ProtocolNumber, tf.HandlePacket)
 	uf := udp.NewForwarder(s, func(r *udp.ForwarderRequest) bool {
@@ -345,7 +350,8 @@ func newAWGTun(mtu int, logf func(string, ...any)) (*awgTun, error) {
 			in.Close()
 			return true
 		}
-		go pipeUDP(in, out)
+		up, down := t.lim.buckets(peerAddr(id.RemoteAddress))
+		go pipeUDP(in, out, up, down)
 		return true
 	})
 	s.SetTransportProtocolHandler(udp.ProtocolNumber, uf.HandlePacket)
@@ -364,29 +370,58 @@ func blockedDest(a netip.Addr) bool {
 		netip.MustParsePrefix("100.64.0.0/10").Contains(a)
 }
 
-func pipe(a, b net.Conn) {
-	done := make(chan struct{}, 2)
-	cp := func(dst, src net.Conn) {
+// peerAddr is a flow's tunnel address: who it belongs to.
+func peerAddr(a tcpip.Address) string {
+	ip, _ := netip.AddrFromSlice(a.AsSlice())
+	return ip.Unmap().String()
+}
+
+// copyCapped copies src to dst, waiting on the bucket (nil: no cap).
+func copyCapped(dst, src net.Conn, b *rateBucket) {
+	if b == nil {
 		_, _ = io.Copy(dst, src)
+		return
+	}
+	buf := make([]byte, 32<<10)
+	for {
+		n, err := src.Read(buf)
+		if n > 0 {
+			b.wait(n)
+			if _, werr := dst.Write(buf[:n]); werr != nil {
+				return
+			}
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+// pipe joins a tunnel flow (a) and its node-side connection (b); up caps
+// what the customer sends, down what they receive.
+func pipe(a, b net.Conn, up, down *rateBucket) {
+	done := make(chan struct{}, 2)
+	cp := func(dst, src net.Conn, bk *rateBucket) {
+		copyCapped(dst, src, bk)
 		if c, ok := dst.(interface{ CloseWrite() error }); ok {
 			_ = c.CloseWrite()
 		}
 		done <- struct{}{}
 	}
-	go cp(a, b)
-	go cp(b, a)
+	go cp(a, b, down)
+	go cp(b, a, up)
 	<-done
 	<-done
 	a.Close()
 	b.Close()
 }
 
-func pipeUDP(a, b net.Conn) {
+func pipeUDP(a, b net.Conn, up, down *rateBucket) {
 	idle := 2 * time.Minute
 	stop := make(chan struct{})
 	var once sync.Once
 	end := func() { once.Do(func() { close(stop); a.Close(); b.Close() }) }
-	cp := func(dst, src net.Conn) {
+	cp := func(dst, src net.Conn, bk *rateBucket) {
 		buf := make([]byte, 65535)
 		for {
 			_ = src.SetReadDeadline(time.Now().Add(idle))
@@ -395,14 +430,15 @@ func pipeUDP(a, b net.Conn) {
 				end()
 				return
 			}
+			bk.wait(n)
 			if _, err := dst.Write(buf[:n]); err != nil {
 				end()
 				return
 			}
 		}
 	}
-	go cp(a, b)
-	go cp(b, a)
+	go cp(a, b, down)
+	go cp(b, a, up)
 	<-stop
 }
 
@@ -559,6 +595,7 @@ func (m *SideServers) Apply(side []json.RawMessage) {
 			}
 			if s := m.awg[in.Tag]; s != nil && m.awgKey[in.Tag] == base {
 				s.setPeers(in.Settings.Peers)
+				s.tun.lim.set(in.Settings.PeerKbps)
 				continue
 			}
 			if s := m.awg[in.Tag]; s != nil {
