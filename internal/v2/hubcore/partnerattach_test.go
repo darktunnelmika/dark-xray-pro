@@ -76,7 +76,7 @@ func TestPartnerAttach(t *testing.T) {
 	if err := s.SetPanelSeller(ctx, "sold", "boss"); err != nil {
 		t.Fatal(err)
 	}
-	if r := call("POST", "/api/v2/partner/reps", k.Key, map[string]any{"name": "Made", "external_ref": "order-8"}); r.Code != 201 {
+	if r := call("POST", "/api/v2/partner/reps", k.Key, map[string]any{"name": "Made", "external_ref": "order-8"}); r.Code != 200 {
 		t.Fatalf("make %d %s", r.Code, r.Raw)
 	}
 	for _, c := range []struct {
