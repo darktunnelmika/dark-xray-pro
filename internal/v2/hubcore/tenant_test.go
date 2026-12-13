@@ -368,7 +368,7 @@ func TestClientQueriesAreReviewed(t *testing.T) {
 		"hubcore/export.go": 1, "hubcore/foreign.go": 4, "hubcore/inboundtools.go": 1, "hubcore/insights.go": 1,
 		"hubcore/manage.go": 4, "hubcore/migrate.go": 3, "hubcore/node.go": 1, "hubcore/pgapi.go": 5, "hubcore/plans.go": 3,
 		"hubcore/referral.go": 2, "hubcore/rename.go": 4, "hubcore/render.go": 4, "hubcore/renew.go": 2,
-		"hubcore/repbrand.go": 1, "hubcore/repctl.go": 4, "hubcore/repdelete.go": 2, "hubcore/repoverview.go": 1,
+		"hubcore/repbrand.go": 1, "hubcore/repctl.go": 4, "hubcore/repdelete.go": 2,
 		"hubcore/reps.go": 4, "hubcore/resets.go": 2, "hubcore/restore.go": 1, "hubcore/sales.go": 1,
 		"hubcore/shop.go": 3, "hubcore/store.go": 8, "hubcore/subpage.go": 2, "hubcore/system.go": 2,
 		"hubcore/tg.go": 3, "hubcore/toman.go": 1,
@@ -376,9 +376,10 @@ func TestClientQueriesAreReviewed(t *testing.T) {
 		"hubcore/pgapi_more.go": 11, "hubcore/repusedhere.go": 2, "hubcore/resale.go": 1, "hubcore/legacy.go": 9,
 		"hubcore/subfetch.go":   4, // prune (all), one shop client's rev, a shop's fetch report
 		"hubcore/dailycap.go":   1, // one client's daily cap, by name (any client may be capped)
-		"hubcore/reportxlsx.go": 2, // traffic: one reseller's clients (rep_id=?) or all but connected shops'
+		"hubcore/reportxlsx.go": 1, // traffic: all but connected shops' (one reseller's from seller_usage_daily)
 		"hubcore/customers.go":  1, // a chat's services with this seller (rep_id = the bot's seller)
 		"hubcore/reptrial.go":   1, // one trial reseller's enabled clients (rep_id=?), to freeze them
+		"hubcore/miniadmin6.go": 1, // a usage reseller's clients made since a time (rep_id=?)
 		// the external API (v2.67): counts and usage by reseller (rep_id=r.id); one
 		// reseller's clients; names checked across every client (one name space,
 		// any letter case); the event scan leaves connected shops out
