@@ -120,7 +120,9 @@ function dashView() {
     f && f.package ? h("div", { class: "muted small" }, `پیشنهاد شارژ برای یک ماه: ${f.package.name} (${num(f.package.gb)} گیگ)`) : null);
   out.push(h("div", { class: "card mhead" },
     h("div", {}, h("h2", {}, d.name || ""), h("span", { class: "pill" }, roleLabel(d.role))),
-    h("div", { class: "muted small" }, `امروز: ${size((d.today || {}).sold || 0)} فروش · ${num((d.today || {}).sales || 0)} مورد · ${toman(d.toman_today || 0)} تومان`)));
+    h("div", { class: "muted small" }, d.usage_billing
+      ? `امروز: ${size((d.today || {}).used || 0)} مصرف از اعتبار · ${num((d.today || {}).new || 0)} کاربر جدید · ${toman(d.toman_today || 0)} تومان`
+      : `امروز: ${size((d.today || {}).sold || 0)} فروش · ${num((d.today || {}).sales || 0)} مورد · ${toman(d.toman_today || 0)} تومان`)));
   if (d.trial) {
     const t = d.trial, left = t.end ? t.end - Date.now() / 1000 : 0;
     const when = !t.end ? "" : left < 86400 ? `${num(Math.max(1, Math.ceil(left / 3600)))} ساعت` : `${num(Math.ceil(left / 86400))} روز`;
@@ -166,7 +168,9 @@ function dashView() {
   if (credit && !low) out.push(credit);
   const mo = d.month || {};
   out.push(h("div", { class: "kpis money two" },
-    h("div", { class: "kpi" }, h("b", {}, size(mo.sold || 0)), h("span", {}, `فروش ماه · ${num(mo.sales || 0)} مورد`)),
+    d.usage_billing // a usage panel sells by traffic: the month is what its users used from the credit
+      ? h("div", { class: "kpi" }, h("b", {}, size(mo.used || 0)), h("span", {}, `مصرف ماه از اعتبار · ${num(mo.new || 0)} کاربر جدید`))
+      : h("div", { class: "kpi" }, h("b", {}, size((mo.sold || 0) + (d.owner ? mo.used || 0 : 0))), h("span", {}, `فروش ماه · ${num(mo.sales || 0)} مورد${d.owner && mo.used ? ` · ${size(mo.used)} مصرفی` : ""}`)),
     h("div", { class: "kpi" }, h("b", {}, toman(mo.toman || 0)), h("span", {}, `درآمد ماه · ${num(mo.orders || 0)} سفارش`))));
   const kpi = (label, n, filter, tone) => h("button", { class: `kpi ${tone || ""}`, onclick: () => mSet("users", filter) }, h("b", {}, num(n || 0)), h("span", {}, label));
   out.push(h("div", { class: "kpis" }, kpi("همه", st.total, ""), kpi("فعال", st.active, ""), kpi("آنلاین", st.online, "online", "good"),

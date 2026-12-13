@@ -219,10 +219,13 @@ func (s *Store) mgrHome(ctx context.Context, m miniMgr) (map[string]any, error) 
 	}
 	var sold, sales int64
 	_ = s.ro.QueryRowContext(ctx, ledger, args...).Scan(&sold, &sales)
-	out["today"] = map[string]int64{"sold": sold, "sales": sales}
+	monthFrom := jMonthStart(s.now().Unix())
+	usedToday, newToday := s.mgrUsage(ctx, m, today)
+	usedMonth, newMonth := s.mgrUsage(ctx, m, monthFrom)
+	out["today"] = map[string]int64{"sold": sold, "sales": sales, "used": usedToday, "new": newToday}
 	tToday, tMonth, nMonth := s.mgrMoney(ctx, m.Seller)
 	var mSold, mSales int64
-	margs := []any{monthStart(s.now())}
+	margs := []any{monthFrom}
 	mq := `SELECT COALESCE(SUM(CASE WHEN kind='charge' THEN -volume_delta END),0),COALESCE(SUM(CASE WHEN kind='charge' THEN 1 END),0) FROM credit_ledger WHERE unix>=?`
 	if m.Owner {
 		mq += ` AND substr(rep_id,1,1)<>'~'`
@@ -231,7 +234,7 @@ func (s *Store) mgrHome(ctx context.Context, m miniMgr) (map[string]any, error) 
 		margs = append(margs, m.Seller)
 	}
 	_ = s.ro.QueryRowContext(ctx, mq, margs...).Scan(&mSold, &mSales)
-	out["month"] = map[string]int64{"sold": mSold, "sales": mSales, "toman": tMonth, "orders": nMonth}
+	out["month"] = map[string]int64{"sold": mSold, "sales": mSales, "toman": tMonth, "orders": nMonth, "used": usedMonth, "new": newMonth}
 	out["toman_today"] = tToday
 	orders, _ := s.Orders(ctx, m.P, "pending", 200)
 	pend := 0 // only what has a receipt waits for the seller; an order without one waits for its buyer

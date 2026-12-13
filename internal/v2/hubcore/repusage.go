@@ -480,7 +480,7 @@ func (s *Store) RepUsageOf(ctx context.Context, rep string) (RepUsage, error) {
 	}
 	now := s.now()
 	u.CreditGB, u.DebtGB = roundGB(float64(credit)/gibF), roundGB(float64(debt)/gibF)
-	month := s.usageSince(ctx, rep, monthStart(now)) + unlogged
+	month := s.usageSince(ctx, rep, jMonthStart(now.Unix())) + unlogged
 	u.MonthGB = roundGB(float64(month) / gibF)
 	day := (s.usageSince(ctx, rep, now.Unix()-3*86400) + unlogged) / 3
 	u.DayGB = roundGB(float64(day) / gibF)

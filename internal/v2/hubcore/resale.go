@@ -824,7 +824,7 @@ GROUP BY o.rep_id HAVING SUM(o.kind='new')>0`, rep)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Sold > out[j].Sold })
 	_ = s.ro.QueryRowContext(ctx, `SELECT COUNT(*),COALESCE(SUM(price),0),COALESCE(SUM(cost),0) FROM rep_orders WHERE seller=? AND status='approved' AND kind IN ('new','topup') AND decided_unix>=?`,
-		rep, monthStart(s.now())).Scan(&st.MonthSales, &st.MonthPaid, &st.MonthCost)
+		rep, jMonthStart(s.now().Unix())).Scan(&st.MonthSales, &st.MonthPaid, &st.MonthCost)
 	return out, st, nil
 }
 

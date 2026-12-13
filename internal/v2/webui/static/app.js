@@ -7916,11 +7916,13 @@ async function viewReps() {
     const set = list.flatMap((r) => [r, ...under(r)]), sum = (f) => set.reduce((a, r) => a + (f(r) || 0), 0), o = (k) => (r) => (byID[r.ID] || {})[k];
     const card = (ic, k, v, ltr) => h("div", { class: "card kpi" }, h("div", { class: "k" }, icon(ic), k), h("div", { class: "v", dir: ltr ? "ltr" : null }, v));
     const subs = set.length - list.length;
+    // A usage reseller sells by its users' traffic (repusage.go): what was taken from its credit is its sale.
+    const sold = sum(o("month_sold")), used = sum((r) => (r.UsageBilling ? (byID[r.ID] || {}).month_used : 0));
     kpiCap.textContent = q ? T("آمار نتیجهٔ جستجو", "Search results") : tab === "all" ? T("آمار همهٔ نماینده‌ها", "All resellers") : `${T("آمار دستهٔ", "Group:")} ${TABS.find((x) => x[0] === tab)[1]}`;
     kpiBox.replaceChildren(
       card("reps", fa ? "نماینده" : "Resellers", subs > 0 ? h("span", {}, fmtNum(set.length), h("span", { class: "small muted" }, ` (${fmtNum(subs)} ${T("زیرمجموعه", "under")})`)) : fmtNum(set.length)),
       card("finance", fa ? "اعتبار دست نماینده‌ها" : "Credit held", gbs(sum((r) => r.VolumeCredit)), true),
-      card("shop", fa ? "فروش این ماه" : "Sold this month", gbs(sum(o("month_sold"))), true),
+      card("shop", fa ? "فروش این ماه" : "Sold this month", used > 0 ? h("span", {}, gbs(sold + used), h("span", { class: "small muted", dir: fa ? "rtl" : "ltr" }, ` (${T("مصرفی", "usage")} ${gbs(used)})`)) : gbs(sold), true),
       card("activity", T("مصرف این ماه", "Traffic this month"), bytes(sum(mine)), true),
       card("clients", fa ? "کلاینت فعال" : "Active clients", fmtNum(sum(o("active")))),
       card("online", fa ? "آنلاین" : "Online", fmtNum(sum(o("online")))));

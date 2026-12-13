@@ -65,7 +65,7 @@ func (s *Store) RepOverviews(ctx context.Context, repID string, detail bool) ([]
 	}
 	now := s.now()
 	nowU := now.Unix()
-	month := monthStart(now)
+	month := jMonthStart(now.Unix()) // the Persian month, as the resellers page and the bots
 	clients, err := s.Clients(ctx)
 	if err != nil {
 		return nil, err
@@ -144,16 +144,12 @@ func (s *Store) repDays(ctx context.Context, repID string, now time.Time, days i
 		}
 		rows.Close()
 	}
-	if rows, err := s.ro.QueryContext(ctx, `SELECT d.day,SUM(d.up+d.down) FROM usage_daily d JOIN clients c ON c.email=d.email
-WHERE c.rep_id=? AND d.day>=? GROUP BY d.day`, repID, fromDay); err == nil {
-		for rows.Next() {
-			var day string
-			var b int64
-			if rows.Scan(&day, &b) == nil {
-				at(day).Traffic = b
-			}
+	// As recorded when it was used (sellerusage.go): its deleted clients'
+	// traffic too, which a usage reseller paid for.
+	if days, err := s.sellerBytes(ctx, repID, fromDay); err == nil {
+		for day, b := range days {
+			at(day).Traffic = b
 		}
-		rows.Close()
 	}
 	out := make([]RepDay, 0, days)
 	for i := days - 1; i >= 0; i-- {

@@ -300,6 +300,13 @@ func jMonthOf(unix int64) string {
 	return fmt.Sprintf("%04d-%02d", jy, jm)
 }
 
+// jMonthStart is when the Persian month of a time began (Tehran): "this
+// month" wherever the owner or a reseller reads it.
+func jMonthStart(unix int64) int64 {
+	from, _, _ := jMonthRange(jMonthOf(unix))
+	return from
+}
+
 // jMonthRange is the start of a Persian month and of the next, as Unix times
 // of Tehran midnight.
 func jMonthRange(month string) (from, to int64, err error) {

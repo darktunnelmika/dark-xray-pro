@@ -46,10 +46,25 @@ func (s *Store) PutQuickReplies(ctx context.Context, seller string, list []strin
 // today and this month (Tehran).
 func (s *Store) mgrMoney(ctx context.Context, seller string) (today, month, monthOrders int64) {
 	day := s.tehranToday()
-	ms := monthStart(s.now())
+	ms := jMonthStart(s.now().Unix())
 	_ = s.ro.QueryRowContext(ctx, `SELECT COALESCE(SUM(CASE WHEN created_unix>=? THEN amount END),0),COALESCE(SUM(amount),0),COUNT(*)
 FROM orders WHERE seller=? AND status='fulfilled' AND method<>'stars' AND created_unix>=?`, day, seller, min(day, ms)).Scan(&today, &month, &monthOrders)
 	return
+}
+
+// mgrUsage is the traffic taken from usage resellers' credit since a time
+// (repusage.go, with the hour not on the ledger yet) and the clients made
+// since then: what a usage reseller sold. The owner sees all resellers'.
+func (s *Store) mgrUsage(ctx context.Context, m miniMgr, since int64) (used, made int64) {
+	if m.Owner {
+		_ = s.ro.QueryRowContext(ctx, `SELECT COALESCE((SELECT SUM(-volume_delta) FROM credit_ledger WHERE kind='usage' AND unix>=? AND substr(rep_id,1,1)<>'~'),0)
++COALESCE((SELECT SUM(usage_unlogged) FROM reps),0)`, since).Scan(&used)
+		return used, 0
+	}
+	_ = s.ro.QueryRowContext(ctx, `SELECT COALESCE((SELECT SUM(-volume_delta) FROM credit_ledger WHERE kind='usage' AND unix>=? AND rep_id=?),0)
++COALESCE((SELECT usage_unlogged FROM reps WHERE id=?),0), (SELECT COUNT(*) FROM clients WHERE rep_id=? AND created_unix>=?)`,
+		since, m.Seller, m.Seller, m.Seller, since).Scan(&used, &made)
+	return used, made
 }
 
 func registerMiniAdmin6(mux *http.ServeMux, s *Store,

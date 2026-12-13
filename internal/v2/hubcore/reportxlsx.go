@@ -102,7 +102,7 @@ func (s *Store) ReportWorkbook(ctx context.Context, rep string, days int) ([]XSh
 	q = `SELECT d.day,SUM(d.up+d.down) FROM usage_daily d WHERE d.day>=?`
 	args = []any{fromDay}
 	if rep != "" {
-		q = `SELECT d.day,SUM(d.up+d.down) FROM usage_daily d JOIN clients c ON c.email=d.email WHERE d.day>=? AND c.rep_id=?`
+		q = `SELECT d.day,SUM(d.bytes) FROM seller_usage_daily d WHERE d.day>=? AND d.seller=?` // deleted clients' traffic too
 		args = append(args, rep)
 	} else {
 		q += ` AND d.email NOT IN (SELECT email FROM clients WHERE substr(rep_id,1,1)='~')` // not connected shops'
