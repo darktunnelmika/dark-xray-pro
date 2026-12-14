@@ -755,7 +755,7 @@ func TestPresetsRenderForEveryProtocol(t *testing.T) {
 		}
 	}
 	links, _, err := s.Subscription(ctx, "all")
-	if err != nil || len(links) != len(Presets)+3-5 { // fallback lists its three WebSocket routes too; socks, http, port forward, AmneziaWG (.conf) and MTProto (tg:// link) are not in subscriptions
+	if err != nil || len(links) != len(Presets)+3-4 { // fallback lists its three WebSocket routes too; socks, http, port forward and MTProto (tg:// link) are not in subscriptions (AmneziaWG is, as a wireguard:// link)
 		t.Fatalf("%v %d links: %v", err, len(links), links)
 	}
 	// A broken shadowsocks template is refused (a 2022 method needs its key).
