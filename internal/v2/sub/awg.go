@@ -10,8 +10,8 @@ import (
 
 // AWGConf is one AmneziaWG client config (wg-quick format with the
 // AmneziaWG lines), imported by the AmneziaWG and AmneziaVPN apps as a
-// file or a QR code. AmneziaWG has no share-link format, so it is not in
-// the plain subscription.
+// file or a QR code. The plain subscription carries it too, as a
+// wireguard:// link with the AmneziaWG settings as parameters (sub.go).
 type AWGConf struct {
 	Name string
 	Conf string

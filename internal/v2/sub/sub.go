@@ -204,6 +204,17 @@ type template struct {
 		Method            string `json:"method"`             // shadowsocks
 		CongestionControl string `json:"congestion_control"` // tuic
 		Password          string `json:"password"`           // shadowsocks 2022 server key
+		// AmneziaWG obfuscation (amneziawg): junk packets and changed headers.
+		Jc   uint64 `json:"jc"`
+		Jmin uint64 `json:"jmin"`
+		Jmax uint64 `json:"jmax"`
+		S1   uint64 `json:"s1"`
+		S2   uint64 `json:"s2"`
+		H1   uint64 `json:"h1"`
+		H2   uint64 `json:"h2"`
+		H3   uint64 `json:"h3"`
+		H4   uint64 `json:"h4"`
+		MTU  int    `json:"mtu"`
 	} `json:"settings"`
 	Stream stream `json:"streamSettings"`
 }
@@ -467,6 +478,28 @@ func Links(a Account, ins []Inbound) ([]string, error) {
 				q.Set("publickey", in.Meta.PublicKey)
 				q.Set("address", in.Meta.WGAddress)
 				q.Set("mtu", strconv.Itoa(or0(in.Meta.MTU, 1420)))
+				out = append(out, "wireguard://"+url.PathEscape(in.Meta.WGPrivateKey)+"@"+host+"/?"+q.Encode()+"#"+frag)
+			case "amneziawg":
+				// A wireguard:// link with the AmneziaWG settings as extra
+				// parameters, for apps that read them (Streisand, Hiddify…);
+				// the AmneziaVPN app takes the .conf (awg.go) instead.
+				if in.Meta.WGPrivateKey == "" {
+					continue
+				}
+				q := url.Values{}
+				q.Set("publickey", in.Meta.PublicKey)
+				q.Set("address", in.Meta.WGAddress)
+				q.Set("mtu", strconv.Itoa(or0(t.Settings.MTU, or0(in.Meta.MTU, 1280))))
+				q.Set("keepalive", "25")
+				st := t.Settings
+				for _, kv := range []struct {
+					k string
+					v uint64
+				}{{"jc", st.Jc}, {"jmin", st.Jmin}, {"jmax", st.Jmax}, {"s1", st.S1}, {"s2", st.S2}, {"h1", st.H1}, {"h2", st.H2}, {"h3", st.H3}, {"h4", st.H4}} {
+					if kv.v > 0 {
+						q.Set(kv.k, strconv.FormatUint(kv.v, 10))
+					}
+				}
 				out = append(out, "wireguard://"+url.PathEscape(in.Meta.WGPrivateKey)+"@"+host+"/?"+q.Encode()+"#"+frag)
 			case "trojan":
 				out = append(out, "trojan://"+url.PathEscape(a.Secret)+"@"+host+"?"+params(t, in.Meta).Encode()+"#"+frag)

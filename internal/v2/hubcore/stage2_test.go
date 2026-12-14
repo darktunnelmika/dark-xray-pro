@@ -239,13 +239,23 @@ func TestAmneziaWGAndMTProto(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var conf string
+	var conf, wg string
 	for _, l := range links {
 		if l.Kind == "awg" {
 			conf = l.Link
 		}
+		if l.Kind == "wireguard" {
+			wg = l.Link
+		}
 		if strings.HasPrefix(l.Link, "amneziawg") || strings.Contains(l.Link, "mtproto") {
 			t.Fatal("not in plain subscriptions", l.Link)
+		}
+	}
+	// The plain subscription carries it as a wireguard:// link with the
+	// AmneziaWG settings (Streisand, Hiddify).
+	for _, want := range []string{"wireguard://", "@1.2.3.4:51820/?", "publickey=", "address=10.67.0.2%2F32", "jc=", "jmin=", "s1=", "h1=", "h4=", "mtu=1280"} {
+		if !strings.Contains(wg, want) {
+			t.Fatalf("awg link misses %q: %s", want, wg)
 		}
 	}
 	for _, want := range []string{"[Interface]", "PrivateKey = ", "Address = 10.67.0.2/32", "Jc = ", "H4 = ", "[Peer]", "Endpoint = 1.2.3.4:51820"} {
