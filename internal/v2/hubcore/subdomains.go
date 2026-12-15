@@ -108,6 +108,19 @@ func (s *Store) defaultBase(ctx context.Context, def string) string {
 	return def
 }
 
+// clientBase is the address a client of rep gets: the reseller's own (or a
+// parent's) address, else the default subscription address, else def (the
+// HUB's configured address). Lists, QR codes and the reseller API all use it,
+// so a link and its QR code never differ.
+func (s *Store) clientBase(ctx context.Context, rep, def string) string {
+	if rep != "" {
+		if b := s.repBase(ctx, rep); b != "" {
+			return b
+		}
+	}
+	return s.defaultBase(ctx, def)
+}
+
 // DefaultSubBase is the address new links are built with when a reseller
 // has no own address (def: the HUB's configured public address).
 func (s *Store) DefaultSubBase(ctx context.Context, def string) string {

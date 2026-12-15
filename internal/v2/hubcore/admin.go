@@ -2340,7 +2340,7 @@ func AdminHandlerWith(s *Store, adminToken, subBase string, ui http.Handler, ext
 		}
 		for _, c := range list {
 			if c.Email == r.PathValue("email") {
-				png, err := qrcode.Encode(subURL(subBase, r, c.SubToken), qrcode.Medium, 320)
+				png, err := qrcode.Encode(subURL(s.clientBase(r.Context(), c.RepID, subBase), r, c.SubToken), qrcode.Medium, 320)
 				if err != nil {
 					reply(w, nil, err)
 					return

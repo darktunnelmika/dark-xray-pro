@@ -535,10 +535,7 @@ func resellerRoutes(s *Store, mux routeMux, subBase string) {
 		apiFail(w, err)
 	}
 	base := func(r *http.Request, repID string) string {
-		if b := s.repBase(r.Context(), repID); b != "" {
-			return b
-		}
-		return subBase
+		return s.clientBase(r.Context(), repID, subBase)
 	}
 	full := func(r *http.Request, c apiCaller, cv ClientView) APIClient {
 		a := apiClientOf(cv, s.now().Unix())
