@@ -884,6 +884,17 @@ AND rep_id NOT IN (SELECT id FROM reps)`, in.ID, k.ID, in.ExternalRef, now-300) 
 			apiErr(w, http.StatusUnprocessableEntity, codeValidation, "low_credit_gb is 0 (off) to 1000000")
 			return
 		}
+		// The billing switch before anything else is saved: switching off can
+		// be refused (the credit cannot pay the live clients' unused volume
+		// again), and then nothing of this request changes. Credit that comes
+		// back is not the key's: it does not raise what the key gave this
+		// panel, so revoke cannot take it.
+		if in.UsageBilling != nil && *in.UsageBilling != p.UsageBilling {
+			if _, err := s.SetRepUsageBilling(ctx, "partner:"+k.Name, p.ID, *in.UsageBilling); err != nil {
+				fail(w, err)
+				return
+			}
+		}
 		// The partner record first: a taken external_ref stops the change here.
 		if _, err := s.db.ExecContext(ctx, `UPDATE partner_reps SET note=?, external_ref=? WHERE rep_id=? AND key_id=?`, note, ref, p.ID, k.ID); err != nil {
 			if refTaken(err) {
@@ -923,24 +934,11 @@ AND rep_id NOT IN (SELECT id FROM reps)`, in.ID, k.ID, in.ExternalRef, now-300) 
 				return
 			}
 		}
-		var billing UsageSwitch
-		if in.UsageBilling != nil && *in.UsageBilling != p.UsageBilling {
-			// Credit that comes back is not the key's: it does not raise
-			// what the key gave this panel, so revoke cannot take it.
-			var err error
-			if billing, err = s.SetRepUsageBilling(ctx, "partner:"+k.Name, p.ID, *in.UsageBilling); err != nil {
-				fail(w, err)
-				return
-			}
-		}
 		np, ok := one(w, r, c)
 		if !ok {
 			return
 		}
 		s.emitAPIEvent(ctx, partnerTarget(k.ID), "panel.updated", panelEvent(np, nil))
-		if billing.Changed {
-			s.emitAPIEvent(ctx, partnerTarget(k.ID), "panel.billing_changed", panelEvent(np, billing.eventFields()))
-		}
 		if np.Enabled != p.Enabled {
 			ev := "panel.disabled"
 			if np.Enabled {

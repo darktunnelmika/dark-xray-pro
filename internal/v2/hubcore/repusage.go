@@ -376,6 +376,11 @@ func (s *Store) SetRepUsageBilling(ctx context.Context, actor, rep string, on bo
 	if err == nil && out.Changed && !on {
 		s.usageRestore(ctx, rep)
 	}
+	if err == nil && out.Changed {
+		// Whoever switched it (owner, partner key, the panel itself in the
+		// bot or the mini app), a partner panel's key is told.
+		s.partnerPanelEvent(ctx, rep, "panel.billing_changed", out.eventFields())
+	}
 	return out, err
 }
 
@@ -686,9 +691,6 @@ func (s *Store) repUsageRoutes(mux routeMux, guard func(http.HandlerFunc) http.H
 			return
 		}
 		out, err := s.SetRepUsageBilling(r.Context(), who(r).User, r.PathValue("id"), in.Usage)
-		if err == nil && out.Changed {
-			s.partnerPanelEvent(r.Context(), r.PathValue("id"), "panel.billing_changed", out.eventFields())
-		}
 		reply(w, out, err)
 	}))
 	mux.HandleFunc("GET /api/v2/admin/reps/{id}/usage", guard(func(w http.ResponseWriter, r *http.Request) {

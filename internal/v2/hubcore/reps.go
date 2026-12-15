@@ -577,7 +577,9 @@ func (s *Store) CreateRep(ctx context.Context, actor string, in RepCreate) error
 		return undo(err)
 	}
 	if in.UsageBilling {
-		if _, err := s.SetRepUsageBilling(ctx, actor, in.ID, true); err != nil {
+		// A new panel has no clients to settle, and it is born this way: no
+		// billing_changed event (panel.created says it).
+		if _, err := s.setRepUsageBilling(ctx, actor, in.ID, true); err != nil {
 			return undo(err)
 		}
 	}

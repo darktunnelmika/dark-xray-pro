@@ -3,6 +3,7 @@ package hubcore
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http/httptest"
 	"slices"
 	"testing"
@@ -91,6 +92,40 @@ func TestPartnerUsageBilling(t *testing.T) {
 	if r := call("PUT", "/api/v2/admin/reps/hand/billing", "admintok", map[string]any{"usage": false}); r.Code != 200 || s.RepUsageBilling(ctx, "hand") {
 		t.Fatalf("owner switch %d %s", r.Code, r.Raw)
 	}
+	// Events: none for a panel born pay-by-traffic, one per real switch,
+	// whoever made it (the key, the owner, the panel itself in the bot).
+	if _, err := s.SetRepUsageBilling(ctx, "tg:1", "pu", false); err != nil {
+		t.Fatal(err)
+	}
+	ev := call("GET", "/api/v2/partner/events?types=panel.billing_changed&limit=100", k.Key, nil)
+	var on []any
+	for _, e := range ev.JSON["items"].([]any) {
+		m := e.(map[string]any)
+		d, _ := m["data"].(map[string]any)
+		on = append(on, d["id"], d["usage_billing"])
+	}
+	// pp on (key), pp off (key), hand on (key), hand off (owner), pu off (bot)
+	if fmt.Sprint(on) != "[pp true pp false hand true hand false pu false]" {
+		t.Fatalf("billing events %v\n%s", on, ev.Raw)
+	}
+
+	// A refused switch changes nothing else of the same request: a
+	// pay-by-traffic panel with a 50 GB client and 10 GB of credit cannot go
+	// back to prepaid (the unused volume would be paid again).
+	if r := call("PATCH", "/api/v2/partner/reps/pp", k.Key, map[string]any{"usage_billing": true}); r.Code != 200 {
+		t.Fatalf("on again %d %s", r.Code, r.Raw)
+	}
+	if err := s.RepPutClient(ctx, "pp", "pp", Client{Email: "pp-big", Enabled: true, VolumeBytes: 50 << 30, DurationSeconds: 86400, Inbounds: []string{"de-vless"}}, "volume"); err != nil {
+		t.Fatal(err)
+	}
+	r = call("PATCH", "/api/v2/partner/reps/pp", k.Key, map[string]any{"usage_billing": false, "name": "Renamed", "note": "n2"})
+	if r.Code < 400 {
+		t.Fatalf("off with too little credit was allowed: %d %s", r.Code, r.Raw)
+	}
+	if g := call("GET", "/api/v2/partner/reps/pp", k.Key, nil); g.str("name") != "Prepaid" || g.str("note") == "n2" || g.JSON["usage_billing"] != true {
+		t.Fatalf("a refused switch still changed the panel: %s", g.Raw)
+	}
+
 	// Admin list: sign-in names and the alert level, without a call per reseller.
 	a := call("GET", "/api/v2/admin/reps", "admintok", nil)
 	var reps []map[string]any
