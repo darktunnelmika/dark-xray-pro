@@ -24,22 +24,23 @@ type (
 		Note     string  `json:"note"`
 	}
 	docPanelCreate struct {
-		ID          string       `json:"id"`       // empty: made up
-		Name        string       `json:"name"`     //
-		Username    string       `json:"username"` // empty: the id
-		Password    string       `json:"password"` // empty: a random one, returned
-		CreditGB    float64      `json:"credit_gb"`
-		Units       int64        `json:"units"`
-		Package     string       `json:"package"` // instead of credit_gb/units
-		Policy      *APIPolicyIn `json:"policy"`
-		MaxClients  int64        `json:"max_clients"` // the client cap, may be above the template's; 0: the template's (or package's). Not with policy.max_clients. Feature "max_clients"
-		TelegramIDs []int64      `json:"telegram_ids"`
-		ExternalRef string       `json:"external_ref"`
-		Note        string       `json:"note"`
-		LowCreditGB *int64       `json:"low_credit_gb"`
-		TermDays    int64        `json:"term_days"` // the panel runs this long (0: the package's, or no term)
-		OnExpiry    string       `json:"on_expiry"` // block (customers keep working) | suspend (switched off after grace_days)
-		GraceDays   int64        `json:"grace_days"`
+		ID           string       `json:"id"`       // empty: made up
+		Name         string       `json:"name"`     //
+		Username     string       `json:"username"` // empty: the id
+		Password     string       `json:"password"` // empty: a random one, returned
+		CreditGB     float64      `json:"credit_gb"`
+		Units        int64        `json:"units"`
+		Package      string       `json:"package"` // instead of credit_gb/units
+		Policy       *APIPolicyIn `json:"policy"`
+		MaxClients   int64        `json:"max_clients"` // the client cap, may be above the template's; 0: the template's (or package's). Not with policy.max_clients. Feature "max_clients"
+		TelegramIDs  []int64      `json:"telegram_ids"`
+		ExternalRef  string       `json:"external_ref"`
+		Note         string       `json:"note"`
+		LowCreditGB  *int64       `json:"low_credit_gb"`
+		TermDays     int64        `json:"term_days"` // the panel runs this long (0: the package's, or no term)
+		OnExpiry     string       `json:"on_expiry"` // block (customers keep working) | suspend (switched off after grace_days)
+		GraceDays    int64        `json:"grace_days"`
+		UsageBilling *bool        `json:"usage_billing"` // pays by traffic; left out: as the key's template. Feature "usage_billing"
 	}
 	docPanelRenew struct {
 		Days      int64  `json:"days"`    // added from the end of the term, or from now when it has ended
@@ -48,15 +49,16 @@ type (
 		GraceDays *int64 `json:"grace_days"`
 	}
 	docPanelPatch struct {
-		Name        *string      `json:"name"`
-		Note        *string      `json:"note"`
-		ExternalRef *string      `json:"external_ref"`
-		Enabled     *bool        `json:"enabled"`
-		Policy      *APIPolicyIn `json:"policy"`
-		TelegramIDs *[]int64     `json:"telegram_ids"`
-		LowCreditGB *int64       `json:"low_credit_gb"`
-		OnExpiry    string       `json:"on_expiry"`
-		GraceDays   *int64       `json:"grace_days"`
+		Name         *string      `json:"name"`
+		Note         *string      `json:"note"`
+		ExternalRef  *string      `json:"external_ref"`
+		Enabled      *bool        `json:"enabled"`
+		Policy       *APIPolicyIn `json:"policy"`
+		TelegramIDs  *[]int64     `json:"telegram_ids"`
+		LowCreditGB  *int64       `json:"low_credit_gb"`
+		OnExpiry     string       `json:"on_expiry"`
+		GraceDays    *int64       `json:"grace_days"`
+		UsageBilling *bool        `json:"usage_billing"` // switch paying by traffic, as PUT /api/v2/admin/reps/{id}/billing (on: unused prepaid volume back as credit)
 	}
 	docPassword struct {
 		Password string `json:"password"` // empty: a random one

@@ -350,11 +350,23 @@ func AdminHandlerWith(s *Store, adminToken, subBase string, ui http.Handler, ext
 	}))
 	mux.HandleFunc("GET /api/v2/admin/reps", guard(func(w http.ResponseWriter, r *http.Request) {
 		list, err := s.Reps(r.Context())
-		reply(w, list, err)
+		var out []AdminRep
+		if err == nil {
+			out, err = s.adminReps(r.Context(), list)
+		}
+		reply(w, out, err)
 	}))
 	mux.HandleFunc("GET /api/v2/admin/reps/{id}", guard(func(w http.ResponseWriter, r *http.Request) {
 		rep, err := s.RepByID(r.Context(), r.PathValue("id"))
-		reply(w, rep, err)
+		var out []AdminRep
+		if err == nil {
+			out, err = s.adminReps(r.Context(), []Rep{rep})
+		}
+		if err != nil {
+			reply(w, nil, err)
+			return
+		}
+		reply(w, out[0], nil)
 	}))
 	// Only what is sent changes (no Name or an empty one keeps the name, no
 	// Enabled keeps it on or off); a reseller that does not exist is 404:

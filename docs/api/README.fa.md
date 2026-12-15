@@ -73,7 +73,7 @@
 | POST | `/reps` | panels:write | ساخت پنل |
 | GET | `/reps?q=&enabled=&external_ref=` | panels:read | پنل‌ها، جدیدترین اول |
 | GET | `/reps/{id}` | panels:read | یک پنل |
-| PATCH | `/reps/{id}` | panels:write | نام، یادداشت، external_ref، روشن/خاموش، قوانین، آیدی تلگرام، هشدار کمبود اعتبار، `on_expiry`، `grace_days` |
+| PATCH | `/reps/{id}` | panels:write | نام، یادداشت، external_ref، روشن/خاموش، قوانین، آیدی تلگرام، هشدار کمبود اعتبار، `on_expiry`، `grace_days`، `usage_billing` |
 | DELETE | `/reps/{id}?clients=1` | panels:delete | حذف (با مشتری‌ها وقتی `clients=1`)؛ اعتبار استفاده‌نشده به سقف کلید برمی‌گردد |
 | POST | `/reps/{id}/credit` | credit:add | افزودن اعتبار `{credit_gb, units, note}` |
 | POST | `/reps/{id}/credit/revoke` | credit:revoke | پس گرفتن اعتبار استفاده‌نشده |
@@ -120,7 +120,20 @@ POST /api/v2/partner/reps
 ### امکانات (`features`)
 
 `GET /api/v2/partner` در جواب `features` دارد: آنچه این نسخهٔ پنل بیشتر از API اول پشتیبانی می‌کند، مثلاً
-`"features": ["max_clients", "attached"]`. پیش از فرستادن فیلد تازه آن را بررسی کنید؛ نسخهٔ قدیمی‌تر فیلدی را که نمی‌شناسد نادیده می‌گیرد.
+`"features": ["max_clients", "attached", "usage_billing"]`. پیش از فرستادن فیلد تازه آن را بررسی کنید؛ نسخهٔ قدیمی‌تر فیلدی را که نمی‌شناسد نادیده می‌گیرد.
+
+### اعتبار مصرفی (`usage_billing`)
+
+پنل یا حجم پیش‌پرداخت می‌فروشد (اعتبار با ساخت یا شارژ کاربر کم می‌شود)، یا مصرفی است (اعتبار با مصرف کاربرها کم می‌شود).
+`usage_billing` هنگام ساخت پنل این را تعیین می‌کند: `true` یا `false`؛ اگر فرستاده نشود، از نمایندهٔ الگوی کلید گرفته می‌شود.
+`PATCH /reps/{id}` با `{"usage_billing": true}` یا `false` آن را عوض می‌کند، دقیقاً مثل `PUT /api/v2/admin/reps/{id}/billing` مالک:
+
+- **روشن:** حجم مصرف‌نشدهٔ کاربرهای پنل به اعتبار برمی‌گردد؛
+- **خاموش:** کاربرها کار می‌کنند و حجم مصرف‌نشده‌شان دوباره از اعتبار کم می‌شود.
+
+فرستادن مقدار فعلی چیزی را عوض نمی‌کند. روی پنل‌های اتصالی هم کار می‌کند. اعتباری که برمی‌گردد جزو اعتبار داده‌شده توسط کلید
+حساب نمی‌شود، پس `credit/revoke` نمی‌تواند آن را پس بگیرد. هر پنل `usage_billing` و `usage_debt_gb` (مصرف بیش از صفر اعتبار، که
+اول از اعتبار بعدی کم می‌شود) را برمی‌گرداند. هر تغییر، چه از کلید چه از مالک، رویداد `panel.billing_changed` را می‌فرستد.
 
 ### دورهٔ نمایندگی (فروش ماهانه)
 
@@ -201,7 +214,8 @@ POST /api/v2/partner/quote
 
 | روش | مسیر | |
 | --- | --- | --- |
-| GET | `/api/v2/admin/reps/{id}` | یک نماینده: `Name`، `Enabled`، `VolumeCredit` (بایت)، `UnlimitedUnits`، `Clients`، `UsedBytes`، `Policy` |
+| GET | `/api/v2/admin/reps/{id}` | یک نماینده: `Name`، `Enabled`، `VolumeCredit` (بایت)، `UnlimitedUnits`، `Clients`، `UsedBytes`، `Policy`، `Usernames` (نام‌های کاربری ورود، قدیمی‌ترین اول)، `LowCreditGB` (حد هشدار اعتبار؛ ۰ = خاموش) |
+| GET | `/api/v2/admin/reps` | همهٔ نماینده‌ها، هرکدام با `Usernames` و `LowCreditGB` (جست‌وجو با نام کاربری بدون درخواست جدا برای هر نماینده) |
 | POST | `/api/v2/admin/reps/{id}/credit` | `{"VolumeGB": 50, "Units": 0, "Note": ""}`؛ با `Idempotency-Key` تکرار درخواست فقط یک بار اضافه می‌کند |
 | POST | `/api/v2/admin/reps/{id}/enable`، `/disable` | روشن یا خاموش؛ چیز دیگری عوض نمی‌شود |
 | PUT | `/api/v2/admin/reps/{id}` | `Name`، `Enabled`: فقط چیزی که فرستاده شود عوض می‌شود |
@@ -278,7 +292,7 @@ $ok = hash_equals($want, $_SERVER["HTTP_X_DARK_SIGNATURE"]) && abs(time() - (int
 
 رویدادهای پارتنر: `panel.created`، `panel.updated`، `panel.enabled`، `panel.disabled`، `panel.password_reset`،
 `panel.credit_added`، `panel.credit_revoked`، `panel.credit_low`، `panel.deleted`، `panel.expiring`، `panel.expired`،
-`panel.suspended`، `panel.renewed` (دورهٔ نمایندگی)، `panel.attached`، `panel.detached` (وصل و جدا شدن به دست مالک)، `wallet.topped_up`، `wallet.charged`، `wallet.refunded` (کیف پول).
+`panel.suspended`، `panel.renewed` (دورهٔ نمایندگی)، `panel.attached`، `panel.detached` (وصل و جدا شدن به دست مالک)، `panel.billing_changed` (تغییر حالت مصرفی: `usage_billing`، `back_gb`، `back_units`، `taken_gb`، `taken_units`)، `wallet.topped_up`، `wallet.charged`، `wallet.refunded` (کیف پول).
 
 رویدادهای نماینده (برای هر مشتری، از هر راهی فروخته شده باشد: پنل، ربات، فروشگاه یا API): `client.created`،
 `client.updated`، `client.enabled`، `client.disabled`، `client.revoked`، `client.deleted`، `client.renewed`،

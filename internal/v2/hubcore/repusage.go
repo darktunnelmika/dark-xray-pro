@@ -294,6 +294,11 @@ type UsageSwitch struct {
 	TakenU  int64   `json:"taken_units"`
 }
 
+// eventFields is a billing switch as a webhook event's extra fields.
+func (u UsageSwitch) eventFields() map[string]any {
+	return map[string]any{"usage_billing": u.Usage, "back_gb": u.BackGB, "back_units": u.BackU, "taken_gb": u.TakenGB, "taken_units": u.TakenU}
+}
+
 // prepaidLeft is the unused paid part of a reseller's clients: the volume
 // not used (an ended client too, until the expiry job lowers its volume to
 // what it used) and the 30-day units not run, less the owner's gifts; whole
@@ -681,6 +686,9 @@ func (s *Store) repUsageRoutes(mux routeMux, guard func(http.HandlerFunc) http.H
 			return
 		}
 		out, err := s.SetRepUsageBilling(r.Context(), who(r).User, r.PathValue("id"), in.Usage)
+		if err == nil && out.Changed {
+			s.partnerPanelEvent(r.Context(), r.PathValue("id"), "panel.billing_changed", out.eventFields())
+		}
 		reply(w, out, err)
 	}))
 	mux.HandleFunc("GET /api/v2/admin/reps/{id}/usage", guard(func(w http.ResponseWriter, r *http.Request) {

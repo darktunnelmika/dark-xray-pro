@@ -42,7 +42,7 @@ import (
 //	GET|PUT|DELETE /api/v2/partner/webhook, POST …/webhook/test, GET …/webhook/deliveries [events]
 
 // partnerEvents are the events a partner key receives.
-var partnerEvents = []string{"panel.created", "panel.updated", "panel.enabled", "panel.disabled", "panel.deleted",
+var partnerEvents = []string{"panel.created", "panel.updated", "panel.enabled", "panel.disabled", "panel.deleted", "panel.billing_changed",
 	"panel.credit_added", "panel.credit_revoked", "panel.credit_low", "panel.password_reset",
 	"panel.expiring", "panel.expired", "panel.suspended", "panel.renewed", "panel.attached", "panel.detached",
 	"wallet.topped_up", "wallet.charged", "wallet.refunded"}
@@ -78,7 +78,7 @@ func lowCreditEvents(ctx context.Context, s *Store) {
 
 // PartnerFeatures names what this version of the partner API can do beyond
 // the first one, so a program can check before it sends a newer field.
-var PartnerFeatures = []string{"max_clients", "attached"}
+var PartnerFeatures = []string{"max_clients", "attached", "usage_billing"}
 
 // PartnerInfo is GET /api/v2/partner: the key, and the features.
 type PartnerInfo struct {
@@ -88,27 +88,29 @@ type PartnerInfo struct {
 
 // PartnerPanel is a reseller panel as the partner sees it.
 type PartnerPanel struct {
-	ID          string    `json:"id"`
-	Name        string    `json:"name"`
-	Username    string    `json:"username"`
-	Enabled     bool      `json:"enabled"`
-	CreditGB    float64   `json:"credit_gb"`
-	Units       int64     `json:"units"`
-	Clients     int       `json:"clients"`
-	MaxClients  int64     `json:"max_clients"` // the client cap (also policy.max_clients); 0 = none
-	UsedGB      float64   `json:"used_gb"`
-	PanelURL    string    `json:"panel_url"`
-	ExternalRef string    `json:"external_ref"`
-	Note        string    `json:"note"`
-	Package     string    `json:"package"`
-	Created     int64     `json:"created_unix"`
-	Attached    bool      `json:"attached"` // given to the key by the owner: the key cannot delete it, and takes back only credit it added
-	Policy      APIPolicy `json:"policy"`
-	TelegramIDs []int64   `json:"telegram_ids"`
-	LowCreditGB int64     `json:"low_credit_gb"`      // warn under this credit; 0 = off
-	Term        RepTerm   `json:"term"`               // the panel's term (repterm.go)
-	Password    string    `json:"password,omitempty"` // only when just made or reset
-	Message     string    `json:"message,omitempty"`  // ready-to-send text, only with a password
+	ID           string    `json:"id"`
+	Name         string    `json:"name"`
+	Username     string    `json:"username"`
+	Enabled      bool      `json:"enabled"`
+	CreditGB     float64   `json:"credit_gb"`
+	Units        int64     `json:"units"`
+	Clients      int       `json:"clients"`
+	MaxClients   int64     `json:"max_clients"` // the client cap (also policy.max_clients); 0 = none
+	UsedGB       float64   `json:"used_gb"`
+	PanelURL     string    `json:"panel_url"`
+	ExternalRef  string    `json:"external_ref"`
+	Note         string    `json:"note"`
+	Package      string    `json:"package"`
+	Created      int64     `json:"created_unix"`
+	Attached     bool      `json:"attached"`      // given to the key by the owner: the key cannot delete it, and takes back only credit it added
+	UsageBilling bool      `json:"usage_billing"` // pays for its clients' traffic as it is used (repusage.go)
+	UsageDebtGB  float64   `json:"usage_debt_gb"` // traffic used past zero credit, paid first from the next credit
+	Policy       APIPolicy `json:"policy"`
+	TelegramIDs  []int64   `json:"telegram_ids"`
+	LowCreditGB  int64     `json:"low_credit_gb"`      // warn under this credit; 0 = off
+	Term         RepTerm   `json:"term"`               // the panel's term (repterm.go)
+	Password     string    `json:"password,omitempty"` // only when just made or reset
+	Message      string    `json:"message,omitempty"`  // ready-to-send text, only with a password
 }
 
 // panelQuery picks a key's panels.
@@ -154,7 +156,7 @@ OR EXISTS(SELECT 1 FROM admins a WHERE a.role='rep' AND a.rep_id=r.id AND a.user
 	rows, err := s.ro.QueryContext(ctx, `SELECT r.id,r.name,r.enabled,r.volume_credit,r.unlimited_units,
 (SELECT COUNT(*) FROM clients c WHERE c.rep_id=r.id),
 r.used_base+COALESCE((SELECT SUM(u.up+u.down) FROM client_usage u JOIN clients c ON c.email=u.email WHERE c.rep_id=r.id),0),
-p.external_ref,p.note,p.package,p.created_unix,p.attached,
+p.external_ref,p.note,p.package,p.created_unix,p.attached,r.usage_billing,r.usage_debt,
 COALESCE((SELECT a.username FROM admins a WHERE a.role='rep' AND a.rep_id=r.id ORDER BY a.created_unix,a.username LIMIT 1),''),
 `+policyCols+from+` ORDER BY p.created_unix DESC, r.id LIMIT ? OFFSET ?`, append(args, limit, q.Page.Offset)...)
 	if err != nil {
@@ -163,13 +165,14 @@ COALESCE((SELECT a.username FROM admins a WHERE a.role='rep' AND a.rep_id=r.id O
 	out := []PartnerPanel{}
 	for rows.Next() {
 		var p PartnerPanel
-		var credit, used int64
-		pol, err := scanPolicy(rows, &p.ID, &p.Name, &p.Enabled, &credit, &p.Units, &p.Clients, &used, &p.ExternalRef, &p.Note, &p.Package, &p.Created, &p.Attached, &p.Username)
+		var credit, used, debt int64
+		pol, err := scanPolicy(rows, &p.ID, &p.Name, &p.Enabled, &credit, &p.Units, &p.Clients, &used, &p.ExternalRef, &p.Note, &p.Package, &p.Created, &p.Attached, &p.UsageBilling, &debt, &p.Username)
 		if err != nil {
 			rows.Close()
 			return nil, 0, err
 		}
 		p.CreditGB, p.UsedGB, p.Policy = roundGB(float64(credit)/gibF), roundGB(float64(used)/gibF), apiPolicyOf(pol)
+		p.UsageDebtGB = roundGB(float64(debt) / gibF)
 		p.MaxClients = pol.MaxClients
 		out = append(out, p)
 	}
@@ -609,6 +612,9 @@ func partnerRoutes(s *Store, mux routeMux) {
 			TermDays    int64        `json:"term_days"` // the panel runs this long (0: the package's, or no term)
 			OnExpiry    string       `json:"on_expiry"` // block (default) | suspend
 			GraceDays   int64        `json:"grace_days"`
+			// UsageBilling: the panel pays for its clients' traffic as it is
+			// used; left out: as the key's template panel.
+			UsageBilling *bool `json:"usage_billing"`
 		}
 		if !readJSON(w, r, &in) {
 			return
@@ -762,8 +768,12 @@ AND rep_id NOT IN (SELECT id FROM reps)`, in.ID, k.ID, in.ExternalRef, now-300) 
 			limitUsed(w)
 			return
 		}
+		usage := k.Template != "" && s.RepUsageBilling(ctx, k.Template)
+		if in.UsageBilling != nil {
+			usage = *in.UsageBilling
+		}
 		rc := RepCreate{ID: in.ID, Name: in.Name, Username: in.Username, Password: in.Password, CreditGB: in.CreditGB, Units: in.Units,
-			Policy: &pol, TgOwners: in.TelegramIDs, UsageBilling: k.Template != "" && s.RepUsageBilling(ctx, k.Template)}
+			Policy: &pol, TgOwners: in.TelegramIDs, UsageBilling: usage}
 		if err := s.CreateRep(ctx, "partner:"+k.Name, rc); err != nil {
 			s.partnerUngive(ctx, k.ID, bytes, in.Units)
 			unreserve()
@@ -805,6 +815,10 @@ AND rep_id NOT IN (SELECT id FROM reps)`, in.ID, k.ID, in.ExternalRef, now-300) 
 			LowCreditGB *int64       `json:"low_credit_gb"`
 			OnExpiry    string       `json:"on_expiry"`
 			GraceDays   *int64       `json:"grace_days"`
+			// UsageBilling switches paying by traffic on or off, as the
+			// owner's PUT /api/v2/admin/reps/{id}/billing does (on: unused
+			// prepaid volume comes back as credit).
+			UsageBilling *bool `json:"usage_billing"`
 		}
 		if !readJSON(w, r, &in) {
 			return
@@ -909,11 +923,24 @@ AND rep_id NOT IN (SELECT id FROM reps)`, in.ID, k.ID, in.ExternalRef, now-300) 
 				return
 			}
 		}
+		var billing UsageSwitch
+		if in.UsageBilling != nil && *in.UsageBilling != p.UsageBilling {
+			// Credit that comes back is not the key's: it does not raise
+			// what the key gave this panel, so revoke cannot take it.
+			var err error
+			if billing, err = s.SetRepUsageBilling(ctx, "partner:"+k.Name, p.ID, *in.UsageBilling); err != nil {
+				fail(w, err)
+				return
+			}
+		}
 		np, ok := one(w, r, c)
 		if !ok {
 			return
 		}
 		s.emitAPIEvent(ctx, partnerTarget(k.ID), "panel.updated", panelEvent(np, nil))
+		if billing.Changed {
+			s.emitAPIEvent(ctx, partnerTarget(k.ID), "panel.billing_changed", panelEvent(np, billing.eventFields()))
+		}
 		if np.Enabled != p.Enabled {
 			ev := "panel.disabled"
 			if np.Enabled {

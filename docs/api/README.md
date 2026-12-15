@@ -74,7 +74,7 @@ a rate, and pick the reseller-sale packages it may sell.
 | POST | `/reps` | panels:write | make a panel |
 | GET | `/reps?q=&enabled=&external_ref=&limit=&offset=` | panels:read | its panels, newest first |
 | GET | `/reps/{id}` | panels:read | one panel |
-| PATCH | `/reps/{id}` | panels:write | name, note, external_ref, enabled, policy, telegram_ids, low_credit_gb, on_expiry, grace_days |
+| PATCH | `/reps/{id}` | panels:write | name, note, external_ref, enabled, policy, telegram_ids, low_credit_gb, on_expiry, grace_days, usage_billing |
 | DELETE | `/reps/{id}?clients=1` | panels:delete | delete (with its customers when `clients=1`); its unused credit can be handed out again |
 | POST | `/reps/{id}/credit` | credit:add | `{credit_gb, units, note}` |
 | POST | `/reps/{id}/credit/revoke` | credit:revoke | take unused credit back |
@@ -130,7 +130,22 @@ Every panel answers `max_clients` (0 = no cap), the same number as `policy.max_c
 ### Features
 
 `GET /api/v2/partner` answers `features`, what this panel version supports beyond the first API, for example
-`"features": ["max_clients", "attached"]`. Check it before sending a newer field: an older panel ignores fields it does not know.
+`"features": ["max_clients", "attached", "usage_billing"]`. Check it before sending a newer field: an older panel ignores fields it does not know.
+
+### Pay by traffic (`usage_billing`)
+
+A panel either sells prepaid volume (credit goes down when a customer is made or topped up) or pays by traffic (credit
+goes down as its customers use it). `usage_billing` when making a panel picks it: `true` or `false`; left out, the panel
+copies the key's template reseller. `PATCH /reps/{id}` with `{"usage_billing": true}` or `false` switches it, exactly as
+the owner's `PUT /api/v2/admin/reps/{id}/billing`:
+
+- **on:** the unused prepaid volume of the panel's customers comes back as credit;
+- **off:** customers keep working, and their unused volume is taken from the credit again.
+
+Sending the panel's current value changes nothing. It works on attached panels too. Credit that comes back does not
+count as given by the key, so `credit/revoke` cannot take it. Every panel answers `usage_billing` and `usage_debt_gb`
+(traffic used past zero credit, paid first from the next credit). A switch, by the key or by the owner, sends the event
+`panel.billing_changed`.
 
 ### Panel terms
 
@@ -214,7 +229,8 @@ With an admin key (`dk_…`, level admin):
 
 | Method | Path | |
 | --- | --- | --- |
-| GET | `/api/v2/admin/reps/{id}` | one reseller: `Name`, `Enabled`, `VolumeCredit` (bytes), `UnlimitedUnits`, `Clients`, `UsedBytes`, `Policy` |
+| GET | `/api/v2/admin/reps/{id}` | one reseller: `Name`, `Enabled`, `VolumeCredit` (bytes), `UnlimitedUnits`, `Clients`, `UsedBytes`, `Policy`, `Usernames` (sign-in names, oldest first), `LowCreditGB` (the low-credit alert; 0 = off) |
+| GET | `/api/v2/admin/reps` | every reseller, each with `Usernames` and `LowCreditGB` too (search by sign-in name without a request per reseller) |
 | POST | `/api/v2/admin/reps/{id}/credit` | `{"VolumeGB": 50, "Units": 0, "Note": ""}`; send `Idempotency-Key` so a retry adds it once |
 | POST | `/api/v2/admin/reps/{id}/enable`, `/disable` | on or off, nothing else changes |
 | PUT | `/api/v2/admin/reps/{id}` | `Name`, `Enabled`: only what is sent changes |
@@ -330,6 +346,7 @@ $ok = hash_equals($want, $_SERVER["HTTP_X_DARK_SIGNATURE"]) && abs(time() - (int
 | `panel.suspended` | `expires_unix`, `customers_off` (after the grace, with `on_expiry: suspend`) |
 | `panel.renewed` | `expires_unix`, `previous_unix`, `on_expiry`, `customers_back` |
 | `panel.attached`, `panel.detached` | the owner gave the key the panel, or took it off (`attached` on detach: whether it was attached) |
+| `panel.billing_changed` | `usage_billing`, `back_gb`, `back_units` (switched on), `taken_gb`, `taken_units` (switched off) |
 | `wallet.topped_up` | `amount`, `balance`, `note` (not panel data) |
 | `wallet.charged`, `wallet.refunded` | `amount`, `balance`, `panel`, `note` (not panel data) |
 

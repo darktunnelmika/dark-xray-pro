@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -608,4 +609,57 @@ func RandomPassword() string {
 		b[i] = abc[int(b[i])%len(abc)]
 	}
 	return string(b)
+}
+
+// AdminRep is a reseller as the admin list shows it: with its sign-in names
+// and its low-credit alert, so a bot can search by sign-in name without one
+// request per reseller.
+type AdminRep struct {
+	Rep
+	Usernames   []string // sign-in names, oldest first (empty: none)
+	LowCreditGB int64    // warn under this credit; 0 = off
+}
+
+// adminReps adds sign-in names and alert levels to reps, in two queries.
+func (s *Store) adminReps(ctx context.Context, reps []Rep) ([]AdminRep, error) {
+	out := make([]AdminRep, len(reps))
+	idx := make(map[string]int, len(reps))
+	for i, r := range reps {
+		out[i] = AdminRep{Rep: r, Usernames: []string{}, LowCreditGB: defaultLowCreditGB}
+		idx[r.ID] = i
+	}
+	rows, err := s.ro.QueryContext(ctx, `SELECT rep_id,username FROM admins WHERE role='rep' ORDER BY created_unix,username`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var rep, user string
+		if err := rows.Scan(&rep, &user); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if i, ok := idx[rep]; ok {
+			out[i].Usernames = append(out[i].Usernames, user)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows, err = s.ro.QueryContext(ctx, `SELECT substr(key,12),value FROM settings WHERE key LIKE 'rep\_low\_gb:%' ESCAPE '\'`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var rep, v string
+		if err := rows.Scan(&rep, &v); err != nil {
+			return nil, err
+		}
+		if i, ok := idx[rep]; ok {
+			n, _ := strconv.ParseInt(v, 10, 64)
+			out[i].LowCreditGB = max(n, 0)
+		}
+	}
+	return out, rows.Err()
 }
