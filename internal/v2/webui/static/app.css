@@ -151,7 +151,7 @@ code { background: var(--surface-2); padding: 7px 9px; border-radius: 10px; disp
 .dot { inline-size: 9px; block-size: 9px; border-radius: 50%; background: color-mix(in oklab, var(--muted) 55%, transparent); display: inline-block; flex: none; }
 .dot.on { background: var(--good); box-shadow: 0 0 10px var(--good); }
 @media (prefers-reduced-motion: no-preference) {
-  .dot.on { animation: pulse 2.2s ease-out infinite; }
+  .dot.on { animation: pulse 2.2s ease-out var(--at, 0s) infinite; }
   @keyframes pulse { 0% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--good) 60%, transparent), 0 0 10px var(--good); } 70% { box-shadow: 0 0 0 8px transparent, 0 0 10px var(--good); } 100% { box-shadow: 0 0 0 0 transparent, 0 0 10px var(--good); } }
 }
 
@@ -757,7 +757,7 @@ dialog::backdrop { background: rgb(4 6 10 / .6); backdrop-filter: blur(3px); }
 .netbox .nb.up .arr { color: var(--ember); }
 .live-dot { inline-size: 8px; block-size: 8px; border-radius: 50%; background: var(--good); display: inline-block; }
 @media (prefers-reduced-motion: no-preference) {
-  .live-dot { animation: livepulse 2s ease-out infinite; }
+  .live-dot { animation: livepulse 2s ease-out var(--at, 0s) infinite; }
   @keyframes livepulse { 0% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--good) 55%, transparent); } 80%, 100% { box-shadow: 0 0 0 8px transparent; } }
 }
 

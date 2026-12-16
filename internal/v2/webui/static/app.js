@@ -478,6 +478,10 @@ function popMenu(anchor, build) {
 }
 
 let notifCache = null;
+function showBell(bell) {
+  const n = ((notifCache && notifCache.list) || []).length;
+  if (bell) { bell.hidden = !n; bell.textContent = fmtNum(n); }
+}
 async function loadNotifs() {
   if (!me || me.role === "rep") return [];
   const out = [];
@@ -527,7 +531,8 @@ function shell(active, content) {
     popMenu(e.currentTarget, (m) => m.append(h("div", { class: "pm-head" }, ux("notif")),
       ...(list.length ? list.map((n) => h("a", { class: `pm-item ${n.cls}`, href: n.href, onclick: () => m.remove() }, h("i", { class: `dot ${n.cls === "bad" ? "off" : "warn"}` }), n.text)) : [h("p", { class: "muted small pm-empty" }, ux("allGood"))])));
   }, bell);
-  loadNotifs().then((l) => { if (l.length) { bell.hidden = false; bell.textContent = fmtNum(l.length); } });
+  showBell(bell);
+  loadNotifs().then(() => showBell(bell));
   const schemeNow = safeGet("color-scheme") || "light dark";
   const themeBtn = iconBtn(schemeNow === "light" ? "sun" : "moon", ux("theme"), (e) => popMenu(e.currentTarget, (m) => m.append(h("div", { class: "pm-head" }, ux("theme")),
     ...[["dark", "moon"], ["light", "sun"], ["light dark", "globe"]].map(([v, ic]) => h("button", { class: "pm-item", "aria-checked": (safeGet("color-scheme") || "light dark") === v ? "true" : "false", onclick: () => { setScheme(v); m.remove(); route(); } }, icon(ic), ux(v === "light dark" ? "auto" : v))))));
@@ -919,7 +924,12 @@ function dashTrafficCard(ins0) {
   const views = seg([["bars", fa ? "ستونی" : "Bars"], ["lines", fa ? "خطی" : "Lines"]], view, (v) => { view = v; try { localStorage.setItem("dashView", v); } catch {} render(); });
   const ranges = seg([7, 14, 30, 90].map((d) => [d, fa ? `${fmtNum(d)} روز` : `${d} days`]), n, (v) => { n = v; try { localStorage.setItem("dashDays", v); } catch {} all = []; load(); });
   load();
-  return h("div", { class: "card form span2 dash-traffic" }, h("div", { class: "row" }, title, h("span", { class: "spacer" }), views, ranges), body);
+  const el = h("div", { class: "card form span2 dash-traffic" }, h("div", { class: "row" }, title, h("span", { class: "spacer" }), views, ranges), body);
+  return { el, update: async (ins) => {
+    const d = n, got = d === 14 ? ins.daily : (await api("GET", `/api/v2/admin/insights?days=${2 * d}`).catch(() => ({}))).daily;
+    if (!got || d !== n || body.querySelector(".cfig:hover") || JSON.stringify(got) === JSON.stringify(all)) return;
+    all = got; render();
+  } };
 }
 
 // ---------- Traffic per node ----------
@@ -941,13 +951,15 @@ function nodeColorOf(nodes) {
 
 // opt.url(days) and opt.title/opt.hint let a connected shop show the same
 // chart for its own clients only (viewTenants).
+const ntMem = {}; // by address: the figures and hidden nodes last shown
 function nodeTrafficCard(nodes, opt = {}) {
   const fa = lang === "fa";
   const url = opt.url || ((d) => `/api/v2/admin/nodes/traffic?days=${d}`);
   const body = h("div", { class: "form" });
-  let days = 14, mode = "stack", rows = [];
+  let days = 14, mode = "stack";
   try { days = +sessionStorage.getItem("ntDays") || 14; mode = sessionStorage.getItem("ntMode") || "stack"; } catch {}
-  const hidden = new Set();
+  const { hidden, seen } = (ntMem[url(0)] ||= { hidden: new Set(), seen: {} });
+  let rows = seen[days];
   const color = nodeColorOf(nodes);
   const nameOf = (id) => { const n = nodes.find((x) => x.ID === id); return n ? n.Name || n.ID : `${id} (${fa ? "حذف‌شده" : "removed"})`; };
   const render = () => {
@@ -992,7 +1004,11 @@ function nodeTrafficCard(nodes, opt = {}) {
         })))));
   };
   const load = async () => {
-    rows = await api("GET", url(days)).catch(() => []);
+    const d = days;
+    if ((rows = seen[d])) render();
+    const got = await api("GET", url(d)).catch(() => rows || []);
+    if (d !== days || (rows && JSON.stringify(rows) === JSON.stringify(got))) return;
+    rows = seen[d] = got || [];
     render();
   };
   const seg = (list, cur, set) => {
@@ -1060,11 +1076,12 @@ function gauge(label) {
 // hubCore is the hexagon in the middle of the network map. Its rim is the
 // nodes' share of the live traffic (one segment a node), and inside it stand
 // the traffic every node carried today and the speed of all of them together.
-// Drawn around 0,0; the map moves it into place. The page is rebuilt every
-// 15 s: motion starts at the page's own clock (--at) and the total goes on
-// from the last one shown, so neither jumps.
+// Drawn around 0,0; the map moves it into place. Coming back to the page, the
+// total goes on from the last one shown.
 const HUB_R = 76; // rim radius, map units
 let hubShown = null;
+// clockDelay starts the endless animations in el at the page's own clock, so a
+// rebuilt part goes on where the old one was.
 const clockDelay = (el) => el.style.setProperty("--at", `${(-document.timeline.currentTime / 1000).toFixed(2)}s`);
 function hubCore() {
   const fa = lang === "fa";
@@ -1164,6 +1181,15 @@ function netMap(nodes0, ov0) {
   const back = svgEl("g", {}), links = svgEl("g", {}), ports = svgEl("g", {}), boxes = svgEl("g", {}), tuns = h("div", {});
   svg.append(back, links, core.el, ports, boxes);
   box.append(svg, tuns);
+  let hot = null; // the node pointed at
+  const point = (e) => {
+    hot = e.target.closest?.("[data-n]")?.dataset.n ?? null;
+    for (const x of links.children) x.classList.toggle("on", x.dataset.n === hot);
+    light();
+  };
+  const light = () => { core.segs.forEach((p, id) => p.classList.toggle("on", id === hot)); core.el.classList.toggle("pick", core.segs.has(hot)); };
+  for (const k of ["pointerover", "focusin"]) boxes.addEventListener(k, point);
+  for (const k of ["pointerleave", "focusout"]) boxes.addEventListener(k, () => point({ target: box }));
   const draw = (nodes, ov) => {
     const ns = (nodes || []).slice().sort((a, b) => (b.online - a.online) || String(a.Name || a.ID).localeCompare(String(b.Name || b.ID)));
     const narrow = (el.clientWidth || window.innerWidth) < 640;
@@ -1179,9 +1205,7 @@ function netMap(nodes0, ov0) {
       for (let gx = 20; gx < W; gx += 40) back.append(svgEl("line", { x1: gx, y1: 0, x2: gx, y2: H, class: "nm-grid", "stroke-dasharray": "1 39" }));
     }
     svg.classList.toggle("spine", narrow);
-    links.replaceChildren(); ports.replaceChildren(); boxes.replaceChildren();
-    clockDelay(links); clockDelay(boxes);
-    core.el.classList.remove("pick"); core.segs.forEach((p) => p.classList.remove("on"));
+    const now = [links, ports, boxes].map(() => svgEl("g", {})), [links1, ports1, boxes1] = now;
     core.el.setAttribute("transform", `translate(${hub.x} ${hub.y})`);
     const rtl = document.documentElement.dir === "rtl";
     const iso = (x) => (fa ? `⁧${x}⁩` : x);
@@ -1204,11 +1228,11 @@ function netMap(nodes0, ov0) {
         // Each line docks on the hexagon's upright side, on a port of its own.
         const s = side ? 1 : -1, px = hub.x + s * (HUB_R * .866 + 5), py = hub.y + (row - (rowsSide - 1) / 2) * Math.min(13, 66 / rowsSide), mx = (px + ax) / 2;
         d = `M${px.toFixed(1)} ${py.toFixed(1)} C ${mx} ${py.toFixed(1)}, ${mx} ${ay}, ${ax} ${ay}`;
-        ports.append(svgEl("circle", { cx: px.toFixed(1), cy: py.toFixed(1), r: 2.3, class: `nm-port ${live ? "" : "down"}` }));
+        ports1.append(svgEl("circle", { cx: px.toFixed(1), cy: py.toFixed(1), r: 2.3, class: `nm-port ${live ? "" : "down"}` }));
       }
       const r = (host.rx_rate || 0) + (host.tx_rate || 0);
       const lg = Math.log10(r + 1), energy = Math.max(0, Math.min(1, (lg - 3) / 4)); // 1 KB/s → 0, 10 MB/s → 1
-      const g = svgEl("g", { class: `nm-route ${live ? "" : "down"}` });
+      const g = svgEl("g", { class: `nm-route ${live ? "" : "down"}${nd.ID === hot ? " on" : ""}`, "data-n": nd.ID });
       g.style.setProperty("--e", energy.toFixed(2));
       if (live) {
         g.append(svgEl("path", { d, class: "nm-link aura" }), svgEl("path", { d, class: "nm-link base" }), svgEl("path", { d, class: "nm-link core" }));
@@ -1224,11 +1248,8 @@ function netMap(nodes0, ov0) {
           }
         }
       } else g.append(svgEl("path", { d, class: "nm-link dead" }));
-      links.append(g);
-      const a = svgEl("a", { href: "#/nodes", class: `nm-node ${live ? "up" : "down"}` });
-      const point = (on) => { const p = core.segs.get(nd.ID); if (p) p.classList.toggle("on", on); g.classList.toggle("on", on); core.el.classList.toggle("pick", on && !!p); };
-      a.addEventListener("pointerenter", () => point(true)); a.addEventListener("pointerleave", () => point(false));
-      a.addEventListener("focus", () => point(true)); a.addEventListener("blur", () => point(false));
+      links1.append(g);
+      const a = svgEl("a", { href: "#/nodes", class: `nm-node ${live ? "up" : "down"}`, "data-n": nd.ID });
       const pad = 12, sx = rtl ? bx + BW - pad : bx + pad, ex = rtl ? bx + pad : bx + BW - pad;
       const onl = live ? iso(`${fmtNum(host.online_users || 0)} ${fa ? "آنلاین" : "online"}`) : iso(fa ? "قطع" : "down");
       const ip = nd.PublicIP || "";
@@ -1246,14 +1267,15 @@ function netMap(nodes0, ov0) {
         if (live && host.cpu_percent != null) parts.push(txt(ex, by + 64, rtl ? "start" : "end", "nm-sub", `cpu ${Math.round(host.cpu_percent || 0)}%`));
       }
       a.append(...parts);
-      boxes.append(a);
+      boxes1.append(a);
     });
-    core.set(ns, ov);
-    tuns.replaceChildren(tunnelStrip(ns));
+    [links, ports, boxes].forEach((x, i) => patch(x, now[i]));
+    core.set(ns, ov); light();
+    patch(tuns, h("div", {}, tunnelStrip(ns)));
     sum.textContent = fa ? `${fmtNum(up)}/${fmtNum(n)} نود روشن · ${fmtNum(users)} کاربر آنلاین` : `${fmtNum(up)}/${fmtNum(n)} nodes up · ${fmtNum(users)} online`;
   };
   let last = [nodes0, ov0];
-  requestAnimationFrame(() => { clockDelay(core.el); if (svg.isConnected) svg.setCurrentTime(performance.now() / 1000); draw(...last); });
+  requestAnimationFrame(() => draw(...last));
   draw(...last);
   return { el, update: (...now) => { last = now; draw(...now); } };
 }
@@ -1351,7 +1373,7 @@ function dashMonthCard() {
   let shown = "";
   const load = async (m) => {
     const d = await api("GET", `/api/v2/admin/traffic/month${m ? `?month=${m}` : ""}`).catch((e) => ({ err: e }));
-    if (d.err) { body.replaceChildren(h("p", { class: "muted small" }, faErr(d.err.message))); return; }
+    if (d.err) { if (!m || m !== shown) body.replaceChildren(h("p", { class: "muted small" }, faErr(d.err.message))); return; }
     shown = d.month;
     title.replaceChildren(...[mName(d.month), d.month === d.current ? h("small", { class: "muted" }, T(" (ماه جاری)", " (this month)")) : null].filter(Boolean));
     next.disabled = d.month >= d.current;
@@ -1378,10 +1400,11 @@ function dashMonthCard() {
   prev.onclick = () => load(shift(shown, -1));
   next.onclick = () => load(shift(shown, 1));
   load("");
-  return h("div", { class: "card form span2" },
+  const el = h("div", { class: "card form span2" },
     h("div", { class: "row" }, h("h2", { style: "margin:0" }, T("ترافیک ماه", "Traffic this month")),
       h("div", { class: "bk-month spacer" }, prev, title, next)),
     body);
+  return { el, update: () => { if (shown) load(shown); } };
 }
 
 async function viewDashboard() {
@@ -1391,7 +1414,6 @@ async function viewDashboard() {
   const kpi = (ic, k, v) => h("div", { class: "card kpi" }, h("div", { class: "k" }, icon(ic), k), h("div", { class: "v" }, v));
   const frac = (a, b) => h("span", { dir: "ltr" }, fmtNum(a), h("small", {}, ` / ${fmtNum(b)}`));
   const fmtTime = (u) => new Intl.DateTimeFormat(fa ? "fa-IR" : "en-GB", { dateStyle: "short", timeStyle: "short" }).format(new Date(u * 1000));
-  const topMax = Math.max(1, ...ins.top.map((u) => u.bytes));
   const strip = si ? hubStrip(si) : null;
   const map = (nodes || []).length ? netMap(nodes, o) : null;
   const rowsBox = h("div", {}, (nodes || []).map(nodeRow));
@@ -1401,44 +1423,52 @@ async function viewDashboard() {
     const total = (ov.OnlineUsers || 0) + shops.reduce((a, x) => a + x.online, 0);
     return [fmtNum(total), shops.length ? h("small", {}, ` (${shops.map((x) => `${x.name} ${fmtNum(x.online)}`).join(fa ? "، " : ", ")})`) : null];
   };
-  const onlineK = h("span", {}, onlineVal(o));
-  const nodesK = h("span", {}, frac(o.NodesOnline, o.Nodes));
+  const kpis = (ov) => h("div", { class: "kpis" },
+    kpi("nodes", t("nodesOnline"), frac(ov.NodesOnline, ov.Nodes)),
+    kpi("clients", t("activeClients"), frac(ov.ClientsActive, ov.Clients)),
+    kpi("online", t("onlineUsers"), onlineVal(ov)),
+    kpi("traffic", t("trafficToday"), bytes(ov.TrafficToday)),
+    kpi("finance", t("trafficTotal"), bytes(ov.TrafficTotal)));
+  const topCard = (x) => { const max = Math.max(1, ...x.top.map((u) => u.bytes)); return h("div", { class: "card form" }, h("h2", {}, t("topToday")),
+    x.top.length ? h("div", { class: "meters" }, x.top.map((u) => meter(u.email, (100 * u.bytes) / max, bytes(u.bytes), true))) : h("p", { class: "muted small" }, t("noData"))); };
+  const eventsCard = (x) => h("div", { class: "card form span2" }, h("h2", {}, t("recentEvents")),
+    x.events.length ? h("div", { class: "form" }, x.events.slice(0, 8).map((e) => h("div", { class: "row small" },
+      eventBadge(e.kind), h("span", {}, e.email), h("span", { class: "muted spacer" }, `${e.node_id} · ${fmtTime(e.unix)}`))))
+      : h("p", { class: "muted small" }, t("noEvents")));
+  const warns = (x) => h("div", {}, x ? systemWarnings(x) : null);
+  const warnBox = warns(si), kpiBox = kpis(o), topBox = topCard(ins), eventsBox = eventsCard(ins), soonBox = endingSoonCard(cls || []), month = dashMonthCard(), traffic = dashTrafficCard(ins);
   const view = h("div", {},
     h("h1", {}, t("dashboard")),
-    si ? systemWarnings(si) : null,
+    warnBox,
     map ? map.el : null,
     strip ? strip.el : null,
-    h("div", { class: "kpis" },
-      kpi("nodes", t("nodesOnline"), nodesK),
-      kpi("clients", t("activeClients"), frac(o.ClientsActive, o.Clients)),
-      kpi("online", t("onlineUsers"), onlineK),
-      kpi("traffic", t("trafficToday"), bytes(o.TrafficToday)),
-      kpi("finance", t("trafficTotal"), bytes(o.TrafficTotal))),
+    kpiBox,
     (nodes || []).length ? h("div", { class: "card node-rows" },
       h("div", { class: "nr-head" }, h("h2", { style: "margin:0" }, ux("nodesSection")), h("a", { class: "spacer small", href: "#/nodes" }, fa ? "مدیریت نودها ›" : "Manage nodes ›")),
       rowsBox) : null,
     h("div", { class: "dash2" },
-      dashMonthCard(),
-      dashTrafficCard(ins),
-      h("div", { class: "card form" }, h("h2", {}, t("topToday")),
-        ins.top.length ? h("div", { class: "meters" }, ins.top.map((u) => meter(u.email, (100 * u.bytes) / topMax, bytes(u.bytes), true))) : h("p", { class: "muted small" }, t("noData"))),
-      endingSoonCard(cls || []),
-      h("div", { class: "card form span2" }, h("h2", {}, t("recentEvents")),
-        ins.events.length ? h("div", { class: "form" }, ins.events.slice(0, 8).map((e) => h("div", { class: "row small" },
-          eventBadge(e.kind), h("span", {}, e.email), h("span", { class: "muted spacer" }, `${e.node_id} · ${fmtTime(e.unix)}`))))
-          : h("p", { class: "muted small" }, t("noEvents")))));
-  // Live: the HUB strip and node rows refresh every 5 s while the page is open.
+      month.el, traffic.el, topBox, soonBox, eventsBox));
+  // Live while the page is open: the map, the HUB strip and the figures every
+  // 5 s, the cards below every minute. Only what changed is touched; the page
+  // itself is never rebuilt (see the refresh at the end of this file).
+  view.live = true;
+  let n = 0, busy = false;
   const timer = setInterval(async () => {
     if (!view.isConnected) { clearInterval(timer); return; }
-    if (document.hidden) return;
+    if (document.hidden || busy) return;
+    busy = true;
     try {
       const [x, ns, ov] = await Promise.all([api("GET", "/api/v2/admin/system"), api("GET", "/api/v2/admin/nodes"), api("GET", "/api/v2/admin/overview")]);
-      if (strip) strip.update(x);
+      if (!strip || (!map && (ns || []).length)) { route(true); return; } // a part that was missing at first
+      strip.update(x);
       if (map) map.update(ns, ov);
-      rowsBox.replaceChildren(...(ns || []).map(nodeRow));
-      fill(onlineK, onlineVal(ov));
-      nodesK.replaceChildren(frac(ov.NodesOnline, ov.Nodes));
-    } catch {}
+      patch(warnBox, warns(x)); patch(kpiBox, kpis(ov)); patch(rowsBox, h("div", {}, (ns || []).map(nodeRow)));
+      if (++n % 12 === 0) {
+        const [i, c] = await Promise.all([api("GET", "/api/v2/admin/insights?days=28"), api("GET", "/api/v2/admin/clients")]);
+        patch(topBox, topCard(i)); patch(eventsBox, eventsCard(i)); patch(soonBox, endingSoonCard(c || []));
+        month.update(); traffic.update(i);
+      }
+    } catch {} finally { busy = false; }
   }, 5000);
   return view;
 }
@@ -1577,6 +1607,20 @@ function eventBadge(kind) {
   return h("span", { class: `badge ${cls}` }, names[key] || key);
 }
 // replaceChildren that skips empty slots (null/false), like h() does.
+// patch makes a drawn tree look like a freshly built one and touches only what
+// differs, so motion, hover and scroll go on undisturbed. Only for trees whose
+// parts carry no listeners of their own (those would keep the old data).
+function patch(a, b) {
+  if (a.nodeName !== b.nodeName) { a.replaceWith(b); return; }
+  if (a.nodeType === 3) { if (a.data !== b.data) a.data = b.data; return; }
+  for (const x of [...a.attributes]) if (!b.hasAttribute(x.name)) a.removeAttribute(x.name);
+  for (const { name, value } of b.attributes) if (a.getAttribute(name) !== value) {
+    if (name === "style") a.style.cssText = value; else a.setAttribute(name, value); // CSSOM: the CSP refuses style attributes
+  }
+  const old = [...a.childNodes], now = [...b.childNodes];
+  now.forEach((x, i) => (old[i] ? patch(old[i], x) : a.append(x)));
+  old.slice(now.length).forEach((x) => x.remove());
+}
 function fill(el, ...kids) { el.replaceChildren(...kids.flat().filter((k) => k != null && k !== false)); return el; }
 
 // A node's last hours on the chart kit: CPU and memory together, network in
@@ -9253,8 +9297,18 @@ function applyLang() {
   document.documentElement.dir = lang === "fa" ? "rtl" : "ltr";
 }
 
-let routeSeq = 0;
-async function route() {
+// route shows the page of the address. route(true) is the timed refresh: it
+// swaps the content alone (menu and header stay), leaves the page as it is if
+// the user has begun something meanwhile or the answer failed, and keeps the
+// scroll where it is at that moment.
+let routeSeq = 0, routing = 0, shellKey = "";
+const SIDEWAYS = ".tablecard, .table-wrap, .ctable-wrap";
+async function route(soft) {
+  soft = soft === true;
+  routing++;
+  try { await showRoute(soft); } finally { routing--; }
+}
+async function showRoute(soft) {
   const seq = ++routeSeq; // a slower, older navigation must not overwrite a newer one
   const app = document.getElementById("app");
   const name = (location.hash.replace(/^#\//, "") || "dashboard").split("?")[0];
@@ -9268,10 +9322,18 @@ async function route() {
   const view = hidden[name] ? hidden[name][0] : routes[name] || routes[first];
   try {
     const content = await view();
-    if (seq !== routeSeq) return;
-    app.replaceChildren(shell(hidden[name] ? hidden[name][1] : routes[name] ? name : first, content));
+    if (seq !== routeSeq || (soft && busyUI())) return;
+    const active = hidden[name] ? hidden[name][1] : routes[name] ? name : first;
+    const key = JSON.stringify([me, lang, active]);
+    const main = soft && key === shellKey ? app.querySelector(".shell > main") : null;
+    clockDelay(content);
+    if (!main) { shellKey = key; app.replaceChildren(shell(active, content)); return; }
+    const y = window.scrollY, xs = [...main.querySelectorAll(SIDEWAYS)].map((x) => x.scrollLeft);
+    main.replaceChildren(content);
+    main.querySelectorAll(SIDEWAYS).forEach((x, i) => { if (xs[i]) x.scrollLeft = xs[i]; });
+    if (window.scrollY !== y) window.scrollTo(0, y);
   } catch (e) {
-    if (e.message !== "unauthorized") app.replaceChildren(shell(name, h("p", { class: "error" }, t("failed", { e: e.message }))));
+    if (e.message !== "unauthorized" && !soft) app.replaceChildren(shell(name, h("p", { class: "error" }, t("failed", { e: e.message }))));
   }
 }
 
@@ -9284,19 +9346,18 @@ window.addEventListener("storage", (e) => {
 });
 applyLang();
 route();
-// Live refresh, but never under the user's hands: not while typing, with a
-// menu open or rows ticked; the scroll position is kept.
+// Live refresh, but never under the user's hands: not while typing, selecting
+// text, reading a chart, with a menu or window open or rows ticked.
 function busyUI() {
   const a = document.activeElement;
-  return (a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName) && a.type !== "checkbox") ||
+  return document.getElementById("modal").open || getSelection().type === "Range" || !!document.querySelector("#app .cfig:hover") || (a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName) && a.type !== "checkbox") ||
     !!document.querySelector("#app details[open], #app .bulkbar:not([hidden])") ||
     (() => { try { return !!document.querySelector("[popover]:popover-open:not(#toast)"); } catch { return false; } })();
 }
-setInterval(async () => {
-  if (document.hidden || document.getElementById("modal").open || busyUI() || !/dashboard|clients|nodes/.test(location.hash || "#/dashboard")) return;
-  const y = window.scrollY;
-  await route();
-  window.scrollTo(0, y);
+setInterval(() => {
+  if (document.hidden || routing || !/dashboard|clients|nodes/.test(location.hash || "#/dashboard")) return;
+  loadNotifs().then(() => showBell(document.querySelector("header .dotcount")));
+  if (!busyUI() && !document.querySelector("#app main")?.firstElementChild?.live) route(true);
 }, 15000);
 window.addEventListener("hashchange", () => { if (!/^#\/clients?\b/.test(location.hash)) clientsMem = null; });
 
