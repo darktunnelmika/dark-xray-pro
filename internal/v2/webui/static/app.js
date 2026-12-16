@@ -1057,33 +1057,132 @@ function gauge(label) {
   } };
 }
 
+// hubCore is the hexagon in the middle of the network map. Its rim is the
+// nodes' share of the live traffic (one segment a node), and inside it stand
+// the traffic every node carried today and the speed of all of them together.
+// Drawn around 0,0; the map moves it into place. The page is rebuilt every
+// 15 s: motion starts at the page's own clock (--at) and the total goes on
+// from the last one shown, so neither jumps.
+const HUB_R = 76; // rim radius, map units
+let hubShown = null;
+const clockDelay = (el) => el.style.setProperty("--at", `${(-document.timeline.currentTime / 1000).toFixed(2)}s`);
+function hubCore() {
+  const fa = lang === "fa";
+  const hex = (r) => { const a = (r * Math.sqrt(3)) / 2, f = (v) => v.toFixed(2); return `M0 ${f(-r)}L${f(a)} ${f(-r / 2)}L${f(a)} ${f(r / 2)}L0 ${f(r)}L${f(-a)} ${f(r / 2)}L${f(-a)} ${f(-r / 2)}Z`; };
+  const P = (d, cls, more) => svgEl("path", { d, class: cls, ...more });
+  const g = svgEl("g", { class: "hc" });
+  const defs = svgEl("defs", {});
+  const grad = (tag, id, at, stops) => { const x = svgEl(tag, { id, ...at }); for (const [o, c] of stops) x.append(svgEl("stop", { offset: o, class: c })); return x; };
+  const cells = svgEl("pattern", { id: "hc-cells", width: 13.86, height: 24, patternUnits: "userSpaceOnUse" });
+  cells.append(P("M6.93 0V4L13.86 8V16L6.93 20V24M6.93 4L0 8V16L6.93 20", "hc-cell"));
+  const clip = svgEl("clipPath", { id: "hc-clip" }); clip.append(P(hex(HUB_R - 10)));
+  defs.append(grad("radialGradient", "hc-aura", {}, [[0, "a0"], [.55, "a1"], [1, "a2"]]),
+    grad("linearGradient", "hc-body", { x1: 0, y1: 0, x2: 0, y2: 1 }, [[0, "b0"], [.5, "b1"], [1, "b2"]]),
+    grad("linearGradient", "hc-scan", { x1: 0, y1: 0, x2: 0, y2: 1 }, [[0, "s0"], [.6, "s1"], [1, "s0"]]), cells, clip);
+  const rim = svgEl("g", { class: "hc-rim" });
+  const inner = svgEl("g", { "clip-path": "url(#hc-clip)" });
+  inner.append(P(hex(HUB_R - 10), "hc-cells"), svgEl("rect", { x: -62, y: -112, width: 124, height: 44, class: "hc-scan" }));
+  const text = (y, cls) => svgEl("text", { x: 0, y, "text-anchor": "middle", class: cls, direction: "ltr" });
+  const span = (into, cls, v) => { const x = svgEl("tspan", cls ? { class: cls } : {}); x.textContent = v || ""; into.append(x); return x; };
+  const name = text(-39, "hc-name"); name.textContent = "HUB";
+  const label = text(-22, "hc-label"); label.textContent = fa ? "ترافیک امروز" : "Traffic today";
+  const num = text(4, "hc-num"), big = span(num, ""), fine = span(num, "fine"), unit = span(num, "unit");
+  const line = (y, cls, arrow) => { const x = text(y, `hc-rate ${cls}`); span(x, "arr", `${arrow} `); g.rates = g.rates || {}; g.rates[cls] = span(x, "", "–"); return x; };
+  const studs = svgEl("g", { class: "hc-studs" });
+  for (let k = 0; k < 6; k++) { const a = (Math.PI / 3) * k - Math.PI / 2; studs.append(svgEl("circle", { cx: ((HUB_R - 9) * Math.cos(a)).toFixed(2), cy: ((HUB_R - 9) * Math.sin(a)).toFixed(2), r: 1.9 })); }
+  g.append(defs, svgEl("circle", { r: HUB_R + 46, class: "hc-aura" }),
+    P(hex(HUB_R), "hc-wave"), P(hex(HUB_R), "hc-wave late"),
+    svgEl("circle", { r: HUB_R + 12, class: "hc-ticks", pathLength: 360 }), svgEl("circle", { r: HUB_R + 17, class: "hc-arcs", pathLength: 360 }),
+    P(hex(HUB_R + 4), "hc-shell"), P(hex(HUB_R), "hc-track"), rim,
+    P(hex(HUB_R - 9), "hc-body"), inner, P(hex(HUB_R - 9), "hc-edge"),
+    P(hex(HUB_R - 9), "hc-comet wide", { pathLength: 100 }), P(hex(HUB_R - 9), "hc-comet", { pathLength: 100 }), studs,
+    name, label, num, svgEl("path", { d: "M-34 14H34", class: "hc-rule" }), line(29, "down", "↓"), line(42, "up", "↑"));
+
+  // The total counts up between two readings instead of jumping: two digits
+  // large, two more running small beside them.
+  const still = matchMedia("(prefers-reduced-motion: reduce)");
+  const digits = (n, d) => new Intl.NumberFormat(fa ? "fa-IR" : "en-US", { minimumFractionDigits: d, maximumFractionDigits: d }).format(n);
+  let timer = 0, last = "";
+  const put = (v) => {
+    const u = ["B", "KB", "MB", "GB", "TB"]; let i = 0, n = v;
+    while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+    const d = n < 100 ? 4 : 3, x = digits(Math.floor(n * 10 ** d) / 10 ** d, d);
+    hubShown = v;
+    if (x === last) return;
+    last = x;
+    big.textContent = x.slice(0, -2); fine.textContent = x.slice(-2); unit.textContent = ` ${u[i]}`;
+  };
+  const total = (v) => {
+    clearInterval(timer);
+    if (hubShown == null || still.matches || v < hubShown) { put(v); return; }
+    const from = hubShown, t0 = performance.now();
+    put(from);
+    timer = setInterval(() => { const k = Math.min(1, (performance.now() - t0) / 4800); put(from + (v - from) * k); if (k === 1 || !g.isConnected) clearInterval(timer); }, 120);
+  };
+  const segs = new Map();
+  return { el: g, segs,
+    set(nodes, ov) {
+      // Clockwise from the top: the right-hand boxes down, then the left ones up.
+      const round = [...nodes.filter((_, i) => i % 2), ...nodes.filter((_, i) => i % 2 === 0).reverse()];
+      const live = round.filter((n) => n.online).map((n) => ({ n, v: ((n.Host || {}).rx_rate || 0) + ((n.Host || {}).tx_rate || 0) }));
+      const rx = live.reduce((a, x) => a + ((x.n.Host || {}).rx_rate || 0), 0), tx = live.reduce((a, x) => a + ((x.n.Host || {}).tx_rate || 0), 0);
+      g.rates.down.textContent = rate(rx); g.rates.up.textContent = rate(tx);
+      if (ov) total(ov.TrafficToday || 0);
+      // Rim: one segment a node, beside its own line, 0.9 apart.
+      const sum = rx + tx, parts = live.filter((x) => sum && x.v / sum > .004), gap = .9, room = 100 - gap * parts.length, of = parts.reduce((a, x) => a + x.v, 0);
+      let at = gap / 2;
+      const seen = new Set();
+      parts.forEach((x, i) => {
+        const len = (room * x.v) / of, id = x.n.ID;
+        let p = segs.get(id);
+        if (!p) { p = P(hex(HUB_R), "hc-seg", { pathLength: 100 }); p.append(svgEl("title", {})); segs.set(id, p); rim.append(p); }
+        p.style.setProperty("--mix", `${Math.round((100 * i) / Math.max(1, parts.length - 1))}%`);
+        p.style.strokeDasharray = `${len.toFixed(2)} ${(100 - len).toFixed(2)}`;
+        p.style.strokeDashoffset = (-at).toFixed(2);
+        p.firstChild.textContent = `${x.n.Name || id} · ${fmtNum(Math.round((100 * x.v) / sum))}%`;
+        at += len + gap; seen.add(id);
+      });
+      for (const [id, p] of segs) if (!seen.has(id)) { p.remove(); segs.delete(id); }
+      g.style.setProperty("--e", Math.max(.15, Math.min(1, (Math.log10(sum + 1) - 5) / 4)).toFixed(2)); // 100 KB/s → 0, 1 GB/s → 1
+    } };
+}
+
 // netMap is the dashboard's hero, a live tunnel matrix after DARK NOC: the
 // hub in the middle and each node on a three-layer line (aura, backbone,
 // bright core) with packets whose speed and glow follow its live traffic;
 // a node that is down sits on a broken red line. Phones get a spine layout.
-function netMap(nodes0, si0) {
+function netMap(nodes0, ov0) {
   const fa = lang === "fa";
   const box = h("div", {});
   const sum = h("span", { class: "muted" });
   const el = h("section", { class: "card netmap", "aria-label": fa ? "نقشهٔ شبکه" : "Network map" },
     h("div", { class: "nm-head" }, h("h2", {}, fa ? "نقشهٔ زندهٔ شبکه" : "Live network map"), sum,
       h("a", { class: "spacer small", href: "#/nodes" }, fa ? "مدیریت نودها ›" : "Manage nodes ›")), box);
-  const draw = (nodes) => {
+  // The drawing itself stays; each refresh only swaps the lines and boxes.
+  const core = hubCore();
+  const svg = svgEl("svg", { role: "img", "aria-label": fa ? "هاب و نودها" : "HUB and nodes" });
+  const back = svgEl("g", {}), links = svgEl("g", {}), ports = svgEl("g", {}), boxes = svgEl("g", {}), tuns = h("div", {});
+  svg.append(back, links, core.el, ports, boxes);
+  box.append(svg, tuns);
+  const draw = (nodes, ov) => {
     const ns = (nodes || []).slice().sort((a, b) => (b.online - a.online) || String(a.Name || a.ID).localeCompare(String(b.Name || b.ID)));
     const narrow = (el.clientWidth || window.innerWidth) < 640;
     const n = ns.length, rows = Math.max(1, Math.ceil(n / 2));
     const W = narrow ? 360 : 1000, BW = narrow ? 156 : 236, BH = narrow ? 58 : 76, RS = narrow ? 74 : 90;
-    const H = narrow ? 128 + rows * RS : Math.max(230, rows * RS + 30);
-    const hub = narrow ? { x: W / 2, y: 54 } : { x: W / 2, y: H / 2 };
-    const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": fa ? "هاب و نودها" : "HUB and nodes" });
-    const defs = svgEl("defs", {});
-    const f = svgEl("filter", { id: "nm-glow", x: "-50%", y: "-50%", width: "200%", height: "200%" });
-    f.append(svgEl("feGaussianBlur", { stdDeviation: "2.2", result: "b" }));
-    const m = svgEl("feMerge", {}); m.append(svgEl("feMergeNode", { in: "b" }), svgEl("feMergeNode", { in: "SourceGraphic" })); f.append(m);
-    defs.append(f); svg.append(defs);
-    for (let gx = 20; gx < W; gx += 40) svg.append(svgEl("line", { x1: gx, y1: 0, x2: gx, y2: H, class: "nm-grid", "stroke-dasharray": "1 39" }));
-    const links = svgEl("g", {}), boxes = svgEl("g", {});
-    svg.append(links, boxes);
+    const top = narrow ? 196 : 0; // phones: the hub stands above the nodes
+    const H = narrow ? top + 6 + rows * RS : Math.max(230, rows * RS + 30);
+    const hub = { x: W / 2, y: narrow ? 98 : H / 2 };
+    const view = `0 0 ${W} ${H}`;
+    if (svg.getAttribute("viewBox") !== view) {
+      svg.setAttribute("viewBox", view);
+      back.replaceChildren();
+      for (let gx = 20; gx < W; gx += 40) back.append(svgEl("line", { x1: gx, y1: 0, x2: gx, y2: H, class: "nm-grid", "stroke-dasharray": "1 39" }));
+    }
+    svg.classList.toggle("spine", narrow);
+    links.replaceChildren(); ports.replaceChildren(); boxes.replaceChildren();
+    clockDelay(links); clockDelay(boxes);
+    core.el.classList.remove("pick"); core.segs.forEach((p) => p.classList.remove("on"));
+    core.el.setAttribute("transform", `translate(${hub.x} ${hub.y})`);
     const rtl = document.documentElement.dir === "rtl";
     const iso = (x) => (fa ? `⁧${x}⁩` : x);
     const txt = (x, y, anchor, cls, v) => { const e = svgEl("text", { x, y, "text-anchor": anchor, class: cls, direction: "ltr" }); e.textContent = v; return e; };
@@ -1094,16 +1193,18 @@ function netMap(nodes0, si0) {
       let bx, by, ax, ay, d;
       if (narrow) {
         const col = i % 2, row = Math.floor(i / 2);
-        bx = col ? W - 10 - BW : 10; by = 118 + row * RS;
+        bx = col ? W - 10 - BW : 10; by = top + row * RS;
         ax = col ? bx : bx + BW; ay = by + BH / 2;
-        d = `M${hub.x} ${hub.y + 30} L ${hub.x} ${ay - 12} Q ${hub.x} ${ay}, ${hub.x + (ax > hub.x ? 12 : -12)} ${ay} L ${ax} ${ay}`;
+        d = `M${hub.x} ${hub.y + HUB_R} L ${hub.x} ${ay - 12} Q ${hub.x} ${ay}, ${hub.x + (ax > hub.x ? 12 : -12)} ${ay} L ${ax} ${ay}`;
       } else {
         const side = i % 2, row = Math.floor(i / 2), rowsSide = side ? Math.floor(n / 2) : Math.ceil(n / 2);
         by = (H - rowsSide * RS) / 2 + row * RS + (RS - BH) / 2;
         bx = side ? W - 20 - BW : 20;
         ax = side ? bx : bx + BW; ay = by + BH / 2;
-        const mx = (hub.x + ax) / 2;
-        d = `M${hub.x} ${hub.y} C ${mx} ${hub.y}, ${mx} ${ay}, ${ax} ${ay}`;
+        // Each line docks on the hexagon's upright side, on a port of its own.
+        const s = side ? 1 : -1, px = hub.x + s * (HUB_R * .866 + 5), py = hub.y + (row - (rowsSide - 1) / 2) * Math.min(13, 66 / rowsSide), mx = (px + ax) / 2;
+        d = `M${px.toFixed(1)} ${py.toFixed(1)} C ${mx} ${py.toFixed(1)}, ${mx} ${ay}, ${ax} ${ay}`;
+        ports.append(svgEl("circle", { cx: px.toFixed(1), cy: py.toFixed(1), r: 2.3, class: `nm-port ${live ? "" : "down"}` }));
       }
       const r = (host.rx_rate || 0) + (host.tx_rate || 0);
       const lg = Math.log10(r + 1), energy = Math.max(0, Math.min(1, (lg - 3) / 4)); // 1 KB/s → 0, 10 MB/s → 1
@@ -1112,7 +1213,7 @@ function netMap(nodes0, si0) {
       if (live) {
         g.append(svgEl("path", { d, class: "nm-link aura" }), svgEl("path", { d, class: "nm-link base" }), svgEl("path", { d, class: "nm-link core" }));
         if (r > 0) {
-          const dur = Math.max(0.8, 5 - lg / 1.6);
+          const dur = Math.max(0.8, Math.round(20 - lg * 2.5) / 4); // quarter steps: small changes keep the packets' place
           const fl = svgEl("path", { d, class: "nm-link flow" });
           fl.style.setProperty("animation-duration", `${(dur / 1.6).toFixed(2)}s`);
           g.append(fl);
@@ -1125,6 +1226,9 @@ function netMap(nodes0, si0) {
       } else g.append(svgEl("path", { d, class: "nm-link dead" }));
       links.append(g);
       const a = svgEl("a", { href: "#/nodes", class: `nm-node ${live ? "up" : "down"}` });
+      const point = (on) => { const p = core.segs.get(nd.ID); if (p) p.classList.toggle("on", on); g.classList.toggle("on", on); core.el.classList.toggle("pick", on && !!p); };
+      a.addEventListener("pointerenter", () => point(true)); a.addEventListener("pointerleave", () => point(false));
+      a.addEventListener("focus", () => point(true)); a.addEventListener("blur", () => point(false));
       const pad = 12, sx = rtl ? bx + BW - pad : bx + pad, ex = rtl ? bx + pad : bx + BW - pad;
       const onl = live ? iso(`${fmtNum(host.online_users || 0)} ${fa ? "آنلاین" : "online"}`) : iso(fa ? "قطع" : "down");
       const ip = nd.PublicIP || "";
@@ -1144,20 +1248,14 @@ function netMap(nodes0, si0) {
       a.append(...parts);
       boxes.append(a);
     });
-    const g = svgEl("g", { class: "nm-hub" });
-    const hexPts = (r) => [0, 1, 2, 3, 4, 5].map((k) => { const ang = Math.PI / 3 * k - Math.PI / 2; return `${(hub.x + r * Math.cos(ang)).toFixed(1)},${(hub.y + r * Math.sin(ang)).toFixed(1)}`; }).join(" ");
-    g.append(svgEl("circle", { cx: hub.x, cy: hub.y, r: 34, class: "halo" }), svgEl("circle", { cx: hub.x, cy: hub.y, r: 42, class: "orbit" }),
-      svgEl("polygon", { points: hexPts(30), class: "hex", "stroke-linejoin": "round" }));
-    const ht = svgEl("text", { x: hub.x, y: hub.y + 4, "text-anchor": "middle", "font-size": 12 }); ht.textContent = "HUB";
-    g.append(ht);
-    svg.append(g);
-    box.replaceChildren(svg, tunnelStrip(ns));
+    core.set(ns, ov);
+    tuns.replaceChildren(tunnelStrip(ns));
     sum.textContent = fa ? `${fmtNum(up)}/${fmtNum(n)} نود روشن · ${fmtNum(users)} کاربر آنلاین` : `${fmtNum(up)}/${fmtNum(n)} nodes up · ${fmtNum(users)} online`;
   };
-  let last = nodes0;
-  requestAnimationFrame(() => draw(last));
-  draw(nodes0);
-  return { el, update: (nodes) => { last = nodes; draw(nodes); } };
+  let last = [nodes0, ov0];
+  requestAnimationFrame(() => { clockDelay(core.el); if (svg.isConnected) svg.setCurrentTime(performance.now() / 1000); draw(...last); });
+  draw(...last);
+  return { el, update: (...now) => { last = now; draw(...now); } };
 }
 
 // tunnelStrip: every tunnel ending on a node, with its health, under the map.
@@ -1295,7 +1393,7 @@ async function viewDashboard() {
   const fmtTime = (u) => new Intl.DateTimeFormat(fa ? "fa-IR" : "en-GB", { dateStyle: "short", timeStyle: "short" }).format(new Date(u * 1000));
   const topMax = Math.max(1, ...ins.top.map((u) => u.bytes));
   const strip = si ? hubStrip(si) : null;
-  const map = (nodes || []).length ? netMap(nodes, si) : null;
+  const map = (nodes || []).length ? netMap(nodes, o) : null;
   const rowsBox = h("div", {}, (nodes || []).map(nodeRow));
   // Everyone online: the panel's own clients plus each connected shop's, named.
   const onlineVal = (ov) => {
@@ -1336,7 +1434,7 @@ async function viewDashboard() {
     try {
       const [x, ns, ov] = await Promise.all([api("GET", "/api/v2/admin/system"), api("GET", "/api/v2/admin/nodes"), api("GET", "/api/v2/admin/overview")]);
       if (strip) strip.update(x);
-      if (map) map.update(ns, x);
+      if (map) map.update(ns, ov);
       rowsBox.replaceChildren(...(ns || []).map(nodeRow));
       fill(onlineK, onlineVal(ov));
       nodesK.replaceChildren(frac(ov.NodesOnline, ov.Nodes));

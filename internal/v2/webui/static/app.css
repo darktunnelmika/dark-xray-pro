@@ -941,18 +941,59 @@ table.dtable td { padding: 6px 10px; font-size: 13px; }
 .nm-route { color: var(--ion); }
 .nm-route.down { color: var(--bad); }
 .nm-link { fill: none; stroke: currentColor; stroke-linecap: round; vector-effect: non-scaling-stroke; }
-.nm-link.aura { stroke-width: calc(7px + var(--e, 0) * 8px); opacity: calc(.08 + var(--e, 0) * .14); filter: url(#nm-glow); }
+.nm-link.aura { stroke-width: calc(8px + var(--e, 0) * 9px); opacity: calc(.07 + var(--e, 0) * .12); }
 .nm-link.base { stroke-width: 2px; opacity: .8; }
 .nm-link.core { stroke: light-dark(#ffffff, #e4fffc); stroke-width: .7px; opacity: .65; }
-.nm-link.flow { stroke-width: calc(2.4px + var(--e, 0) * 2.4px); stroke-dasharray: 3 20; filter: url(#nm-glow); animation: nm-flow linear infinite; }
+.nm-link.flow { stroke-width: calc(2.4px + var(--e, 0) * 2.4px); stroke-dasharray: 3 20; animation: nm-flow linear var(--at, 0s) infinite; }
 .nm-link.dead { stroke-width: 1.6px; stroke-dasharray: 5 6; opacity: .8; }
-.nm-packet { fill: light-dark(#ffffff, #effffc); stroke: currentColor; stroke-width: 1; filter: url(#nm-glow); }
+.nm-packet { fill: light-dark(#ffffff, #effffc); stroke: color-mix(in oklab, currentColor 45%, transparent); stroke-width: 5px; paint-order: stroke; }
+.spine .nm-link.aura { opacity: .035; } .spine .nm-link.flow { stroke-width: 2.2px; opacity: .7; } /* every line shares one trunk */
+.nm-route { transition: opacity .2s; }
+.netmap:has(.nm-route.on) .nm-route:not(.on) { opacity: .28; }
+.nm-port { fill: var(--glass); stroke: var(--ion); stroke-width: 1.6; } .nm-port.down { stroke: var(--bad); }
 @keyframes nm-flow { to { stroke-dashoffset: -46; } }
-.nm-hub .hex { fill: color-mix(in oklab, var(--ion) 14%, var(--glass)); stroke: var(--ion); stroke-width: 1.6; filter: url(#nm-glow); }
-.nm-hub .halo { fill: none; stroke: var(--ion); stroke-width: 1; opacity: .3; transform-origin: center; transform-box: fill-box; animation: nm-pulse 2.8s ease-out infinite; }
-.nm-hub .orbit { fill: none; stroke: var(--ion); stroke-width: 1; stroke-dasharray: 2 6; opacity: .65; transform-origin: center; transform-box: fill-box; animation: nm-spin 16s linear infinite; }
-.nm-hub text { fill: var(--ion); font-family: var(--mono); font-weight: 700; letter-spacing: .08em; }
-@keyframes nm-pulse { from { transform: scale(.7); opacity: .5; } to { transform: scale(1.6); opacity: 0; } }
+/* The hub: a hexagon whose rim is the nodes' share of the live traffic.
+   Glow comes from wide faint strokes and one gradient, not blur filters. */
+.hc { --e: .4; --hi: light-dark(#ffffff, #e9fff6); }
+.hc path, .hc circle { fill: none; }
+.hc circle.hc-aura { fill: url(#hc-aura); opacity: calc(.55 + var(--e) * .45); }
+#hc-aura stop { stop-color: var(--ion); } #hc-aura .a0 { stop-opacity: .3; } #hc-aura .a1 { stop-opacity: .13; } #hc-aura .a2 { stop-opacity: 0; }
+.hc-ticks { stroke: var(--ion); stroke-width: 3.5; stroke-dasharray: .7 4.3; opacity: .3; }
+.hc-arcs { stroke: var(--ion); stroke-width: 1.2; stroke-dasharray: 46 14 6 54; opacity: .6; }
+.hc-wave { stroke: var(--ion); stroke-width: 1.2; opacity: 0; }
+.hc-shell { stroke: color-mix(in oklab, var(--ion) 30%, transparent); stroke-width: 1; stroke-linejoin: round; }
+.hc-track { stroke: light-dark(#dfe6ea, #101b26); stroke-width: 5.5; stroke-linejoin: round; }
+.hc path.hc-seg { --c: color-mix(in oklab, var(--sky) var(--mix, 0%), var(--ion)); stroke: var(--c); stroke-width: 3.8; stroke-linejoin: round; transition: stroke-dasharray .9s ease, stroke-dashoffset .9s ease, opacity .2s, stroke-width .2s; }
+.hc.pick .hc-seg:not(.on) { opacity: .22; } .hc .hc-seg.on { stroke-width: 7; }
+.hc path.hc-body { fill: url(#hc-body); }
+#hc-body .b0 { stop-color: light-dark(#ffffff, #10231f); } #hc-body .b1 { stop-color: light-dark(#f7fbfa, #080f15); } #hc-body .b2 { stop-color: light-dark(#e6f3ee, #0b1a1a); }
+.hc path.hc-cells { fill: url(#hc-cells); }
+.hc-cell { stroke: var(--ion); stroke-width: .6; opacity: .13; }
+.hc-scan { fill: url(#hc-scan); opacity: 0; }
+#hc-scan stop { stop-color: var(--ion); } #hc-scan .s0 { stop-opacity: 0; } #hc-scan .s1 { stop-opacity: .17; }
+.hc-edge { stroke: color-mix(in oklab, var(--ion) 75%, transparent); stroke-width: 1.2; stroke-linejoin: round; }
+.hc-comet { stroke: var(--hi); stroke-width: 1.8; stroke-linecap: round; stroke-dasharray: 7 43; }
+.hc-comet.wide { stroke: var(--ion); stroke-width: 6; opacity: .35; }
+.hc .hc-studs circle { fill: var(--hi); stroke: var(--ion); stroke-width: 1.1; }
+.hc-rule { stroke: color-mix(in oklab, var(--ion) 35%, transparent); stroke-width: 1; stroke-dasharray: 2 3; }
+.hc text { font-family: var(--mono); fill: var(--text); }
+.hc .hc-name { fill: var(--ion); font-size: 9px; font-weight: 700; letter-spacing: .25em; }
+.hc .hc-label { fill: var(--muted); font-size: 10.5px; }
+.hc .hc-num { font-size: 24px; font-weight: 800; letter-spacing: -.02em; }
+.hc .hc-num .fine { font-size: 13px; fill: color-mix(in oklab, var(--text) 62%, transparent); }
+.hc .hc-num .unit { font-size: 10.5px; font-weight: 700; fill: var(--ion); letter-spacing: 0; }
+.hc .hc-rate { font-size: 10.5px; font-weight: 600; }
+.hc .hc-rate.down .arr { fill: var(--ion); } .hc .hc-rate.up .arr { fill: var(--ember); }
+@media (prefers-reduced-motion: no-preference) {
+  .hc-ticks { animation: nm-spin 120s linear var(--at, 0s) infinite; }
+  .hc-arcs { animation: nm-spin 36s linear var(--at, 0s) infinite reverse; }
+  .hc-wave { animation: hc-wave 4.8s ease-out var(--at, 0s) infinite; } .hc-wave.late { animation-delay: calc(var(--at, 0s) - 2.4s); }
+  .hc-comet { animation: hc-comet 5s linear var(--at, 0s) infinite; }
+  .hc-scan { animation: hc-scan 5.5s ease-in-out var(--at, 0s) infinite; }
+}
+@keyframes hc-wave { from { transform: scale(1); opacity: .55; } to { transform: scale(1.4); opacity: 0; } }
+@keyframes hc-comet { to { stroke-dashoffset: -50; } }
+@keyframes hc-scan { 0%, 12% { transform: translateY(0); opacity: 0; } 25% { opacity: 1; } 75% { opacity: 1; } 88%, 100% { transform: translateY(184px); opacity: 0; } }
 @keyframes nm-spin { to { transform: rotate(360deg); } }
 .nm-node rect.box { fill: light-dark(#ffffff, #070c12); stroke: color-mix(in oklab, var(--ion) 35%, var(--glass-line)); }
 .nm-node.down rect.box { stroke: color-mix(in oklab, var(--bad) 55%, var(--glass-line)); }
@@ -964,9 +1005,9 @@ table.dtable td { padding: 6px 10px; font-size: 13px; }
 .nm-node .nm-users { fill: var(--ion); font-family: var(--mono); font-weight: 700; font-size: 11.5px; }
 .nm-node.down .nm-users { fill: var(--bad); }
 .nm-node .led { fill: var(--ion); } .nm-node.down .led { fill: var(--bad); }
-.nm-node.up .led { animation: nm-blink 2.4s ease-in-out infinite; }
+.nm-node.up .led { animation: nm-blink 2.4s ease-in-out var(--at, 0s) infinite; }
 @keyframes nm-blink { 50% { opacity: .3; } }
-@media (prefers-reduced-motion: reduce) { .nm-link.flow, .nm-hub .orbit, .nm-hub .halo, .nm-node.up .led { animation: none; } .nm-packet { display: none; } }
+@media (prefers-reduced-motion: reduce) { .nm-link.flow, .nm-node.up .led { animation: none; } .nm-packet { display: none; } }
 
 /* ---------- Node rows: every number at a glance ---------- */
 .node-rows { padding: 4px; }
