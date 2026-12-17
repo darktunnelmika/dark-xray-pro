@@ -773,7 +773,8 @@ func (b *Bot) shopIn(ctx context.Context, chat int64, cat string) {
 			kb.Rows = append(kb.Rows, row(cbBtn("🎛 حجم و روز دلخواه", "cx:")))
 		}
 		kb.Rows = append(kb.Rows, row(cbBtn("« منوی اصلی", "home")))
-		b.send(ctx, chat, "🛍 <b>خرید سرویس</b>\n"+line+"\nیک دسته را انتخاب کنید:", kb)
+		sk := b.skin(ctx)
+		b.send(ctx, chat, sk.head("🛍")+"<b>خرید سرویس</b>\n"+sk.line()+"\nیک دسته را انتخاب کنید:", sk.dress(kb))
 		return
 	}
 	kb := &Keyboard{}
@@ -816,7 +817,8 @@ func (b *Bot) shopIn(ctx context.Context, chat int64, cat string) {
 	if t := b.Store.ShopText(ctx, b.Seller); t != "" {
 		intro = esc(t) // the seller's own text above its plans
 	}
-	b.send(ctx, chat, "🛍 <b>بسته‌ها</b>\n"+line+"\n"+intro, kb)
+	sk := b.skin(ctx)
+	b.send(ctx, chat, sk.head("🛍")+"<b>بسته‌ها</b>\n"+sk.line()+"\n"+intro, sk.dress(kb))
 }
 
 func (b *Bot) buy(ctx context.Context, chat int64, productID, renew string) {
@@ -928,10 +930,16 @@ func (b *Bot) sendSub(ctx context.Context, chat int64, email string) {
 // go next (how to connect, the service, the menu), so nobody is left at a
 // message without buttons.
 func (b *Bot) sendSubToCustomer(ctx context.Context, chat int64, email string) {
-	b.sendSubKB(ctx, chat, email, &Keyboard{Rows: [][]Button{
+	kb := &Keyboard{}
+	if c, err := b.Store.ClientByEmail(ctx, email); err == nil {
+		if r := copySub(b.subURL(c)); r != nil {
+			kb.Rows = append(kb.Rows, r)
+		}
+	}
+	kb.Rows = append(kb.Rows,
 		row(cbBtn("📚 آموزش اتصال", "guide"), cbBtn("📦 مشاهدهٔ سرویس", "svc:"+email)),
-		row(cbBtn("« منوی اصلی", "home")),
-	}})
+		row(cbBtn("« منوی اصلی", "home")))
+	b.sendSubKB(ctx, chat, email, b.skin(ctx).dress(kb))
 }
 
 func (b *Bot) sendSubKB(ctx context.Context, chat int64, email string, kb *Keyboard) {
@@ -945,7 +953,8 @@ func (b *Bot) sendSubKB(ctx context.Context, chat int64, email string, kb *Keybo
 			b.logf("tgbot photo: %v", err)
 		}
 	}
-	b.send(ctx, chat, "لینک اشتراک (در v2rayNG، Hiddify یا Streisand وارد کنید):\n<code>"+esc(url)+"</code>", kb)
+	sk := b.skin(ctx)
+	b.send(ctx, chat, sk.head("🔗")+"<b>لینک اشتراک شما</b>\n"+sk.line()+"\nدر v2rayNG، Hiddify یا Streisand وارد کنید:\n<code>"+esc(url)+"</code>", kb)
 }
 
 func (b *Bot) link(ctx context.Context, chat int64, tokenOrURL string) {

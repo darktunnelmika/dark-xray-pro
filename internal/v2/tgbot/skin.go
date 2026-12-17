@@ -98,3 +98,38 @@ func (k skin) bannerJPG() []byte {
 	img, _ := skinBanners.ReadFile("banners/" + k.banner)
 	return img
 }
+
+// dress relabels a customer screen's buttons in the skin.
+func (k skin) dress(kb *Keyboard) *Keyboard {
+	if kb == nil || (len(k.icons) == 0 && !k.plain) {
+		return kb
+	}
+	out := &Keyboard{Rows: make([][]Button, len(kb.Rows))}
+	for i, r := range kb.Rows {
+		out.Rows[i] = append([]Button(nil), r...)
+		for j := range out.Rows[i] {
+			out.Rows[i][j].Text = k.label(out.Rows[i][j].Text)
+		}
+	}
+	return out
+}
+
+// head is the skin's mark in front of a screen's title ("" in the plain one).
+func (k skin) head(usual string) string {
+	if k.plain {
+		return ""
+	}
+	if m := strings.TrimSpace(k.pre); m != "" && m != "✨" {
+		return m + " "
+	}
+	return usual + " "
+}
+
+// copySub is a one-tap "copy the subscription link" button (nil when the
+// address is longer than Telegram lets a button copy).
+func copySub(u string) []Button {
+	if u == "" || len(u) > 256 {
+		return nil
+	}
+	return row(Button{Text: "📋 کپی لینک اشتراک", Copy: &CopyText{Text: u}, Style: "success"})
+}

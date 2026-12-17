@@ -175,10 +175,13 @@ func (b *Bot) serviceCard(c hubcore.ClientView) string {
 // serviceKB is the customer's actions on one service.
 func (b *Bot) serviceKB(ctx context.Context, chat int64, c hubcore.ClientView, many bool) *Keyboard {
 	e := c.Email
-	kb := &Keyboard{Rows: [][]Button{
+	kb := &Keyboard{}
+	if r := copySub(b.subURL(c)); r != nil && c.SubToken != "" {
+		kb.Rows = append(kb.Rows, r) // what most people open this page for
+	}
+	kb.Rows = append(kb.Rows,
 		row(cbBtn("🔗 لینک اشتراک", "subl:"+e), cbBtn("📷 QR کد", "qr:"+e)),
-		row(cbBtn("🧩 کانفیگ‌ها", "cfg:"+e), cbBtn("📈 مصرف ۷ روز", "use:"+e)),
-	}}
+		row(cbBtn("🧩 کانفیگ‌ها", "cfg:"+e), cbBtn("📈 مصرف ۷ روز", "use:"+e)))
 	if len(b.renewProducts(ctx)) > 0 {
 		kb.Rows = append(kb.Rows, row(cbBtn("♻️ تمدید / افزایش حجم", "rnw:"+e)))
 	}
@@ -229,7 +232,11 @@ func (b *Bot) showService(ctx context.Context, chat int64, email string) {
 	if !c.Enabled && b.Store.CustomerPaused(ctx, email) {
 		card = "⏸ <b>این سرویس را خودتان موقتاً خاموش کرده‌اید.</b>\nبا دکمهٔ «روشن کردن دوباره» همان لحظه وصل می‌شود.\n\n" + card
 	}
-	b.send(ctx, chat, card, b.serviceKB(ctx, chat, c, len(list) > 1))
+	// In the store's skin: its mark on the title, its line, its buttons.
+	sk := b.skin(ctx)
+	card = strings.Replace(card, "💠 ", sk.head("💠"), 1)
+	card = strings.Replace(card, line, sk.line(), 1)
+	b.send(ctx, chat, card, sk.dress(b.serviceKB(ctx, chat, c, len(list) > 1)))
 }
 
 var homeKB = &Keyboard{Rows: [][]Button{row(cbBtn("« منوی اصلی", "home"))}}
@@ -253,13 +260,17 @@ func (b *Bot) showSubLink(ctx context.Context, chat int64, email string) {
 		return
 	}
 	u := b.subURL(c)
-	text := fmt.Sprintf("🔗 <b>لینک اشتراک %s</b>\n%s\nروی لینک بزنید تا کپی شود، بعد در برنامه «افزودن از کلیپ‌بورد» را بزنید:\n\n<code>%s</code>\n\n💡 این لینک همهٔ سرورها را دارد و با «Update» در برنامه، سرورهای جدید هم اضافه می‌شوند.",
-		esc(email), line, esc(u))
-	kb := &Keyboard{Rows: [][]Button{
+	sk := b.skin(ctx)
+	text := fmt.Sprintf("%s<b>لینک اشتراک %s</b>\n%s\nدکمهٔ «کپی لینک اشتراک» را بزنید، بعد در برنامه «افزودن از کلیپ‌بورد» را:\n\n<code>%s</code>\n\n💡 این لینک همهٔ سرورها را دارد و با «Update» در برنامه، سرورهای جدید هم اضافه می‌شوند.",
+		sk.head("🔗"), esc(email), sk.line(), esc(u))
+	kb := &Keyboard{}
+	if r := copySub(u); r != nil {
+		kb.Rows = append(kb.Rows, r)
+	}
+	kb.Rows = append(kb.Rows,
 		row(urlBtn("🌐 صفحهٔ اشتراک", u), cbBtn("📷 QR کد", "qr:"+email)),
-		row(cbBtn("📚 آموزش اتصال", "guide"), cbBtn("« سرویس", "svc:"+email)),
-	}}
-	b.send(ctx, chat, text, kb)
+		row(cbBtn("📚 آموزش اتصال", "guide"), cbBtn("« سرویس", "svc:"+email)))
+	b.send(ctx, chat, text, sk.dress(kb))
 }
 
 func (b *Bot) sendQR(ctx context.Context, chat int64, email string) {
