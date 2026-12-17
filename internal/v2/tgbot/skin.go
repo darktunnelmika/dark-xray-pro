@@ -133,3 +133,11 @@ func copySub(u string) []Button {
 	}
 	return row(Button{Text: "📋 کپی لینک اشتراک", Copy: &CopyText{Text: u}, Style: "success"})
 }
+
+// lined swaps the usual divider under a screen's title for the skin's.
+func (k skin) lined(text string) string {
+	if k.sep == "" {
+		return text
+	}
+	return strings.Replace(text, line, k.sep, 1)
+}

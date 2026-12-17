@@ -291,6 +291,7 @@ func (b *Bot) Tick(ctx context.Context) {
 }
 
 func (b *Bot) send(ctx context.Context, chat int64, text string, kb *Keyboard) int64 {
+	text = b.skin(ctx).lined(text) // every screen's divider is the skin's
 	if id, ok := b.redraw(ctx, chat, text, kb); ok {
 		return id
 	}

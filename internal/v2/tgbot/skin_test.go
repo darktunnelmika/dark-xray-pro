@@ -44,6 +44,11 @@ func TestBotSkins(t *testing.T) {
 	if bar := b.leftBarFor(ctx, 0.5); !strings.Contains(bar, "🟪") || !strings.Contains(bar, "⬛") {
 		t.Fatalf("cyber bar %q", bar)
 	}
+	// Any screen's divider is the skin's.
+	b.send(ctx, buyerID, "👛 <b>کیف پول</b>\n"+line+"\nموجودی", nil)
+	if m := find(t, api.take(), buyerID, "کیف پول"); !strings.Contains(m.text, "━━━━") || strings.Contains(m.text, line) {
+		t.Fatalf("cyber divider: %q", m.text)
+	}
 	_ = s.SetSetting(ctx, "theme:moon", "minimal")
 	b.Handle(ctx, msg(buyerID, "/start"))
 	m = find(t, api.take(), buyerID, "<b>Moon Vpn</b>")
