@@ -283,12 +283,14 @@ var subPageTmpl = template.Must(template.New("sub").Funcs(template.FuncMap{"safe
 <style>
 @font-face{font-family:"Dark Latin";src:url("/app/inter-regular.woff") format("woff");font-weight:100 500;font-display:swap}
 @font-face{font-family:"Dark Latin";src:url("/app/inter-semibold.woff") format("woff");font-weight:600 900;font-display:swap}
-@font-face{font-family:"Dark Kufi";src:url("/app/kufi.woff") format("woff");font-weight:100 900;font-display:swap}
+@font-face{font-family:"Dark Fa";src:url("/app/vazir-regular.woff2") format("woff2");font-weight:100 500;font-display:swap}
+@font-face{font-family:"Dark Fa";src:url("/app/vazir-bold.woff2") format("woff2");font-weight:600 700;font-display:swap}
+@font-face{font-family:"Dark Fa";src:url("/app/vazir-extrabold.woff2") format("woff2");font-weight:800 900;font-display:swap}
 :root{--bg:#05070b;--glass:#0a0f16e6;--line:#18222f;--text:#e8f0f7;--muted:#7d8a9c;--cyan:#28f7a0;--violet:#b36cff;--good:#28f7a0;--bad:#ff415d;--warn:#ff7a59}
 {{if .Accent}}:root{--cyan:{{.Accent}};--violet:{{.Accent}}}{{end}}
 .logo{width:44px;height:44px;border-radius:12px;object-fit:contain;flex:none}
 *{box-sizing:border-box}html,body{overflow-x:hidden}body{margin:0;min-height:100vh;background:radial-gradient(900px 420px at 50% -10%,rgb(40 247 160/.10),transparent 60%),radial-gradient(rgb(139 151 180/.14) 1px,transparent 1.4px) 0 0/22px 22px,var(--bg);
-color:var(--text);font:15px/1.7 "Dark Latin","Dark Kufi","Segoe UI",Tahoma,system-ui,sans-serif;padding:20px 14px 40px}
+color:var(--text);font:15px/1.7 "Dark Latin","Dark Fa","Segoe UI",Tahoma,system-ui,sans-serif;padding:20px 14px 40px}
 .wrap{max-width:560px;margin:0 auto;display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}.wrap>*{min-width:0}
 .card{background:var(--glass);border:1px solid var(--line);border-radius:10px;padding:16px;box-shadow:none}
 h1{margin:0;font-size:22px}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.sp{flex:1}

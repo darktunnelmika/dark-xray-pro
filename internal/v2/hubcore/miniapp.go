@@ -29,8 +29,11 @@ import (
 //go:embed miniapp
 var miniappFS embed.FS
 
-// The store's fonts are WOFF; nosniff needs the right type.
-func init() { _ = mime.AddExtensionType(".woff", "font/woff") }
+// The store's fonts are WOFF and WOFF2 (Persian: Vazirmatn); nosniff needs the right type.
+func init() {
+	_ = mime.AddExtensionType(".woff", "font/woff")
+	_ = mime.AddExtensionType(".woff2", "font/woff2")
+}
 
 var tgToken, miniBase string
 

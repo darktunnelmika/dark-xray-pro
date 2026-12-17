@@ -3,7 +3,9 @@
    loud part; everything else stays calm. */
 @font-face { font-family: "Dark Latin"; src: url("inter-regular.woff") format("woff"); font-weight: 100 500; font-display: swap; }
 @font-face { font-family: "Dark Latin"; src: url("inter-semibold.woff") format("woff"); font-weight: 600 900; font-display: swap; }
-@font-face { font-family: "Dark Kufi"; src: url("kufi.woff") format("woff"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Dark Fa"; src: url("vazir-regular.woff2") format("woff2"); font-weight: 100 500; font-display: swap; }
+@font-face { font-family: "Dark Fa"; src: url("vazir-bold.woff2") format("woff2"); font-weight: 600 700; font-display: swap; }
+@font-face { font-family: "Dark Fa"; src: url("vazir-extrabold.woff2") format("woff2"); font-weight: 800 900; font-display: swap; }
 :root, .th {
   color-scheme: dark;
   --ion: #28f7a0;
@@ -34,7 +36,7 @@
   --hero-line: rgb(255 255 255 / .08);
   --hero-shadow: 0 18px 40px rgb(6 10 40 / .55), inset 0 1px 0 rgb(255 255 255 / .08);
   --tab-bg: color-mix(in oklab, var(--surface) 88%, transparent);
-  font: 15px/1.7 "Dark Latin", "Dark Kufi", system-ui, -apple-system, "Segoe UI", sans-serif;
+  font: 15px/1.7 "Dark Latin", "Dark Fa", system-ui, -apple-system, "Segoe UI", sans-serif;
   font-feature-settings: "tnum" 1;
 }
 :root.light, .light .th {
@@ -408,11 +410,11 @@ button.tile > svg { box-sizing: content-box; padding: 8px; border-radius: 12px; 
 .wheel-stage { position: relative; inline-size: min(84vw, 330px); aspect-ratio: 1; margin: 14px auto 10px; }
 .wheel-svg { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; filter: drop-shadow(0 14px 30px rgb(0 0 0 / .45)); }
 .wheel-rot { transform-origin: 160px 160px; transform-box: view-box; }
-.wheel-txt { fill: #0b1033; font: 800 12.5px "Dark Kufi", system-ui, sans-serif; paint-order: stroke; stroke: rgb(255 255 255 / .35); stroke-width: 2px; }
+.wheel-txt { fill: #0b1033; font: 800 12.5px "Dark Fa", system-ui, sans-serif; paint-order: stroke; stroke: rgb(255 255 255 / .35); stroke-width: 2px; }
 .wheel-pin { position: absolute; z-index: 2; top: -6px; left: 50%; translate: -50% 0; inline-size: 0; block-size: 0;
   border-inline: 14px solid transparent; border-block-start: 26px solid #fff; filter: drop-shadow(0 3px 6px rgb(0 0 0 / .5)); }
 .wheel-hub { position: absolute; z-index: 2; inset: 50% auto auto 50%; translate: -50% -50%; inline-size: 78px; block-size: 78px; border-radius: 50%; border: 4px solid #fff; cursor: pointer;
-  font: 900 15px "Dark Kufi", system-ui, sans-serif; color: #1a1300; background: radial-gradient(circle at 35% 30%, #fff7c2, #fbbf24 55%, #d97706); box-shadow: 0 8px 22px rgb(0 0 0 / .45); }
+  font: 900 15px "Dark Fa", system-ui, sans-serif; color: #1a1300; background: radial-gradient(circle at 35% 30%, #fff7c2, #fbbf24 55%, #d97706); box-shadow: 0 8px 22px rgb(0 0 0 / .45); }
 .wheel-hub:not(:disabled) { animation: hub 1.6s ease-in-out infinite; }
 @keyframes hub { 50% { box-shadow: 0 8px 22px rgb(0 0 0 / .45), 0 0 0 10px rgb(251 191 36 / .18); } }
 .wheel-hub:disabled { opacity: .9; cursor: default; }
