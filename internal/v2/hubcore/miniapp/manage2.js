@@ -64,7 +64,7 @@ const m2Reload = () => m2Fetch(M.view).then(render).catch((e) => toast(e.message
 // ---------- the "more" grid ----------
 function moreView() {
   const d = M.home, c = d.can || {};
-  const tile = (v, label, ic, sub, badge) => h("button", { class: "tile", onclick: () => (v === "guide" ? tour("manage", true) : mSet(v)) }, mic(ic),
+  const tile = (v, label, ic, sub, badge) => h("button", { class: "tile", onclick: () => (v === "guide" ? tour("manage", true) : mSet(v)) }, h("span", { class: "tile-ic", "aria-hidden": "true" }, mic(ic)),
     h("b", {}, label), sub ? h("small", { class: "muted" }, sub) : null, badge ? h("i", { class: "badge" }, num(badge)) : null);
   // Grouped by what they are for, the most used first in each group.
   const su = d.setup;
@@ -98,7 +98,7 @@ function moreView() {
     if (ts.length) out.push(h("div", { class: "section-title" }, title), h("div", { class: "tiles" }, ts));
   }
   out.push(h("div", { class: "section-title" }, "دیگر"), h("div", { class: "tiles" },
-    state ? h("button", { class: "tile", onclick: () => setTab("services") }, mic("shield"), h("b", {}, "حالت مشتری"), h("small", { class: "muted" }, "خرید و سرویس‌های خودم")) : null,
+    state ? h("button", { class: "tile", onclick: () => setTab("services") }, h("span", { class: "tile-ic", "aria-hidden": "true" }, mic("shield")), h("b", {}, "حالت مشتری"), h("small", { class: "muted" }, "خرید و سرویس‌های خودم")) : null,
     tile("guide", "راهنما", "chat", "معرفی بخش‌ها")));
   if (d.role === "owner" || d.role === "manager") {
     out.push(h("div", { class: "card manual" },

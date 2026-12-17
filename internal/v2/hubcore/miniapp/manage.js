@@ -465,6 +465,8 @@ function inboxView() {
   const ready = M.inbox.filter((it) => it.receipt), waiting = M.inbox.filter((it) => !it.receipt);
   const out = [];
   if (!ready.length) out.push(h("div", { class: "card empty" }, h("p", {}, "رسیدی منتظر تأیید شما نیست ✨")));
+  else out.push(h("div", { class: "ibx-sum" }, h("span", { class: "ibx-n" }, num(ready.length)),
+    h("div", {}, h("b", {}, "پرداخت منتظر تأیید"), h("small", {}, `جمع ${toman(ready.reduce((a, it) => a + (it.amount || 0), 0))} تومان · اول رسید را ببینید، بعد تأیید کنید`))));
   out.push(inboxList(ready));
   if (waiting.length) out.push(h("details", { class: "more" }, h("summary", {}, `منتظر رسید خریدار (${num(waiting.length)})`),
     h("p", { class: "muted small" }, "این سفارش‌ها هنوز رسید ندارند. اگر خریدار پرداخت نکرده، با «رد» لغوشان کنید."), inboxList(waiting)));
@@ -472,13 +474,25 @@ function inboxView() {
 }
 
 function inboxList(items) {
-  return h("div", { class: "ulist" }, items.map((it) => h("div", { class: "card inbox" },
-    h("div", { class: "row between" }, h("b", {}, `${it.kind === "topup" ? "➕ " : it.kind === "panel" ? "🤝 " : "🧾 "}${it.title} #${num(it.id)}`), h("b", {}, `${toman(it.amount)} تومان`)),
-    h("div", { class: "muted small" }, `${it.buyer || ""} · ${date(it.unix)}${it.renew ? ` · تمدید ${it.renew}` : ""}`),
-    it.card || it.last4 ? h("div", { class: "small" }, it.card ? `💳 به کارت …${it.card}` : "", it.last4 ? ` · ۴ رقم آخر واریزکننده: ${it.last4}` : "") : null,
-    h("div", { class: "row" },
-      it.receipt ? btn("رسید", "", () => showReceipt(it), "card") : h("span", { class: "muted small" }, "هنوز رسیدی نفرستاده"),
-      btn("تأیید", "primary", () => decide(it, true), "check"), btn("رد", "danger", () => decide(it, false), "x")))));
+  const kind = { topup: ["wallet", "شارژ کیف پول"], panel: ["users", "پنل نمایندگی"] };
+  return h("div", { class: "ulist" }, items.map((it) => {
+    const [ic, what] = kind[it.kind] || ["card", "سفارش"];
+    return h("div", { class: `card ibx ${it.receipt ? "" : "wait"}` },
+      h("div", { class: "ibx-top" },
+        h("span", { class: "ibx-ic", "aria-hidden": "true" }, mic(ic)),
+        h("div", { class: "ibx-t" }, h("b", {}, it.title), h("small", {}, `${what} #${num(it.id)} · ${date(it.unix)}`)),
+        h("div", { class: "ibx-amt" }, h("b", {}, toman(it.amount)), h("small", {}, "تومان"))),
+      h("div", { class: "ibx-meta" },
+        it.buyer ? h("span", {}, `👤 ${it.buyer}`) : null,
+        it.renew ? h("span", {}, "🔄 تمدید ", h("span", { class: "ltr" }, it.renew)) : null,
+        it.card ? h("span", {}, `💳 به کارت …${it.card}`) : null,
+        it.last4 ? h("span", {}, `۴ رقم آخر واریزکننده: ${it.last4}`) : null,
+        it.receipt ? null : h("span", { class: "muted" }, "هنوز رسیدی نفرستاده")),
+      h("div", { class: "ibx-act" },
+        btn("تأیید", "primary", () => decide(it, true), "check"),
+        it.receipt ? btn("رسید", "", () => showReceipt(it), "card") : null,
+        btn("رد", "danger", () => decide(it, false), "x")));
+  }));
 }
 
 async function showReceipt(it) {
