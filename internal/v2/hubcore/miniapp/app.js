@@ -657,13 +657,15 @@ function productCard(p, renewEmail, featured) {
 // each gigabyte and the price. A tap chooses it; the bar at the bottom buys.
 const SHOP = { sel: "", days: 0 };
 function daysLabel(d) { return d % 30 === 0 && d <= 360 ? `${num(d / 30)} ماهه` : `${num(d)} روزه`; }
-function planRow(p, featured) {
+function planRow(p, featured, pick) {
   const stars = p.price_stars > 0 && state.stars;
   const unl = p.plan === "unlimited";
   const vol = unl ? ["∞", "نامحدود"] : (() => { const t = size(p.gb * 2 ** 30).split(" "); return [t[0], t.slice(1).join(" ")]; })();
   const meta = [daysLabel(p.days), p.max_ips ? `${num(p.max_ips)} دستگاه` : "", !unl && p.price > 0 && p.gb >= 1 ? `هر گیگ ${toman(Math.round(p.price / p.gb))}` : ""].filter(Boolean).join(" · ");
   const plain = p.name && !/^[\d۰-۹\s.,٫]+(گیگ|GB|G)?$/i.test(p.name.trim());
-  return h("button", { class: `prow ${featured ? "featured" : ""} ${SHOP.sel === p.id ? "sel" : ""}`, "aria-pressed": String(SHOP.sel === p.id), onclick: () => { tap(); SHOP.sel = p.id; render(); } },
+  // In the shop a tap chooses the plan; with pick (the renew sheet) it buys.
+  const on = !pick && SHOP.sel === p.id;
+  return h("button", { class: `prow ${featured ? "featured" : ""} ${on ? "sel" : ""}`, "aria-pressed": String(on), onclick: () => { tap(); if (pick) pick(p); else { SHOP.sel = p.id; render(); } } },
     featured ? h("span", { class: "ribbon" }, "🔥 پرفروش‌ترین") : null,
     h("span", { class: "prow-v" }, h("b", {}, vol[0]), h("small", {}, vol[1])),
     h("span", { class: "prow-t" }, h("b", {}, plain ? p.name : unl ? "حجم نامحدود" : `${vol[0]} ${vol[1]}`), h("small", {}, meta)),
@@ -1268,26 +1270,32 @@ function shop() {
 
 function closeRenew() { if (renew.close) { renew.close(); renew.close = null; } }
 function renew(sv) {
-  const list = state.products.filter((p) => !p.no_renew);
-  const close = sheet(h("h2", {}, "تمدید ", ltr(sv.email)), h("p", { class: "muted" }, "پلن تمدید را انتخاب کنید:"),
-    ...(list.length ? list : state.products).map((p) => productCard(p, sv.email)), customCard(sv.email), btn("انصراف", "ghost block", () => close()));
+  const some = state.products.filter((p) => !p.no_renew);
+  const list = some.length ? some : state.products;
+  const left = sv.total > 0 ? `${size(Math.max(0, sv.total - sv.used))} مانده` : sv.total < 0 ? "نامحدود" : "";
+  const close = sheet(h("h2", {}, "تمدید"), h("p", { class: "muted small" }, ltr(sv.email), left ? ` · ${left}` : ""),
+    h("p", { class: "muted" }, "یک پلن را بزنید؛ لینک اشتراک همان می‌ماند."),
+    h("div", { class: "plist" }, list.map((p) => planRow(p, false, (x) => checkout(x, sv.email)))),
+    customCard(sv.email), btn("انصراف", "ghost block", () => close()));
   renew.close = close;
 }
 
 function wallet() {
   const out = [];
-  out.push(h("div", { class: "card wallet-hero" },
-    h("div", { class: "muted" }, "موجودی کیف پول"),
-    h("div", { class: "big" }, toman(state.toman || 0), h("small", {}, " تومان")),
-    state.wallet > 0 ? h("div", { class: "muted small" }, `استارز: ${num(state.wallet)}⭐`) : null,
-    h("p", { class: "muted small" }, "با موجودی کیف پول، خرید و تمدید فوری و بدون انتظار انجام می‌شود.")));
+  out.push(h("div", { class: "whero" }, h("i", { class: "whero-glow", "aria-hidden": "true" }),
+    h("small", {}, "موجودی کیف پول"),
+    h("h2", {}, toman(state.toman || 0), h("span", {}, " تومان")),
+    state.wallet > 0 ? h("p", {}, `استارز: ${num(state.wallet)}⭐`) : null,
+    h("p", { class: "dim" }, "با موجودی کیف پول، خرید و تمدید فوری و بدون انتظار انجام می‌شود.")));
   if (state.card) {
     const amount = h("input", { type: "number", inputmode: "numeric", min: "1000", step: "1000", placeholder: "مبلغ دلخواه (تومان)", dir: "ltr" });
     const presets = [100000, 200000, 500000, 1000000];
+    const tiles = presets.map((v) => h("button", { class: "amt2", onclick: () => { tap(); amount.value = v; tiles.forEach((t) => t.classList.toggle("on", t === tile(v))); } }, h("b", {}, toman(v)), h("small", {}, "تومان")));
+    const tile = (v) => tiles[presets.indexOf(v)];
+    amount.addEventListener("input", () => tiles.forEach((t) => t.classList.remove("on")));
     out.push(h("div", { class: "section-title" }, "شارژ کیف پول"),
-      h("div", { class: "card" },
-        h("div", { class: "chips pick" }, presets.map((v) => h("button", { class: "chip", onclick: () => { tap(); amount.value = v; } }, `${toman(v)} تومان`))),
-        h("div", { class: "field" }, amount, btn("شارژ", "primary", () => topup(+amount.value), "wallet"))));
+      h("div", { class: "amt2-grid" }, tiles),
+      h("div", { class: "card" }, h("div", { class: "field" }, amount, btn("شارژ", "primary", () => topup(+amount.value), "wallet"))));
   }
   if (state.referral) {
     const rf = state.referral;

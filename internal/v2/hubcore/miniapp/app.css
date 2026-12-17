@@ -857,3 +857,15 @@ body:has(.sheet-back) .chk2 { display: none; }
   --card-shadow: 0 1px 2px rgb(10 60 90 / .06), 0 8px 24px rgb(10 60 90 / .08);
   --tab-bg: rgb(255 255 255 / .8);
 }
+
+/* ---------- the 2.118 wallet: the balance on the big card, amounts as tiles ---------- */
+.whero { position: relative; overflow: hidden; isolation: isolate; display: grid; gap: 4px; justify-items: start; padding: 18px; border-radius: var(--r-hero); color: #fff; background: var(--hero-bg); border: 1px solid var(--hero-line); box-shadow: var(--hero-shadow, 0 18px 40px rgb(0 0 0 / .35)); }
+.whero-glow { position: absolute; z-index: -1; inline-size: 200px; aspect-ratio: 1; inset-block-start: -90px; inset-inline-end: -60px; border-radius: 50%; background: var(--ion); filter: blur(60px); opacity: .3; }
+.whero small { font-size: 12.5px; color: rgb(255 255 255 / .7); }
+.whero h2 { margin: 0; font-size: 34px; font-weight: 900; letter-spacing: -.02em; line-height: 1.25; } .whero h2 span { font-size: 13px; font-weight: 400; color: rgb(255 255 255 / .7); }
+.whero p { margin: 0; font-size: 12.5px; line-height: 1.7; color: rgb(255 255 255 / .85); } .whero p.dim { color: rgb(255 255 255 / .62); }
+.amt2-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.amt2 { display: grid; gap: 0; justify-items: center; padding: 12px 6px; border-radius: var(--r-tile); border: 1px solid var(--card-line); background: var(--card-bg); box-shadow: var(--card-shadow); color: var(--text); font: inherit; cursor: pointer; line-height: 1.4; }
+.amt2 b { font-size: 17px; font-weight: 800; } .amt2 small { font-size: 11px; color: var(--muted); }
+.amt2.on { border-color: var(--ion); box-shadow: 0 0 0 1px var(--ion); } .amt2:active { transform: scale(.97); }
+.sheet .plist { margin-block: 8px; }
