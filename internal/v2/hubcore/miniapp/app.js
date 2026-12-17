@@ -464,9 +464,11 @@ function homeHero() {
   const first = live[0] || state.services[0];
   const online = live.some((sv) => sv.online);
   const kv = (b, t) => h("div", {}, h("b", {}, b), h("span", {}, t));
+  const rg = ring(share, big, unl ? "حجم نامحدود" : `${unit} مانده`, tone);
+  if (signature() && !unl && render.last !== tab) countUp(rg.querySelector(".num b"), left, (v) => size(v).split(" ")[0]);
   const hero = h("div", { class: `hero2 ${tone}` },
     h("i", { class: "hero2-glow", "aria-hidden": "true" }),
-    ring(share, big, unl ? "حجم نامحدود" : `${unit} مانده`, tone),
+    rg,
     h("div", { class: "hero2-info" },
       h("span", { class: `hero2-st ${live.length ? (online ? "on" : "") : "off"}` }, h("i", {}), !live.length ? "غیرفعال" : online ? "آنلاین" : "فعال"),
       list.length > 1 ? h("h3", {}, `${num(live.length || list.length)} سرویس${live.length ? " فعال" : ""}`) : h("h3", { class: "ltr" }, first.email),
@@ -506,8 +508,8 @@ function homeHero() {
     state.products.length ? qa("خرید حجم", "bolt", () => setTab("shop")) : null,
     qa("آموزش", "book", () => helpSheet(first)),
     qa("پشتیبانی", "chat", () => (state.support ? open(state.support) : openBot()))));
-  const strip = serversStrip();
-  if (strip) out.push(strip);
+  if (signature()) out.splice(2, 0, liveCard()); // right under the buttons
+  else { const strip = serversStrip(); if (strip) out.push(strip); }
   return out;
 }
 
@@ -1161,6 +1163,11 @@ function guideView() {
     first ? qa("وصل نشد؟", "shield", () => helpSheet(first)) : null,
     qa("پشتیبانی", "chat", () => (state.support ? open(state.support) : openBot())),
     qa("راهنما", "gift", () => tour("shop", true))));
+  if (signature()) {
+    const [row, box] = (() => { const b = h("input", { type: "checkbox" }); b.checked = liveBg.lite(); return [h("label", { class: "lite-row" }, h("span", {}, h("b", {}, "حالت سبک"), h("small", {}, "پس‌زمینهٔ متحرک خاموش؛ برای گوشی کند یا باتری کم")), b), b]; })();
+    box.addEventListener("change", () => { try { localStorage.setItem("dk_lite", box.checked ? "1" : "0"); } catch {} applyLook(curLook()); });
+    out.push(h("div", { class: "card" }, row));
+  }
   const input = h("input", { placeholder: "https://…/sub/…", "aria-label": "لینک اشتراک دیگر", dir: "ltr" });
   out.push(h("div", { class: "card" },
     h("b", {}, "سرویس دیگری دارید؟"),
@@ -1508,6 +1515,91 @@ function curLook() {
   if (tab === "manage" && typeof M === "object" && M.view === "look" && lookPreview) return lookPreview;
   return storeLook();
 }
+// ---------- the "signature" theme (the hub's own store): a living page ----------
+// liveBg draws a slow network of points and lines behind the page, with a
+// packet now and then. It measures itself: a phone that cannot keep up gets
+// fewer points, then none; it rests while the page is hidden or a sheet is
+// open, and never starts with "reduce motion" or the light mode (dk_lite).
+const liveBg = {
+  on: false, cv: null, raf: 0, pts: [], pk: [], slow: 0, last: 0, n: 0,
+  lite() { try { return localStorage.getItem("dk_lite") === "1"; } catch { return false; } },
+  sync(want) {
+    want = want && !this.lite() && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (want === this.on) return;
+    this.on = want;
+    if (!want) { cancelAnimationFrame(this.raf); if (this.cv) { this.cv.remove(); this.cv = null; } return; }
+    this.cv = document.createElement("canvas"); this.cv.id = "livebg"; this.cv.setAttribute("aria-hidden", "true");
+    document.body.prepend(this.cv);
+    this.n = Math.min(34, Math.round((innerWidth * innerHeight) / 11000));
+    this.size(); this.seed(); this.slow = 0; this.last = 0;
+    this.raf = requestAnimationFrame((t) => this.frame(t));
+  },
+  size() { const d = Math.min(1.5, devicePixelRatio || 1); this.d = d; this.w = innerWidth; this.h = innerHeight; this.cv.width = this.w * d; this.cv.height = this.h * d; },
+  seed() { this.pts = Array.from({ length: this.n }, () => ({ x: Math.random() * this.w, y: Math.random() * this.h, vx: (Math.random() - 0.5) * 0.22, vy: (Math.random() - 0.5) * 0.22 })); this.pk = []; },
+  frame(t) {
+    if (!this.on) return;
+    this.raf = requestAnimationFrame((x) => this.frame(x));
+    if (document.hidden || document.querySelector(".sheet-back")) { this.last = 0; return; }
+    const dt = this.last ? t - this.last : 16; this.last = t;
+    // Too slow for a while: fewer points, then stop for good on this phone.
+    if (dt > 34) { if (++this.slow > 45) { this.slow = 0; this.n = Math.floor(this.n / 2); if (this.n < 10) { this.sync(false); return; } this.seed(); } } else if (this.slow > 0) this.slow--;
+    const c = this.cv.getContext("2d"), d = this.d, k = Math.min(3, dt / 16);
+    c.setTransform(d, 0, 0, d, 0, 0); c.clearRect(0, 0, this.w, this.h);
+    const col = this.col || (this.col = getComputedStyle(document.documentElement).getPropertyValue("--ion").trim() || "#2de2e6");
+    const P = this.pts, R = 118;
+    for (const p of P) { p.x += p.vx * k; p.y += p.vy * k; if (p.x < -20) p.x = this.w + 20; if (p.x > this.w + 20) p.x = -20; if (p.y < -20) p.y = this.h + 20; if (p.y > this.h + 20) p.y = -20; }
+    c.strokeStyle = col; c.fillStyle = col; c.lineWidth = 1;
+    for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) {
+      const dx = P[i].x - P[j].x, dy = P[i].y - P[j].y, q = dx * dx + dy * dy;
+      if (q < R * R) { c.globalAlpha = 0.16 * (1 - Math.sqrt(q) / R); c.beginPath(); c.moveTo(P[i].x, P[i].y); c.lineTo(P[j].x, P[j].y); c.stroke();
+        if (this.pk.length < 5 && Math.random() < 0.0009 * k) this.pk.push({ a: i, b: j, t: 0 }); }
+    }
+    c.globalAlpha = 0.5; for (const p of P) { c.beginPath(); c.arc(p.x, p.y, 1.4, 0, 6.3); c.fill(); }
+    for (const m of this.pk) { m.t += 0.012 * k; const a = P[m.a], b = P[m.b]; if (!a || !b) { m.t = 2; continue; }
+      c.globalAlpha = 0.9 * Math.sin(Math.min(1, m.t) * Math.PI); c.beginPath(); c.arc(a.x + (b.x - a.x) * m.t, a.y + (b.y - a.y) * m.t, 2.2, 0, 6.3); c.fill(); }
+    this.pk = this.pk.filter((m) => m.t < 1); c.globalAlpha = 1;
+  },
+};
+addEventListener("resize", () => { if (liveBg.on) { liveBg.size(); liveBg.seed(); } });
+function signature() { return !!state && curLook().theme === "signature"; }
+// countUp runs a number up to its value when its page opens.
+function countUp(el, to, draw) {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches || !(to > 0)) return;
+  const t0 = performance.now(), ms = 900;
+  const step = (t) => { const x = Math.min(1, (t - t0) / ms), e = 1 - Math.pow(1 - x, 3); el.textContent = draw(to * e); if (x < 1 && el.isConnected) requestAnimationFrame(step); else el.textContent = draw(to); };
+  el.textContent = draw(0); requestAnimationFrame(step);
+}
+// liveCard (signature): what the service does right now, and the servers on
+// their map; read again every few seconds while the home page is in sight.
+const LIVE = { timer: 0, line: null, map: null, sig: "" };
+function liveText() {
+  const d = HS.data; if (!d) return "در حال خواندن وضعیت…";
+  const names = Object.fromEntries((d.servers || []).map((x) => [x.id, `${x.flag} ${x.name}`]));
+  const v = (d.services || []).find((x) => x.active) || (d.services || [])[0];
+  if (!v) return (d.servers || []).every((x) => x.up) ? "همهٔ سرورها پایدارند" : "وضعیت زندهٔ سرورها";
+  return `${v.online ? (names[v.server] ? `وصل به ${names[v.server]}` : "وصل") : "الان وصل نیستید"} · مصرف امروز ${size(v.today || 0)}`;
+}
+function liveDraw() {
+  if (LIVE.line) LIVE.line.textContent = liveText();
+  const list = (HS.data && HS.data.servers) || [], sig = JSON.stringify(list);
+  if (LIVE.map && sig !== LIVE.sig && list.length) { LIVE.sig = sig; LIVE.map.replaceChildren(stMap(list)); }
+}
+async function livePoll() {
+  clearTimeout(LIVE.timer); LIVE.timer = 0;
+  if (tab !== "services" || !signature()) return;
+  if (!document.hidden) { try { HS.data = await api("GET", "status"); liveDraw(); } catch {} }
+  LIVE.timer = setTimeout(livePoll, Math.max(5, ((HS.data && HS.data.every) || 5) * 2) * 1000);
+}
+function liveCard() {
+  LIVE.line = h("span", {}, liveText());
+  LIVE.map = h("div", { class: "live-map" }); LIVE.sig = "";
+  const card = h("div", { class: "card live2", role: "button", tabindex: "0", onclick: () => { tap(); setTab("status"); } },
+    h("div", { class: "live2-top" }, h("span", { class: "live2-dot" }, h("i", {}), "زنده"), LIVE.line), LIVE.map);
+  liveDraw();
+  if (!LIVE.timer) LIVE.timer = setTimeout(livePoll, 50);
+  return card;
+}
+
 // onColor is the text colour for a button filled with a..b: dark on light
 // colours (yellow, mint), white on dark ones.
 function onColor(a, b) {
@@ -1522,7 +1614,9 @@ function applyLook(L) {
   const root = document.documentElement;
   for (const c of [...root.classList]) if (c.startsWith("th-")) root.classList.remove(c);
   if (L.theme) root.classList.add("th-" + L.theme);
-  root.classList.toggle("light", L.mode === "light" || (L.mode !== "dark" && !!tg && tg.colorScheme === "light"));
+  // The hub's own living theme is always dark.
+  root.classList.toggle("light", L.theme !== "signature" && (L.mode === "light" || (L.mode !== "dark" && !!tg && tg.colorScheme === "light")));
+  liveBg.col = ""; liveBg.sync(L.theme === "signature");
   const st = root.style;
   for (const p of ["--ion", "--ion-2", "--on-ion"]) st.removeProperty(p);
   let acc = ACCENTS[L.accent];
