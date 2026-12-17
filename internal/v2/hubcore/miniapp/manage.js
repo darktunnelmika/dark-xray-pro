@@ -109,15 +109,13 @@ function segBtn(v, label, ic, on) {
 }
 
 // ---------- dashboard ----------
+// dashView: what matters first. The credit (the hub's owner: the month's
+// income) with how long it lasts, three numbers, the things waiting for an
+// answer, making a user, and shortcuts.
+const DASH = { owed: null, asked: false, st: null, stAsked: false };
 function dashView() {
   const d = M.home, st = d.stats || {}, out = [];
-  const f = d.forecast;
-  const credit = d.owner ? null : h("div", { class: "card mcredit" },
-    h("div", { class: "row between" }, h("div", {}, h("div", { class: "muted small" }, d.usage_billing ? "اعتبار مصرفی (ترافیک)" : "اعتبار حجمی"), h("div", { class: "big" }, size(d.credit || 0))),
-      d.units ? h("div", { class: "end" }, h("div", { class: "muted small" }, "واحد نامحدود"), h("div", { class: "big" }, num(d.units))) : null),
-    f && f.days_left >= 0 ? h("div", { class: `fc ${f.days_left <= 3 ? "bad" : ""}` }, mic("gauge"),
-      h("span", {}, `با سرعت ${d.usage_billing ? "مصرف" : "فروش"} این هفته (${size(f.daily_bytes)} در روز) حدود `, h("b", {}, f.days_left < 1 ? "کمتر از یک روز" : `${num(Math.floor(f.days_left))} روز`), " کافی است.")) : null,
-    f && f.package ? h("div", { class: "muted small" }, `پیشنهاد شارژ برای یک ماه: ${f.package.name} (${num(f.package.gb)} گیگ)`) : null);
+  const f = d.forecast, mo = d.month || {};
   out.push(h("div", { class: "card mhead" },
     h("div", {}, h("h2", {}, d.name || ""), h("span", { class: "pill" }, roleLabel(d.role))),
     h("div", { class: "muted small" }, d.usage_billing
@@ -131,19 +129,57 @@ function dashView() {
         h("p", { class: "muted small" }, t.frozen ? "کاربرها خاموش‌اند و ساخت و تمدید قفل است. با یک شارژ، همه‌چیز همان لحظه برمی‌گردد." : "با اولین شارژ، همین پنل با همهٔ کاربرهایش دائمی می‌شود.")),
       can("credit") ? btn("شارژ و دائمی کردن", "primary", () => mSet("wallet"), "wallet") : null));
   }
+  // The big card.
+  const low = !d.owner && f && f.days_left >= 0 && f.days_left <= 3;
+  if (d.owner) {
+    out.push(h("div", { class: "mbig" }, h("i", { class: "mbig-glow", "aria-hidden": "true" }),
+      h("small", {}, "درآمد این ماه"),
+      h("h2", {}, toman(mo.toman || 0), h("span", {}, " تومان")),
+      h("p", {}, `${num(mo.orders || 0)} سفارش · فروش ${size((mo.sold || 0) + (mo.used || 0))} · امروز ${toman(d.toman_today || 0)} تومان`)));
+  } else {
+    out.push(h("div", { class: `mbig ${low ? "bad" : ""}` }, h("i", { class: "mbig-glow", "aria-hidden": "true" }),
+      h("small", {}, d.usage_billing ? "اعتبار مصرفی (ترافیک)" : "اعتبار پنل"),
+      h("h2", {}, size(d.credit || 0), d.units ? h("span", {}, ` + ${num(d.units)} واحد نامحدود`) : null),
+      f && f.days_left >= 0 ? h("p", {}, `با سرعت ${d.usage_billing ? "مصرف" : "فروش"} این هفته (${size(f.daily_bytes)} در روز) حدود `,
+        h("b", {}, f.days_left < 1 ? "کمتر از یک روز" : `${num(Math.floor(f.days_left))} روز`), " کافی است.") : null,
+      f && f.package ? h("p", { class: "dim" }, `پیشنهاد شارژ برای یک ماه: ${f.package.name} (${num(f.package.gb)} گیگ)`) : null,
+      can("credit") ? btn("شارژ", "light small", () => mSet("wallet"), "wallet") : null));
+  }
+  // Three numbers.
+  const k = (label, val, sub, fn, tone) => h(fn ? "button" : "div", { class: `card k3c ${tone || ""}`, onclick: fn || null }, h("small", {}, label), h("b", {}, val), sub ? h("em", {}, sub) : null);
+  if (d.owner && !DASH.asked) {
+    DASH.asked = true;
+    api("GET", "m/report/reps?days=30").then((r) => { DASH.owed = r; if (tab === "manage" && M.view === "dash") render(); }).catch(() => {});
+  }
+  out.push(h("div", { class: "k3" },
+    k("کاربر فعال", num(st.active || 0), st.total ? `از ${num(st.total)}` : "", () => mSet("users", "")),
+    k("آنلاین الان", num(st.online || 0), "", () => mSet("users", "online"), "good"),
+    d.owner
+      ? k("طلب از نماینده‌ها", DASH.owed ? shortToman(DASH.owed.owed || 0)[0] : "…", DASH.owed ? shortToman(DASH.owed.owed || 0)[1] : "", () => mSet("sellers"), DASH.owed && DASH.owed.owed > 0 ? "warn" : "")
+      : k("درآمد ماه", shortToman(mo.toman || 0)[0], shortToman(mo.toman || 0)[1], can("reports") ? () => mSet("report") : null)));
+  // The hub's servers at a glance.
+  if (d.owner) {
+    if (!DASH.stAsked) { DASH.stAsked = true; api("GET", "status").then((r) => { DASH.st = r; if (tab === "manage" && M.view === "dash") render(); }).catch(() => {}); }
+    const list = (DASH.st && DASH.st.servers) || [];
+    if (list.length) {
+      const ups = list.filter((x) => x.up).length;
+      out.push(h("div", { class: "card msrv" },
+        h("div", { class: "row between" }, h("small", { class: "muted" }, "سرورها"), h("b", {}, ups === list.length ? `همهٔ ${num(ups)} سرور پایدار` : `${num(ups)} پایدار · ${num(list.length - ups)} در حال ارتقا`)),
+        h("div", { class: "msrv-row" }, list.map((x) => h("i", { class: x.up ? "" : "upg", title: x.name }, x.flag)))));
+    }
+  }
+  // What waits for an answer.
   const pend = d.pending || {};
   const pendN = (pend.orders || 0) + (pend.topups || 0) + (pend.panels || 0);
-  if (can("orders") && pendN) {
-    out.push(h("button", { class: "card alert", onclick: () => mSet("inbox") }, mic("inbox"),
-      h("span", {}, `${num(pendN)} پرداخت منتظر تأیید شماست`), h("b", {}, "دیدن")));
-  }
-  if (d.tickets && typeof M2V === "object") {
-    out.push(h("button", { class: "card alert", onclick: () => mSet("tickets") }, mic("chat"),
-      h("span", {}, `${num(d.tickets)} تیکت مشتری منتظر جواب است`), h("b", {}, "دیدن")));
-  }
-  // Low credit is a warning: up with the others, not down among the numbers.
-  const low = credit && f && f.days_left >= 0 && f.days_left <= 3;
-  if (low) out.push(credit);
+  const todo = (n, title, sub, fn, tone) => h("button", { class: "todo2", onclick: () => { tap(); fn(); } },
+    h("span", { class: `todo2-n ${tone || ""}` }, num(n)), h("span", { class: "todo2-t" }, h("b", {}, title), h("small", {}, sub)), h("span", { class: "todo2-go", "aria-hidden": "true" }, "‹"));
+  const todos = [
+    can("orders") && pendN ? todo(pendN, "پرداخت منتظر تأیید", [pend.orders ? `${num(pend.orders)} سفارش` : "", pend.topups ? `${num(pend.topups)} شارژ کیف پول` : "", pend.panels ? `${num(pend.panels)} سفارش پنل` : ""].filter(Boolean).join(" · "), () => mSet("inbox")) : null,
+    d.tickets && typeof M2V === "object" ? todo(d.tickets, "تیکت منتظر جواب", "مشتری منتظر پاسخ شماست", () => mSet("tickets"), "warn") : null,
+    st.soon ? todo(st.soon, "سرویس رو به اتمام", "حجم یا زمانشان کم مانده؛ تمدید کنید", () => mSet("users", "soon"), "warn") : null,
+    st.ended ? todo(st.ended, "سرویس تمام‌شده", "منتظر تمدید", () => mSet("users", "ended"), "bad") : null,
+  ].filter(Boolean);
+  if (todos.length) out.push(h("div", { class: "section-title" }, "کارهای منتظر شما"), h("div", { class: "todo2-list" }, todos));
   if (can("new")) {
     out.push(btn("ساخت کاربر", "primary block big", () => createSheet(), "plus"));
     const plans = (d.plans || []).slice(0, 6);
@@ -165,18 +201,28 @@ function dashView() {
       h("div", { class: "u-bar" }, h("i", { style: `--w:${Math.round((su.done / su.total) * 100)}%` })),
       h("p", { class: "muted small" }, "اسم و لوگو، پشتیبانی، کارت، پلن‌ها و ادمین‌ها؛ همه در یک صفحه، قدم‌به‌قدم.")));
   }
-  if (credit && !low) out.push(credit);
-  const mo = d.month || {};
+  // Shortcuts to the pages used most.
+  if (typeof M2V === "object") {
+    const c = d.can || {};
+    const qa = (v, label, ic) => h("button", { class: "qa2-b", onclick: () => { tap(); mSet(v); } }, mic(ic), h("span", {}, label));
+    const list = [
+      c.sellers && !d.sub_seller ? qa("sellers", d.owner ? "نماینده‌ها" : "زیرمجموعه‌ها", "users") : null,
+      c.bot && !d.owner ? qa("bot", "ربات من", "bot") : null,
+      c.plans ? qa("plans", "پلن و قیمت", "tag") : null,
+      c.reports ? qa("report", "گزارش", "chart") : null,
+      c.settings && d.owner ? qa("broadcast", "پیام همگانی", "send") : null,
+    ].filter(Boolean).slice(0, 4);
+    if (list.length > 1) out.push(h("div", { class: "qa2" }, list));
+  }
   out.push(h("div", { class: "kpis money two" },
     d.usage_billing // a usage panel sells by traffic: the month is what its users used from the credit
       ? h("div", { class: "kpi" }, h("b", {}, size(mo.used || 0)), h("span", {}, `مصرف ماه از اعتبار · ${num(mo.new || 0)} کاربر جدید`))
       : h("div", { class: "kpi" }, h("b", {}, size((mo.sold || 0) + (d.owner ? mo.used || 0 : 0))), h("span", {}, `فروش ماه · ${num(mo.sales || 0)} مورد${d.owner && mo.used ? ` · ${size(mo.used)} مصرفی` : ""}`)),
     h("div", { class: "kpi" }, h("b", {}, toman(mo.toman || 0)), h("span", {}, `درآمد ماه · ${num(mo.orders || 0)} سفارش`))));
-  const kpi = (label, n, filter, tone) => h("button", { class: `kpi ${tone || ""}`, onclick: () => mSet("users", filter) }, h("b", {}, num(n || 0)), h("span", {}, label));
-  out.push(h("div", { class: "kpis" }, kpi("همه", st.total, ""), kpi("فعال", st.active, ""), kpi("آنلاین", st.online, "online", "good"),
-    kpi("رو به اتمام", st.soon, "soon", "warn"), kpi("تمام‌شده", st.ended, "ended", "bad")));
   return out;
 }
+// shortToman: a sum for a small tile, as [number, unit]: ۲٫۴ میلیون تومان.
+function shortToman(v) { return v >= 1e6 ? [num(Math.round(v / 1e5) / 10), "میلیون تومان"] : v >= 1e4 ? [num(Math.round(v / 1000)), "هزار تومان"] : [toman(v), "تومان"]; }
 
 async function fullPanel() {
   try {
@@ -194,7 +240,7 @@ function usersView() {
   let t;
   q.addEventListener("input", () => { clearTimeout(t); t = setTimeout(() => { M.q = q.value; mRefresh().catch((e) => toast(e.message)); }, 300); });
   const chip = (f, label) => h("button", { class: `chip ${M.filter === f ? "on" : ""}`, onclick: () => mSet("users", f) }, label);
-  out.push(h("div", { class: "searchbar" }, q, can("new") ? h("button", { class: "iconbtn primary", "aria-label": "ساخت کاربر", onclick: () => createSheet() }, mic("plus")) : null));
+  out.push(h("div", { class: "searchbar" }, q));
   out.push(h("div", { class: "chips" }, chip("", "همه"), chip("soon", "رو به اتمام"), chip("ended", "تمام‌شده"), chip("online", "آنلاین"), chip("off", "خاموش")));
   const picking = M.pick !== null;
   out.push(h("div", { class: "row between small muted listhead" },
@@ -203,6 +249,7 @@ function usersView() {
   if (!M.list.length) out.push(h("div", { class: "card empty" }, h("p", {}, M.q || M.filter ? "کاربری با این شرط نیست." : "هنوز کاربری نساخته‌اید.")));
   out.push(h("div", { class: "ulist" }, M.list.map(userRow)));
   if (picking && M.pick.size) out.push(bulkBar());
+  else if (!picking && can("new")) out.push(h("button", { class: "fab2", onclick: () => { tap(); createSheet(); } }, mic("plus"), "ساخت کاربر"));
   return out;
 }
 
@@ -223,6 +270,7 @@ function userRow(c) {
     can("delete") ? h("button", { class: "iconbtn mini danger", "aria-label": "حذف", onclick: stop(() => confirmDelete([c.name])) }, mic("trash")) : null);
   return h("div", { class: `urow ${tone} ${c.enabled ? "" : "off"}`, role: "button", tabindex: "0", onclick: open },
     box,
+    picking ? null : h("span", { class: `u-av ${c.online ? "on" : ""}`, "aria-hidden": "true" }, (c.name || "?").slice(0, 1).toUpperCase()),
     h("div", { class: "u-main" },
       h("div", { class: "u-top" }, c.online ? h("span", { class: "dot live" }) : null, h("b", { class: "ltr" }, c.name), h("span", { class: `pill ${tone}` }, label)),
       h("div", { class: "u-bar", "aria-hidden": "true" }, h("i", { style: `--w:${c.total < 0 ? 0 : pct}%` })),
