@@ -875,3 +875,9 @@ body:has(.sheet-back) .chk2 { display: none; }
 .steps2 li { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: var(--r-row); border: 1px solid var(--card-line); background: var(--card-bg); font-size: 13.5px; line-height: 1.7; }
 .steps2 li i { flex: none; display: grid; place-items: center; inline-size: 26px; block-size: 26px; border-radius: 9px; font-style: normal; font-weight: 800; font-size: 13px; color: var(--on-ion); background: var(--btn-bg); }
 .todo2x { display: flex; align-items: center; justify-content: space-between; inline-size: 100%; margin-block: 6px; padding: 13px 14px; border-radius: var(--r-row); border: 1px solid var(--card-line); background: var(--card-bg); color: var(--text); font: inherit; cursor: pointer; }
+
+/* 2.122.1: found on a small phone and in the pale themes */
+.tile2 b { font-size: 18px; white-space: nowrap; }
+.prow-t small.prow-per { color: var(--ion); opacity: .9; }
+.qa2-b span { white-space: nowrap; }
+@media (max-width: 360px) { .tile2 b { font-size: 16px; } .hero2 { grid-template-columns: 112px minmax(0, 1fr); gap: 10px; padding: 14px; } .hero2 .ring { max-inline-size: 112px; } .hero2 .ring .num b { font-size: 24px; } }

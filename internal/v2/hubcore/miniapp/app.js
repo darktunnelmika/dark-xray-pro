@@ -661,14 +661,15 @@ function planRow(p, featured, pick) {
   const stars = p.price_stars > 0 && state.stars;
   const unl = p.plan === "unlimited";
   const vol = unl ? ["∞", "نامحدود"] : (() => { const t = size(p.gb * 2 ** 30).split(" "); return [t[0], t.slice(1).join(" ")]; })();
-  const meta = [daysLabel(p.days), p.max_ips ? `${num(p.max_ips)} دستگاه` : "", !unl && p.price > 0 && p.gb >= 1 ? `هر گیگ ${toman(Math.round(p.price / p.gb))}` : ""].filter(Boolean).join(" · ");
+  const meta = [daysLabel(p.days), p.max_ips ? `${num(p.max_ips)} دستگاه` : ""].filter(Boolean).join(" · ");
+  const per = !unl && p.price > 0 && p.gb >= 1 ? `هر گیگ ${toman(Math.round(p.price / p.gb))} تومان` : "";
   const plain = p.name && !/^[\d۰-۹\s.,٫]+(گیگ|GB|G)?$/i.test(p.name.trim());
   // In the shop a tap chooses the plan; with pick (the renew sheet) it buys.
   const on = !pick && SHOP.sel === p.id;
   return h("button", { class: `prow ${featured ? "featured" : ""} ${on ? "sel" : ""}`, "aria-pressed": String(on), onclick: () => { tap(); if (pick) pick(p); else { SHOP.sel = p.id; render(); } } },
     featured ? h("span", { class: "ribbon" }, "🔥 پرفروش‌ترین") : null,
     h("span", { class: "prow-v" }, h("b", {}, vol[0]), h("small", {}, vol[1])),
-    h("span", { class: "prow-t" }, h("b", {}, plain ? p.name : unl ? "حجم نامحدود" : `${vol[0]} ${vol[1]}`), h("small", {}, meta)),
+    h("span", { class: "prow-t" }, h("b", {}, plain ? p.name : unl ? "حجم نامحدود" : `${vol[0]} ${vol[1]}`), h("small", {}, meta), per ? h("small", { class: "prow-per" }, per) : null),
     h("span", { class: "prow-p" }, p.price ? [h("b", {}, toman(p.price)), h("small", {}, "تومان")] : stars ? [h("b", {}, `${num(p.price_stars)} ⭐`), h("small", {}, "استارز")] : [h("b", {}, "رایگان")]));
 }
 
@@ -1156,10 +1157,10 @@ function guideView() {
   const out = [h("div", { class: "section-title" }, "آموزش اتصال"), box];
   const qa = (label, ic, fn) => h("button", { class: "qa2-b", onclick: () => { tap(); fn(); } }, icon(IC[ic]), h("span", {}, label));
   out.push(h("div", { class: "section-title" }, "ابزارها"), h("div", { class: "qa2" },
-    qa("وضعیت سرورها", "globe", () => setTab("status")),
-    first ? qa("وصل نمی‌شوم", "chat", () => helpSheet(first)) : null,
+    qa("سرورها", "globe", () => setTab("status")),
+    first ? qa("وصل نشد؟", "shield", () => helpSheet(first)) : null,
     qa("پشتیبانی", "chat", () => (state.support ? open(state.support) : openBot())),
-    qa("راهنمای اپ", "gift", () => tour("shop", true))));
+    qa("راهنما", "gift", () => tour("shop", true))));
   const input = h("input", { placeholder: "https://…/sub/…", "aria-label": "لینک اشتراک دیگر", dir: "ltr" });
   out.push(h("div", { class: "card" },
     h("b", {}, "سرویس دیگری دارید؟"),
@@ -1515,7 +1516,7 @@ function onColor(a, b) {
     return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
   };
   const l = (lum(a) + lum(b || a)) / 2;
-  return l > 0.36 ? "#07130f" : "#ffffff";
+  return l > 0.3 ? "#07130f" : "#ffffff";
 }
 function applyLook(L) {
   const root = document.documentElement;
@@ -1530,6 +1531,11 @@ function applyLook(L) {
   if (!acc && brand && (L.accent === "brand" || (!L.accent && !L.theme))) acc = [brand, brand, "#fff"];
   if (acc) acc = [acc[0], acc[1], onColor(acc[0], acc[1])]; // text on the colour must stay readable
   if (acc) { st.setProperty("--ion", acc[0]); st.setProperty("--ion-2", acc[1]); st.setProperty("--on-ion", acc[2]); }
+  else {
+    // A theme's own colours: the same check, so no theme has pale text on a pale button.
+    const cs = getComputedStyle(root), a = cs.getPropertyValue("--ion").trim(), b2 = cs.getPropertyValue("--ion-2").trim();
+    if (/^#[0-9a-f]{6}$/i.test(a) && /^#[0-9a-f]{6}$/i.test(b2 || a)) st.setProperty("--on-ion", onColor(a, b2 || a));
+  }
   // Telegram's own bar and background follow the page.
   const bg = getComputedStyle(root).getPropertyValue("--bg").trim();
   if (tg && /^#[0-9a-f]{6}$/i.test(bg) && bg !== applyLook.bg) {
