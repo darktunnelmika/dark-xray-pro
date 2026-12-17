@@ -594,15 +594,31 @@ function services() {
   return out;
 }
 
+// connect is everything needed to get online on one sheet: the QR and the
+// link, the apps for this device with a one-tap import, the countries, and
+// the way to the step-by-step help.
 function connect(sv) {
+  let dev = guessDevice();
+  const open = (url) => { try { tg.openLink(url); } catch { location.href = url; } };
+  const box = h("div", { class: "conn2" });
+  const draw = () => {
+    const g = GUIDE[dev];
+    box.replaceChildren(
+      h("div", { class: "chips pick" }, Object.entries(GUIDE).map(([k, v]) => h("button", { class: `chip ${k === dev ? "on" : ""}`, onclick: () => { tap(); dev = k; draw(); } }, v.name))),
+      ...g.apps.map((a, i) => h("div", { class: "app2" },
+        h("span", { class: "app2-l", "aria-hidden": "true" }, a.name.slice(0, 1)),
+        h("div", { class: "app2-t" }, h("b", { class: "ltr" }, a.name), h("small", {}, i === 0 ? `پیشنهاد ما برای ${g.name}` : a.link ? "افزودن خودکار" : "با کپی لینک")),
+        btn("نصب", "ghost small", () => open(a.store)),
+        a.link ? btn("افزودن", i === 0 ? "primary small" : "small", () => open(a.link(sv.sub_url)), "link") : btn("کپی", "small", () => copy(sv.sub_url), "copy"))));
+  };
+  draw();
   const close = sheet(
-    h("h2", {}, "اتصال ", ltr(sv.email)),
-    h("p", { class: "muted" }, "QR را در v2rayNG، Hiddify، Streisand یا V2Box اسکن کنید، یا لینک را کپی کنید."),
-    h("div", { class: "qr-wrap" }, h("img", { class: "qr", src: new URL(sv.sub_url).pathname + "?qr=1", alt: "QR", width: "220", height: "220" })),
-    h("code", { class: "link" }, sv.sub_url),
-    h("div", { class: "row" },
-      btn("کپی لینک", "primary", () => copy(sv.sub_url), "copy"),
-      btn("باز کردن در Hiddify", "", () => { try { tg.openLink("hiddify://import/" + sv.sub_url); } catch { location.href = "hiddify://import/" + sv.sub_url; } })),
+    h("h2", {}, "اتصال"), h("p", { class: "muted small ltr" }, sv.email),
+    h("div", { class: "qr-wrap" }, h("img", { class: "qr", src: new URL(sv.sub_url).pathname + "?qr=1", alt: "QR", width: "200", height: "200" })),
+    h("div", { class: "link2" }, h("code", {}, sv.sub_url), btn("کپی", "primary small", () => copy(sv.sub_url), "copy")),
+    box,
+    btn("انتخاب کشورها", "block", () => serversSheet(sv), "globe"),
+    btn("آموزش قدم‌به‌قدم / وصل نمی‌شوم", "ghost block", () => helpSheet(sv), "chat"),
     btn("بستن", "ghost block", () => close()));
 }
 
@@ -637,17 +653,21 @@ function productCard(p, renewEmail, featured) {
     btn(renewEmail ? "تمدید با این پلن" : "خرید", "primary block", () => checkout(p, renewEmail), "bolt"));
 }
 
-// planTile: a plan in the shop's two-column grid; a tap anywhere buys it.
-function planTile(p, featured) {
+// planRow: a plan in the shop's list: its volume, what it is, the price of
+// each gigabyte and the price. A tap chooses it; the bar at the bottom buys.
+const SHOP = { sel: "", days: 0 };
+function daysLabel(d) { return d % 30 === 0 && d <= 360 ? `${num(d / 30)} ماهه` : `${num(d)} روزه`; }
+function planRow(p, featured) {
   const stars = p.price_stars > 0 && state.stars;
-  const vol = p.plan === "unlimited" ? "نامحدود" : size(p.gb * 2 ** 30);
-  return h("button", { class: `ptile ${featured ? "featured" : ""}`, onclick: () => { tap(); checkout(p, ""); } },
-    featured ? h("span", { class: "ribbon" }, "پیشنهاد ویژه") : null,
-    h("b", { class: "pt-vol" }, vol),
-    h("span", { class: "pt-meta" }, `${num(p.days)} روز${p.max_ips ? ` · ${num(p.max_ips)} دستگاه` : ""}`),
-    p.name && !p.name.includes(String(p.gb)) && !/[۰-۹]/.test(p.name) ? h("span", { class: "pt-name" }, p.name) : null,
-    h("span", { class: "pt-price" }, p.price ? [h("b", {}, toman(p.price)), h("small", {}, " تومان")] : stars ? [h("b", {}, `${num(p.price_stars)} ⭐`)] : [h("b", {}, "رایگان")]),
-    h("span", { class: "pt-buy" }, icon(IC.bolt), "خرید"));
+  const unl = p.plan === "unlimited";
+  const vol = unl ? ["∞", "نامحدود"] : (() => { const t = size(p.gb * 2 ** 30).split(" "); return [t[0], t.slice(1).join(" ")]; })();
+  const meta = [daysLabel(p.days), p.max_ips ? `${num(p.max_ips)} دستگاه` : "", !unl && p.price > 0 && p.gb >= 1 ? `هر گیگ ${toman(Math.round(p.price / p.gb))}` : ""].filter(Boolean).join(" · ");
+  const plain = p.name && !/^[\d۰-۹\s.,٫]+(گیگ|GB|G)?$/i.test(p.name.trim());
+  return h("button", { class: `prow ${featured ? "featured" : ""} ${SHOP.sel === p.id ? "sel" : ""}`, "aria-pressed": String(SHOP.sel === p.id), onclick: () => { tap(); SHOP.sel = p.id; render(); } },
+    featured ? h("span", { class: "ribbon" }, "🔥 پرفروش‌ترین") : null,
+    h("span", { class: "prow-v" }, h("b", {}, vol[0]), h("small", {}, vol[1])),
+    h("span", { class: "prow-t" }, h("b", {}, plain ? p.name : unl ? "حجم نامحدود" : `${vol[0]} ${vol[1]}`), h("small", {}, meta)),
+    h("span", { class: "prow-p" }, p.price ? [h("b", {}, toman(p.price)), h("small", {}, "تومان")] : stars ? [h("b", {}, `${num(p.price_stars)} ⭐`), h("small", {}, "استارز")] : [h("b", {}, "رایگان")]));
 }
 
 // checkout is the three-step purchase: the plan, a discount code, the payment.
@@ -1214,21 +1234,35 @@ function shop() {
     const out = [teaser, cc].filter(Boolean);
     return out.length ? out : [h("div", { class: "card empty" }, h("h2", {}, "فعلاً پلنی برای فروش نیست"), h("p", {}, "کمی بعد دوباره سر بزنید."))];
   }
-  const cats = [...new Set(state.products.map((p) => p.category || ""))];
   const out = [];
   if (promoTop) out.push(teaser);
   out.push(h("div", { class: "section-title" }, "پلن‌ها"));
   if (state.shop_text) out.push(h("div", { class: "card shop-text" }, state.shop_text));
-  // The ready plans first, two to a row; the middle-priced one is suggested.
-  const priced = state.products.filter((p) => p.price > 0).sort((a, b) => a.price - b.price);
+  // A filter by length when the plans differ in it.
+  const lens = [...new Set(state.products.map((p) => p.days))].sort((a, b) => a - b);
+  if (!lens.includes(SHOP.days)) SHOP.days = 0;
+  if (lens.length > 1) out.push(h("div", { class: "seg2", role: "tablist" }, [0, ...lens].map((d) => h("button", { class: SHOP.days === d ? "on" : "", role: "tab", onclick: () => { tap(); SHOP.days = d; render(); } }, d ? daysLabel(d) : "همه"))));
+  const shown = state.products.filter((p) => !SHOP.days || p.days === SHOP.days);
+  // The middle-priced plan is suggested, and chosen until the customer picks.
+  const priced = shown.filter((p) => p.price > 0).sort((a, b) => a.price - b.price);
   const feat = priced.length >= 3 ? priced[Math.floor(priced.length / 2)].id : "";
+  if (!shown.some((p) => p.id === SHOP.sel)) SHOP.sel = feat || (shown[0] && shown[0].id) || "";
+  const cats = [...new Set(shown.map((p) => p.category || ""))];
   for (const c of cats) {
     if (cats.length > 1) out.push(h("div", { class: "section-title sub" }, c || "سایر"));
-    out.push(h("div", { class: "pgrid" }, state.products.filter((p) => (p.category || "") === c).map((p) => planTile(p, p.id === feat))));
+    out.push(h("div", { class: "plist" }, shown.filter((p) => (p.category || "") === c).map((p) => planRow(p, p.id === feat))));
   }
   const cc = customCard();
   if (cc) out.push(cc);
   if (teaser && !promoTop) out.push(teaser);
+  const pick = shown.find((p) => p.id === SHOP.sel);
+  if (pick) {
+    const stars = pick.price_stars > 0 && state.stars;
+    out.push(h("div", { class: "chk2-space", "aria-hidden": "true" }), h("div", { class: "chk2" },
+      h("div", { class: "chk2-t" }, h("small", {}, `${pick.plan === "unlimited" ? "نامحدود" : size(pick.gb * 2 ** 30)} · ${daysLabel(pick.days)}`),
+        h("b", {}, pick.price ? [toman(pick.price), h("span", {}, " تومان")] : stars ? `${num(pick.price_stars)} ⭐` : "رایگان")),
+      btn("ادامهٔ خرید", "primary", () => checkout(pick, ""), "bolt")));
+  }
   return out;
 }
 
