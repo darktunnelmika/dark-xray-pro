@@ -59,6 +59,10 @@ const IC = {
   pause: "M8 5v14M16 5v14",
   play: "M7 4l13 8-13 8z",
   globe: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20",
+  home: "M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z",
+  chart: "M4 20V10M10 20V4M16 20v-7M22 20H2",
+  cal: "M3 9h18M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM8 3v4M16 3v4",
+  book: "M4 19V5a2 2 0 0 1 2-2h14v16H6a2 2 0 0 0-2 2zM4 21a2 2 0 0 0 2 2",
   link: "M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.5 1.5M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.5-1.5",
 };
 
@@ -441,31 +445,85 @@ function wheelSheet() {
 
 // skyCard: the "night sky" summary over the services — what is left in all
 // of them, the nearest end, and the two things people come for.
-function skyCard() {
+// homeHero is the top of the home page: the volume left in a ring with the
+// state of the service, the two things people come for (connect, copy the
+// link), the week's use next to when it ends, and four shortcuts.
+function homeHero() {
   const now = Date.now() / 1000;
   const live = state.services.filter((sv) => sv.status === "active");
   const list = live.length ? live : state.services;
   const unl = list.some((sv) => sv.total < 0);
   const total = list.reduce((a, sv) => a + (sv.total > 0 ? sv.total : 0), 0);
   const left = list.reduce((a, sv) => a + (sv.total > 0 ? Math.max(0, sv.total - sv.used) : 0), 0);
-  const pct = unl ? 100 : Math.round((left / Math.max(1, total)) * 100);
-  const ends = list.filter((sv) => sv.until > now).map((sv) => Math.ceil((sv.until - now) / 86400));
-  const soon = ends.length ? Math.min(...ends) : null;
+  const share = unl ? 1 : left / Math.max(1, total);
+  const pct = Math.round(share * 100);
+  const ending = list.filter((sv) => sv.until > now).sort((x, y) => x.until - y.until)[0];
+  const soon = ending ? Math.ceil((ending.until - now) / 86400) : null;
   const tone = !live.length || pct < 10 ? "bad" : pct < 25 || (soon !== null && soon <= 3) ? "warn" : "";
   const [big, unit] = unl ? ["∞", "نامحدود"] : (() => { const t = size(left).split(" "); return [t[0], t.slice(1).join(" ")]; })();
   const first = live[0] || state.services[0];
-  return h("div", { class: `sky ${tone}` },
-    h("i", { class: "sky-stars", "aria-hidden": "true" }), h("i", { class: "sky-aurora", "aria-hidden": "true" }),
-    h("div", { class: "sky-top" }, h("span", {}, live.length ? `${num(live.length)} سرویس فعال` : "سرویس فعالی ندارید"),
-      soon !== null ? h("span", { class: "sky-chip" }, soon <= 3 ? `⚠️ ${num(soon)} روز مانده` : `⏳ ${num(soon)} روز مانده`) : null),
-    h("div", { class: "sky-label" }, "حجم باقی‌مانده"),
-    h("div", { class: "sky-val" }, h("b", {}, big), h("span", {}, unit)),
-    unl ? null : h("div", { class: "sky-bar", role: "progressbar", "aria-valuenow": String(pct), "aria-valuemin": "0", "aria-valuemax": "100" }, h("i", { style: `--w:${pct}%` })),
-    unl ? null : h("div", { class: "sky-meta" }, h("span", {}, `${num(pct)}٪ مانده`), h("span", {}, `از ${size(total)}`)),
-    h("div", { class: "sky-actions three" },
-      first ? btn("اتصال", "glass", () => connect(first), "qr") : null,
-      first && state.products.length ? btn("تمدید", "glass", () => renew(first), "renew") : null,
-      state.products.length ? btn("خرید حجم", "light", () => setTab("shop"), "bolt") : null));
+  const online = live.some((sv) => sv.online);
+  const kv = (b, t) => h("div", {}, h("b", {}, b), h("span", {}, t));
+  const hero = h("div", { class: `hero2 ${tone}` },
+    h("i", { class: "hero2-glow", "aria-hidden": "true" }),
+    ring(share, big, unl ? "حجم نامحدود" : `${unit} مانده`, tone),
+    h("div", { class: "hero2-info" },
+      h("span", { class: `hero2-st ${live.length ? (online ? "on" : "") : "off"}` }, h("i", {}), !live.length ? "غیرفعال" : online ? "آنلاین" : "فعال"),
+      list.length > 1 ? h("h3", {}, `${num(live.length || list.length)} سرویس${live.length ? " فعال" : ""}`) : h("h3", { class: "ltr" }, first.email),
+      h("div", { class: "hero2-kv" },
+        soon !== null ? kv(`${num(soon)} روز`, "تا پایان") : first.until === 0 && first.days_on_use ? kv(`${num(first.days_on_use)} روز`, "از اولین اتصال") : kv("∞", "بدون انقضا"),
+        unl ? null : kv(`${num(pct)}٪`, `از ${size(total)}`))));
+  const out = [hero, h("div", { class: "hero2-cta" },
+    btn("اتصال و QR", "primary", () => connect(first), "qr"),
+    btn("کپی لینک", "", () => copy(first.sub_url), "copy"))];
+
+  // The week's use, and whether the volume lasts until the end.
+  const week = [0, 0, 0, 0, 0, 0, 0];
+  let hasDays = false;
+  for (const sv of list) if (sv.days && sv.days.length) { hasDays = true; sv.days.slice(-7).forEach((d, i) => { week[i] += d; }); }
+  const used7 = week.reduce((a, b) => a + b, 0), top = Math.max(1, ...week);
+  const tiles = [];
+  if (hasDays) tiles.push(h("div", { class: "card tile2" },
+    h("small", {}, icon(IC.chart), "مصرف ۷ روز"), h("b", {}, size(used7)),
+    h("div", { class: "tile2-bars", "aria-hidden": "true" }, week.map((d, i) => h("i", { class: i >= 5 ? "on" : "", style: `--h:${Math.max(6, Math.round((d / top) * 100))}%` })))));
+  let note = "";
+  if (!unl && used7 > 0 && live.length) {
+    const lasts = Math.floor(left / (used7 / 7));
+    if (soon !== null) note = lasts >= soon ? "با این مصرف، حجم تا آخر می‌رسد ✓" : `با این مصرف، حجم حدود ${num(Math.max(1, lasts))} روز دیگر تمام می‌شود`;
+    else note = `با این مصرف، حجم حدود ${num(Math.max(1, lasts))} روز دیگر تمام می‌شود`;
+  }
+  const short = !unl && used7 > 0 && live.length && soon !== null && Math.floor(left / (used7 / 7)) < soon;
+  tiles.push(h("div", { class: `card tile2 ${short ? "warn" : ""}` },
+    h("small", {}, icon(IC.cal), "پایان سرویس"),
+    h("b", {}, ending ? date(ending.until) : first.until === 0 && first.days_on_use ? "با اولین اتصال" : first.until > 0 ? "تمام شده" : "بدون انقضا"),
+    note ? h("em", {}, note) : null));
+  out.push(h("div", { class: `bento2 ${tiles.length === 1 ? "one" : ""}` }, tiles));
+
+  const open = (url) => { try { tg.openLink(url); } catch { location.href = url; } };
+  const qa = (label, ic, fn) => h("button", { class: "qa2-b", onclick: () => { tap(); fn(); } }, icon(IC[ic]), h("span", {}, label));
+  out.push(h("div", { class: "qa2" },
+    state.products.length ? qa("تمدید", "renew", () => renew(first)) : null,
+    state.products.length ? qa("خرید حجم", "bolt", () => setTab("shop")) : null,
+    qa("آموزش", "book", () => helpSheet(first)),
+    qa("پشتیبانی", "chat", () => (state.support ? open(state.support) : openBot()))));
+  const strip = serversStrip();
+  if (strip) out.push(strip);
+  return out;
+}
+
+// serversStrip: the servers and whether each is up, read once (GET status);
+// a touch opens the live page.
+const HS = { data: null, asked: false };
+function serversStrip() {
+  if (!HS.asked) {
+    HS.asked = true;
+    api("GET", "status").then((d) => { HS.data = d; if (tab === "services") render(); }).catch(() => {});
+  }
+  const list = (HS.data && HS.data.servers) || [];
+  if (!list.length) return null;
+  return h("div", { class: "srv2", role: "button", tabindex: "0", onclick: () => { tap(); setTab("status"); } },
+    h("div", { class: "srv2-head" }, h("b", {}, "سرورها"), h("span", {}, list.every((x) => x.up) ? `همهٔ ${num(list.length)} سرور پایدار ‹` : "وضعیت زنده ‹")),
+    h("div", { class: "srv2-row" }, list.map((x) => h("span", { class: `srv2-c ${x.up ? "" : "upg"}` }, h("i", {}), `${x.flag} ${x.name}`))));
 }
 
 // hubCards: my panels that run in their own bots; here only their volume,
@@ -517,7 +575,7 @@ function services() {
   const L = curLook();
   const order = (L.home && L.home.length ? L.home : HOME_DEFAULT).filter((x) => x.on).map((x) => x.id);
   const part = {
-    sky: () => (has ? [skyCard()] : []),
+    sky: () => (has ? homeHero() : []),
     services: () => (has ? [h("div", { class: "section-title" }, "سرویس‌های من"), h("div", { class: "svc-list" }, state.services.map(serviceRow))] : []),
     wheel: () => [wheelCard()],
     history: () => ordersPart(false),
@@ -1098,7 +1156,10 @@ function layoutTabs() {
   for (const b of tabs.querySelectorAll("button[data-tab]")) have[b.dataset.tab] = b;
   const make = (id, label, d, cls) => {
     const b = have[id] || (have[id] = h("button", { "data-tab": id }, icon(d), h("span", {}, label)));
+    const sp = b.querySelector("span:not(.mid-ic)"); if (sp && sp.textContent !== label) sp.textContent = label;
+    cls = ""; // the bar is a floating pill: no raised button in the middle any more
     b.className = cls || "";
+    b.setAttribute("aria-label", label);
     const ic = b.querySelector(".mid-ic");
     if (cls === "mid" && !ic) { const sv = b.querySelector("svg"); b.prepend(h("span", { class: "mid-ic" }, sv)); }
     if (cls !== "mid" && ic) { ic.replaceWith(ic.querySelector("svg")); }
@@ -1119,7 +1180,7 @@ function layoutTabs() {
   } else if ((curLook().tabs || []).length) {
     // The store's own bar: its buttons in its order, one of them big.
     const L = curLook();
-    const T = { services: ["سرویس من", IC.shield], shop: ["خرید", IC.bolt], wallet: ["کیف پول", IC.wallet], guide: ["راهنما", TAB_GUIDE],
+    const T = { services: ["خانه", IC.home], shop: ["فروشگاه", IC.bolt], wallet: ["کیف پول", IC.wallet], guide: ["راهنما", TAB_GUIDE],
       status: ["سرورها", "M3 12h4l3-8 4 16 3-8h4"], panel: ["نمایندگی", IC.users] };
     order = L.tabs.filter((id) => T[id] && (id !== "panel" || (panelSale && panelSale.on))).map((id) => {
       const b = make(id, T[id][0], T[id][1], id === L.mid ? "mid" : "");
@@ -1128,8 +1189,8 @@ function layoutTabs() {
     });
     if (role.manage) order.push(make("manage", "مدیریت", "M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z"));
   } else {
-    const shopB = make("shop", "خرید", IC.bolt, "mid");
-    const svc = make("services", "سرویس من", IC.shield);
+    const shopB = make("shop", "فروشگاه", IC.bolt);
+    const svc = make("services", "خانه", IC.home);
     const wal = make("wallet", "کیف پول", "M3 7h18v13H3zM3 7l3-4h12l3 4M16 13.5h2");
     const others = [wal];
     if (panelSale && panelSale.on) {
@@ -1139,7 +1200,7 @@ function layoutTabs() {
     }
     if (role.manage) others.push(make("manage", "مدیریت", "M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z"));
     if (others.length < 3) others.push(make("guide", "راهنما", TAB_GUIDE));
-    order = [svc, others[0], shopB, ...others.slice(1)];
+    order = [svc, shopB, ...others];
   }
   tabs.replaceChildren(...order);
   tabs.classList.toggle("has-mid", order.some((b) => b.classList.contains("mid")));
@@ -1398,6 +1459,16 @@ function curLook() {
   if (tab === "manage" && typeof M === "object" && M.view === "look" && lookPreview) return lookPreview;
   return storeLook();
 }
+// onColor is the text colour for a button filled with a..b: dark on light
+// colours (yellow, mint), white on dark ones.
+function onColor(a, b) {
+  const lum = (hex) => {
+    const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  };
+  const l = (lum(a) + lum(b || a)) / 2;
+  return l > 0.36 ? "#07130f" : "#ffffff";
+}
 function applyLook(L) {
   const root = document.documentElement;
   for (const c of [...root.classList]) if (c.startsWith("th-")) root.classList.remove(c);
@@ -1409,6 +1480,7 @@ function applyLook(L) {
   const brand = /^#[0-9a-f]{6}$/i.test(L.brand || "") ? L.brand : "";
   // The shop's own colour: when asked for, or on the default theme with no other.
   if (!acc && brand && (L.accent === "brand" || (!L.accent && !L.theme))) acc = [brand, brand, "#fff"];
+  if (acc) acc = [acc[0], acc[1], onColor(acc[0], acc[1])]; // text on the colour must stay readable
   if (acc) { st.setProperty("--ion", acc[0]); st.setProperty("--ion-2", acc[1]); st.setProperty("--on-ion", acc[2]); }
   // Telegram's own bar and background follow the page.
   const bg = getComputedStyle(root).getPropertyValue("--bg").trim();

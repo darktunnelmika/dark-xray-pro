@@ -747,3 +747,59 @@ svg.st-map { display: block; inline-size: 100%; block-size: auto; margin-block: 
 .link-tile:active { transform: scale(.98); }
 .link-tile span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .link-ic { inline-size: 34px; block-size: 34px; flex: none; border-radius: calc(var(--r-btn) - 2px); display: grid; place-items: center; color: var(--ion); background: color-mix(in oklab, var(--ion) 14%, transparent); }
+
+/* ---------- the 2.113 home: ring hero, week and end tiles, shortcuts, servers ---------- */
+.hero2 { position: relative; overflow: hidden; isolation: isolate; display: grid; grid-template-columns: 128px minmax(0, 1fr); gap: 14px; align-items: center; padding: 16px; border-radius: var(--r-hero); color: #fff;
+  background: var(--hero-bg); border: 1px solid var(--hero-line); box-shadow: var(--hero-shadow, 0 18px 40px rgb(0 0 0 / .35)); }
+.hero2-glow { position: absolute; z-index: -1; inline-size: 190px; aspect-ratio: 1; inset-block-start: -70px; inset-inline-start: -50px; border-radius: 50%; background: var(--ion); filter: blur(60px); opacity: .28; }
+.hero2.warn .hero2-glow { background: #f59e0b; } .hero2.bad .hero2-glow { background: #f43f5e; }
+.hero2 .ring { max-inline-size: 128px; }
+.hero2 .ring circle { stroke-width: 7; }
+.hero2 .ring .track { stroke: rgb(255 255 255 / .12); }
+.hero2 .ring .val { stroke: var(--hero-ring, var(--ion)); filter: drop-shadow(0 0 6px color-mix(in oklab, var(--hero-ring, var(--ion)) 60%, transparent)); }
+.hero2 .ring.warn .val { stroke: #fbbf24; } .hero2 .ring.bad .val { stroke: #fb7185; }
+.hero2 .ring .num b { font-size: 28px; font-weight: 900; line-height: 1.1; }
+.hero2 .ring .num small { color: rgb(255 255 255 / .7); font-size: 11px; }
+.hero2-info { min-inline-size: 0; display: grid; gap: 6px; justify-items: start; }
+.hero2-st { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 99px; font-size: 12px; font-weight: 700; background: rgb(255 255 255 / .1); border: 1px solid rgb(255 255 255 / .12); }
+.hero2-st i { inline-size: 7px; block-size: 7px; border-radius: 50%; background: rgb(255 255 255 / .55); }
+.hero2-st.on i { background: #34f5a6; box-shadow: 0 0 8px #34f5a6; animation: pulse 1.8s infinite; }
+.hero2-st.off i { background: #fb7185; }
+.hero2-info h3 { margin: 2px 0 0; font-size: 16px; font-weight: 800; max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hero2-kv { display: flex; gap: 16px; }
+.hero2-kv b { display: block; font-size: 15px; font-weight: 800; } .hero2-kv span { font-size: 11px; color: rgb(255 255 255 / .65); }
+.hero2-cta { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 8px; }
+.hero2-cta .btn { min-block-size: 50px; font-size: 15px; font-weight: 800; border-radius: calc(var(--r-btn) + 3px); white-space: nowrap; }
+.bento2 { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 10px; } .bento2.one { grid-template-columns: minmax(0, 1fr); }
+.tile2 { padding: 13px 14px; border-radius: var(--r-tile); display: grid; gap: 3px; align-content: start; }
+.tile2 small { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
+.tile2 small svg { inline-size: 15px; block-size: 15px; color: var(--ion); }
+.tile2 b { font-size: 20px; font-weight: 800; letter-spacing: -.01em; }
+.tile2 em { font-style: normal; font-size: 11.5px; line-height: 1.6; color: var(--muted); }
+.tile2.warn em { color: var(--warn); } .tile2.warn { border-color: color-mix(in oklab, var(--warn) 40%, var(--card-line)); }
+.tile2-bars { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; align-items: end; block-size: 40px; margin-block-start: 6px; }
+.tile2-bars i { block-size: var(--h); border-radius: 5px 5px 2px 2px; background: var(--surface-2); }
+.tile2-bars i.on { background: linear-gradient(to top, var(--ion-2), var(--ion)); }
+.qa2 { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
+.qa2-b { display: grid; justify-items: center; gap: 6px; padding: 12px 4px 10px; border-radius: var(--r-tile); border: 1px solid var(--card-line); background: var(--card-bg); color: var(--text); font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; box-shadow: var(--card-shadow); -webkit-backdrop-filter: var(--card-blur); backdrop-filter: var(--card-blur); }
+.qa2-b svg { inline-size: 22px; block-size: 22px; color: var(--ion); }
+.qa2-b:active { transform: scale(.96); }
+.srv2 { display: grid; gap: 8px; cursor: pointer; }
+.srv2-head { display: flex; align-items: baseline; justify-content: space-between; margin-inline: 2px; }
+.srv2-head b { font-size: 15px; font-weight: 800; } .srv2-head span { font-size: 12px; color: var(--ion); }
+.srv2-row { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin-inline: -14px; padding-inline: 14px; } .srv2-row::-webkit-scrollbar { display: none; }
+.srv2-c { flex: none; display: inline-flex; align-items: center; gap: 7px; padding: 8px 12px; border-radius: 14px; border: 1px solid var(--card-line); background: var(--card-bg); font-size: 12.5px; white-space: nowrap; }
+.srv2-c i { inline-size: 7px; block-size: 7px; border-radius: 50%; background: var(--good); box-shadow: 0 0 7px var(--good); } .srv2-c.upg i { background: var(--upg); box-shadow: 0 0 7px var(--upg); }
+.th-sunset .hero2, .th-blossom .hero2 { --hero-ring: #fff; }
+
+/* ---------- the bottom bar: a floating pill; the open tab carries its name ---------- */
+.tabs { inset-inline: auto; left: 50%; transform: translateX(-50%); display: flex; grid-auto-flow: unset; gap: 3px; padding: 6px; inline-size: max-content; max-inline-size: calc(100% - 16px); border-radius: 26px; box-shadow: 0 16px 40px rgb(0 0 0 / .45); }
+.tabs button { display: flex; align-items: center; gap: 7px; padding: 11px 13px; border-radius: 20px; font-size: 13px; }
+.tabs button > span { display: none; }
+.tabs button[aria-current="page"] { color: var(--on-ion); background: var(--btn-bg); box-shadow: var(--btn-glow); padding-inline: 15px; }
+.tabs button[aria-current="page"] > span { display: inline; overflow: visible; max-inline-size: none; }
+.tabs .tab-badge { inset-block-start: 2px; inset-inline-start: 24px; }
+.tabs.tabs-preview { left: auto; transform: none; margin-inline: auto; }
+.tabs.tabs-preview button:first-child { color: var(--on-ion); background: var(--btn-bg); }
+.tabs.tabs-preview button:first-child > span { display: inline; }
+@media (max-width: 350px) { .tabs button { padding-inline: 10px; } }
