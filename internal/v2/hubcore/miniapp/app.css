@@ -869,3 +869,9 @@ body:has(.sheet-back) .chk2 { display: none; }
 .amt2 b { font-size: 17px; font-weight: 800; } .amt2 small { font-size: 11px; color: var(--muted); }
 .amt2.on { border-color: var(--ion); box-shadow: 0 0 0 1px var(--ion); } .amt2:active { transform: scale(.97); }
 .sheet .plist { margin-block: 8px; }
+
+/* ---------- the 2.121 guide ---------- */
+.steps2 { list-style: none; margin: 2px 0; padding: 0; display: grid; gap: 7px; }
+.steps2 li { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: var(--r-row); border: 1px solid var(--card-line); background: var(--card-bg); font-size: 13.5px; line-height: 1.7; }
+.steps2 li i { flex: none; display: grid; place-items: center; inline-size: 26px; block-size: 26px; border-radius: 9px; font-style: normal; font-weight: 800; font-size: 13px; color: var(--on-ion); background: var(--btn-bg); }
+.todo2x { display: flex; align-items: center; justify-content: space-between; inline-size: 100%; margin-block: 6px; padding: 13px 14px; border-radius: var(--r-row); border: 1px solid var(--card-line); background: var(--card-bg); color: var(--text); font: inherit; cursor: pointer; }

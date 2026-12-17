@@ -1134,36 +1134,42 @@ function buyPanel(p) {
 // ---------- guide: connecting, support and the tour ----------
 function guideView() {
   let dev = guessDevice();
-  const box = h("div", {});
+  const box = h("div", { class: "conn2" });
   const open = (url) => { try { tg.openLink(url); } catch { location.href = url; } };
+  const first = state.services.find((sv) => sv.status === "active") || state.services[0];
   const draw = () => {
     const g = GUIDE[dev];
-    box.replaceChildren(h("div", { class: "chips" }, Object.entries(GUIDE).map(([k, v]) => h("button", { class: `chip ${k === dev ? "on" : ""}`, onclick: () => { dev = k; draw(); } }, v.name))),
-      ...g.apps.map((a) => h("div", { class: "lrow2" }, h("b", {}, a.name), btn("دانلود", "", () => open(a.store), "link"))),
-      h("ol", { class: "steps" }, g.steps.map((t) => h("li", {}, t))));
+    box.replaceChildren(
+      h("div", { class: "seg2", role: "tablist" }, Object.entries(GUIDE).map(([k, v]) => h("button", { class: k === dev ? "on" : "", role: "tab", onclick: () => { tap(); dev = k; draw(); } }, v.name))),
+      ...g.apps.map((a, i) => h("div", { class: "app2" },
+        h("span", { class: "app2-l", "aria-hidden": "true" }, a.name.slice(0, 1)),
+        h("div", { class: "app2-t" }, h("b", { class: "ltr" }, a.name), h("small", {}, i === 0 ? `پیشنهاد ما برای ${g.name}` : "جایگزین")),
+        btn("نصب", i === 0 ? "primary small" : "small", () => open(a.store), "link"))),
+      h("ol", { class: "steps2" }, g.steps.map((t, i) => h("li", {}, h("i", {}, num(i + 1)), h("span", {}, t)))),
+      first ? btn(state.services.length > 1 ? "اتصال یکی از سرویس‌ها" : "اتصال سرویس من", "primary block", () => (state.services.length > 1 ? pick() : connect(first)), "qr") : null);
   };
+  // With several services, choose which one to connect.
+  const pick = () => { const close = sheet(h("h2", {}, "کدام سرویس؟"),
+    ...state.services.slice(0, 12).map((sv) => h("button", { class: "todo2x", onclick: () => { close(); connect(sv); } }, ltr(sv.email), h("span", { "aria-hidden": "true" }, "‹"))),
+    btn("بستن", "ghost block", () => close())); };
   draw();
-  const out = [h("div", { class: "section-title" }, "آموزش اتصال"), h("div", { class: "card" }, box)];
-  if (state.services.length) {
-    out.push(h("div", { class: "section-title" }, "اتصال یکی از سرویس‌ها"),
-      h("div", { class: "card" }, h("p", { class: "muted small" }, "با این دکمه‌ها لینک سرویس مستقیم به برنامه اضافه می‌شود:"),
-        ...state.services.slice(0, 6).map((sv) => h("div", { class: "lrow2" }, ltr(sv.email), btn("آموزش و اتصال", "primary", () => helpSheet(sv), "link")))));
-  }
+  const out = [h("div", { class: "section-title" }, "آموزش اتصال"), box];
+  const qa = (label, ic, fn) => h("button", { class: "qa2-b", onclick: () => { tap(); fn(); } }, icon(IC[ic]), h("span", {}, label));
+  out.push(h("div", { class: "section-title" }, "ابزارها"), h("div", { class: "qa2" },
+    qa("وضعیت سرورها", "globe", () => setTab("status")),
+    first ? qa("وصل نمی‌شوم", "chat", () => helpSheet(first)) : null,
+    qa("پشتیبانی", "chat", () => (state.support ? open(state.support) : openBot())),
+    qa("راهنمای اپ", "gift", () => tour("shop", true))));
   const input = h("input", { placeholder: "https://…/sub/…", "aria-label": "لینک اشتراک دیگر", dir: "ltr" });
-  out.push(h("div", { class: "section-title" }, "ابزارها"),
-    h("div", { class: "card" },
-      btn("وضعیت زندهٔ سرورها", "block", () => setTab("status"), "globe"),
-      h("p", { class: "muted small" }, "سرویس دیگری دارید؟ لینک اشتراکش را بگذارید تا اینجا دیده شود:"),
-      h("div", { class: "field" }, input, btn("اتصال", "", () => link(input.value), "link"))));
-  out.push(h("div", { class: "section-title" }, "پشتیبانی"),
-    h("div", { class: "card" }, h("p", { class: "muted small" }, "سؤال یا مشکلی دارید؟ پیامتان مستقیم به پشتیبانی می‌رسد و جواب در ربات می‌آید."),
-      state.support ? btn("پیام به پشتیبانی", "primary block", () => open(state.support), "chat") : btn("پیام به پشتیبانی در ربات", "primary block", openBot, "chat"),
-      btn("راهنمای استفاده از مینی‌اپ", "ghost block", () => tour("shop", true), "gift")),
-    h("div", { class: "section-title" }, "سؤال‌های رایج"),
+  out.push(h("div", { class: "card" },
+    h("b", {}, "سرویس دیگری دارید؟"),
+    h("p", { class: "muted small" }, "لینک اشتراکش را بگذارید تا اینجا دیده شود:"),
+    h("div", { class: "field" }, input, btn("افزودن", "", () => link(input.value), "link"))));
+  out.push(h("div", { class: "section-title" }, "سؤال‌های رایج"),
     h("div", { class: "card faq" },
       ...[["یک سرویس روی چند دستگاه کار می‌کند؟", "بله، تا سقفی که روی پلن نوشته شده. اگر سقف ندارد، محدودیتی نیست."],
-        ["حجم یا روزم تمام شد، چه کنم؟", "در «سرویس‌ها» روی سرویس بزنید و «تمدید» را انتخاب کنید؛ لینک عوض نمی‌شود."],
-        ["سرورها کار نمی‌کنند؟", "در برنامه اشتراک را به‌روز کنید و سرور دیگری را امتحان کنید. اگر درست نشد، از «آموزش و اتصال» به پشتیبانی خبر بدهید."]]
+        ["حجم یا روزم تمام شد، چه کنم؟", "در «خانه» دکمهٔ «تمدید» را بزنید؛ لینک عوض نمی‌شود."],
+        ["سرورها کار نمی‌کنند؟", "در برنامه اشتراک را به‌روز کنید و سرور دیگری را امتحان کنید. اگر درست نشد، «وصل نمی‌شوم» را بزنید تا به پشتیبانی خبر بدهیم."]]
         .map(([q, a]) => h("details", {}, h("summary", {}, q), h("p", { class: "muted" }, a)))));
   return out;
 }

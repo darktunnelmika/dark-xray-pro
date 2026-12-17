@@ -361,3 +361,9 @@ body:has(.sheet-back) .fab2 { display: none; }
 .srow.kid { margin-inline-start: 22px; inline-size: calc(100% - 22px); }
 .srow-v { flex: none; display: grid; justify-items: end; line-height: 1.3; } .srow-v b { font-size: 15px; font-weight: 800; } .srow-v small { font-size: 10.5px; color: var(--muted); }
 .srow-v.bad b { color: var(--bad); }
+
+/* ---------- 2.121: every management row and tile on the theme's card ---------- */
+.urow { border-radius: var(--r-row); border-color: var(--card-line); background: var(--card-bg); }
+.kpi { border-radius: var(--r-tile); border-color: var(--card-line); background: var(--card-bg); }
+.iconbtn { border-radius: var(--r-btn); }
+.mhead { border-radius: var(--r-tile); }
