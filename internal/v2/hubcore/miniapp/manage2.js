@@ -219,26 +219,37 @@ function sellersView() {
     out.push(subPlansCard());
   }
   if (!d.sellers.length) out.push(h("div", { class: "card empty" }, h("p", {}, owner ? "هنوز نماینده‌ای نیست." : "هنوز زیرمجموعه‌ای ندارید. با «لینک دعوت» یا دکمهٔ + بسازید.")));
-  const rowOf = (x, kid) => h("button", { class: `urow ${x.enabled ? "" : "off"} ${kid ? "kid" : ""}`, onclick: () => sellerSheet(x) },
+  // A reseller: its initials, name and marks, what it has and sells, and on
+  // the far side what it owes (in red) or its credit.
+  const rowOf = (x, kid) => h("button", { class: `urow srow ${x.enabled ? "" : "off"} ${kid ? "kid" : ""}`, onclick: () => sellerSheet(x) },
+    h("span", { class: "u-av", "aria-hidden": "true" }, (x.name || x.id || "?").slice(0, 2).toUpperCase()),
     h("div", { class: "u-main" },
-      h("div", { class: "u-top" }, h("b", {}, (kid ? "└ " : "") + (x.name || x.id)), h("span", { class: "ltr muted small" }, x.id),
+      h("div", { class: "u-top" }, h("b", {}, x.name || x.id),
         x.special ? h("span", { class: "pill good" }, `⭐ ${num(x.sold || 0)} پنل`) : null,
-        x.on_credit ? h("span", { class: `pill ${x.balance > 0 ? "bad" : ""}` }, x.balance > 0 ? `💳 −${toman(x.balance)}` : "💳 اعتباری") : null,
+        x.on_credit ? h("span", { class: "pill" }, "💳 اعتباری") : null,
         x.enabled ? null : h("span", { class: "pill" }, "خاموش")),
-      h("div", { class: "u-meta" }, h("span", {}, `اعتبار: ${size(x.credit)}${x.units ? ` · ${num(x.units)} واحد` : ""}`), h("span", {}, `${num(x.clients)} کاربر`), x.month ? h("span", {}, `این ماه ${size(x.month)}`) : null)));
+      h("div", { class: "u-meta" }, h("span", { class: "ltr" }, x.id), h("span", {}, `${num(x.clients)} کاربر`), x.month ? h("span", {}, `این ماه ${size(x.month)}`) : null)),
+    x.on_credit && x.balance > 0
+      ? h("div", { class: "srow-v bad" }, h("b", {}, `−${shortToman(x.balance)[0]}`), h("small", {}, shortToman(x.balance)[1]))
+      : h("div", { class: "srow-v" }, h("b", {}, size(x.credit).split(" ")[0]), h("small", {}, `${size(x.credit).split(" ").slice(1).join(" ")} اعتبار`)));
   if (!owner || !d.sellers.some((x) => x.tab)) {
     out.push(h("div", { class: "ulist" }, d.sellers.map((x) => rowOf(x))));
     return out;
   }
   // The owner's resellers in four lists; under each special reseller the
   // panels it sold.
-  const tabs = [["normal", "🗂 قدیمی و اعتباری"], ["special", "⭐ ویژه‌ها"], ["api", "🔌 API"], ["bot", "🛒 ربات اصلی"]];
+  const tabs = [["normal", "اعتباری و قدیمی"], ["special", "ویژه"], ["api", "API"], ["bot", "ربات اصلی"]];
   M2.rtab = M2.rtab || "normal";
   const count = (t) => d.sellers.filter((x) => x.tab === t).length;
   const owed = d.sellers.reduce((a, x) => a + (x.on_credit && x.balance > 0 ? x.balance : 0), 0);
-  if (owed) out.push(h("div", { class: "card row between" }, h("div", {}, h("div", { class: "muted small" }, "بدهی کل نماینده‌های اعتباری"), h("b", { class: "bad-t" }, `${toman(owed)} تومان`)),
-    btn("گزارش", "", () => mSet("report"), "chart")));
-  out.push(h("div", { class: "chips dk-chips" }, tabs.map(([t, label]) => h("button", { class: `chip ${M2.rtab === t ? "on" : ""}`, onclick: () => { M2.rtab = t; render(); } }, label, h("b", { class: "dk-n muted-n" }, num(count(t)))))));
+  const over = d.sellers.filter((x) => x.on_credit && x.balance > 0).length;
+  const month = d.sellers.reduce((a, x) => a + (x.month || 0), 0);
+  const k = (label, val, sub, tone, fn) => h(fn ? "button" : "div", { class: `card k3c ${tone || ""}`, onclick: fn || null }, h("small", {}, label), h("b", {}, val), sub ? h("em", {}, sub) : null);
+  out.push(h("div", { class: "k3" },
+    k("فروش این ماه", size(month).split(" ")[0], size(month).split(" ").slice(1).join(" ")),
+    k("جمع بدهی", owed ? shortToman(owed)[0] : "۰", owed ? shortToman(owed)[1] : "تسویه", owed ? "warn" : "", () => mSet("report")),
+    k("بدهکار", num(over), "نماینده", over ? "warn" : "")));
+  out.push(h("div", { class: "seg2", role: "tablist" }, tabs.map(([t, label]) => h("button", { class: M2.rtab === t ? "on" : "", role: "tab", onclick: () => { tap(); M2.rtab = t; render(); } }, `${label} ${num(count(t))}`))));
   const list = d.sellers.filter((x) => x.tab === M2.rtab)
     .sort((a, b) => (b.balance || 0) - (a.balance || 0) || (b.month || 0) - (a.month || 0));
   if (!list.length) out.push(h("div", { class: "card empty" }, h("p", {}, "کسی در این دسته نیست.")));
@@ -248,6 +259,7 @@ function sellersView() {
     if (x.special) for (const k of d.sellers.filter((y) => y.under === x.id)) rows.push(rowOf(k, true));
   }
   out.push(h("div", { class: "ulist" }, rows));
+  out.push(h("button", { class: "fab2", onclick: () => { tap(); mSet("report"); } }, mic("chart"), "گزارش فروش"));
   return out;
 }
 
