@@ -1,0 +1,100 @@
+package tgbot
+
+import (
+	"context"
+	"embed"
+	"strings"
+)
+
+// A bot's skin goes with its store's theme (theme:<seller>, the same choice
+// as the Mini App's): the emoji in front of the buttons, the line under the
+// store's name, the squares of the volume bar and a banner over the menu.
+// Telegram draws the chat itself, so a skin is made of these, not colours.
+// The words of a button never change, so the keyboard still finds its
+// action (keyboardAction drops the emoji).
+
+//go:embed banners/*.jpg
+var skinBanners embed.FS
+
+type skin struct {
+	pre, post string            // around the store's name
+	sep       string            // the line under the greeting ("" = the usual one)
+	bar       [4]string         // full, low (under a quarter), last (under a tenth), empty
+	icons     map[string]string // a button's leading emoji → this skin's
+	plain     bool              // no emoji in front of buttons at all
+	banner    string            // file under banners/ ("" = none)
+}
+
+var skins = map[string]skin{
+	"": {pre: "✨ "},
+	"blossom": {pre: "🌸 ", post: " 🌸", sep: "· · ୨୧ · · · · ୨୧ · ·", bar: [4]string{"🩷", "💛", "❤️", "🤍"}, banner: "blossom.jpg",
+		icons: map[string]string{"🛍": "💖", "🎁": "🎀", "📦": "🌸", "👛": "👛", "🎡": "🎠", "👤": "🦋", "🌐": "🌷", "📚": "💫",
+			"💬": "💌", "🤝": "👑", "📱": "🦄", "🔄": "💞", "🎟": "🍬", "👥": "💝", "🔗": "🎐", "➕": "🌼", "💼": "👑"}},
+	"cyber": {pre: "🟣 ", post: " 🟣", sep: "━━━━━━━━━━━━━━", bar: [4]string{"🟪", "🟨", "🟥", "⬛"}, banner: "cyber.jpg",
+		icons: map[string]string{"🛍": "🚀", "🎁": "🎮", "📦": "🔋", "👤": "👾", "🌐": "🛰", "📚": "💡", "💬": "🎧", "📱": "🕹", "🔄": "♻️", "➕": "⚡️", "👥": "🤖"}},
+	"royal": {pre: "👑 ", sep: "◆ ─────────── ◆", bar: [4]string{"🟨", "🟧", "🟥", "⬛"}, banner: "royal.jpg",
+		icons: map[string]string{"🛍": "💎", "🎁": "🎩", "📦": "🗂", "👤": "🤵", "🌐": "🏛", "📚": "📜", "💬": "🛎", "📱": "👑", "🔄": "🔁", "🤝": "🏆", "👥": "🥂"}},
+	"minimal": {sep: "──────────────", bar: [4]string{"●", "●", "●", "○"}, plain: true},
+	"aurora": {pre: "🌌 ", sep: "✦ ･ ｡ ✧ ･ ✦ ･ ｡ ✧ ･ ✦", bar: [4]string{"🟦", "🟨", "🟥", "⬛"}, banner: "aurora.jpg",
+		icons: map[string]string{"🛍": "🪐", "🎁": "✨", "📦": "🌠", "👤": "🧑‍🚀", "🌐": "🌍", "📚": "🔭", "💬": "📡", "📱": "🌌", "🔄": "🌀", "👥": "💫"}},
+	"sunset": {pre: "🌅 ", sep: "〰〰〰〰〰〰〰〰〰〰", bar: [4]string{"🟧", "🟨", "🟥", "⬜"}, banner: "sunset.jpg",
+		icons: map[string]string{"🛍": "🌴", "🎁": "🍹", "📦": "🧳", "👤": "😎", "🌐": "🗺", "📚": "🧭", "💬": "🔥", "📱": "🌞", "🔄": "🔆", "👥": "🏝"}},
+	"ocean": {pre: "🌊 ", sep: "〰〰〰〰〰〰〰〰〰〰", bar: [4]string{"🟦", "🟨", "🟥", "⬜"}, banner: "ocean.jpg",
+		icons: map[string]string{"🛍": "🐳", "🎁": "🐚", "📦": "💧", "👤": "🐬", "🌐": "🧭", "📚": "⚓️", "💬": "🛟", "📱": "🌊", "👥": "🐠"}},
+}
+
+// skinName is this bot's theme; one with no skin of its own (the first
+// colour themes) wears the usual one.
+func (b *Bot) skinName(ctx context.Context) string {
+	t := b.Store.Setting(ctx, "theme:"+b.Seller)
+	if _, ok := skins[t]; !ok {
+		return ""
+	}
+	return t
+}
+
+func (b *Bot) skin(ctx context.Context) skin { return skins[b.skinName(ctx)] }
+
+// label puts the skin's emoji in front of a button's words.
+func (k skin) label(label string) string {
+	if k.plain {
+		if words := strings.TrimLeftFunc(label, func(r rune) bool { return r > 0x2000 || r == ' ' || r == '️' }); words != "" {
+			return words
+		}
+		return label
+	}
+	for from, to := range k.icons {
+		if rest, ok := strings.CutPrefix(label, from); ok {
+			return to + strings.TrimPrefix(rest, "️")
+		}
+	}
+	return label
+}
+
+// title is the store's name as the first line of the menu.
+func (k skin) title(brand string) string { return k.pre + "<b>" + esc(brand) + "</b>" + k.post }
+
+// line is the divider under the greeting.
+func (k skin) line() string {
+	if k.sep != "" {
+		return k.sep
+	}
+	return line
+}
+
+// paint redraws the usual volume bar in the skin's squares.
+func (k skin) paint(bar string) string {
+	if k.bar[0] == "" {
+		return bar
+	}
+	return strings.NewReplacer("🟩", k.bar[0], "🟨", k.bar[1], "🟥", k.bar[2], "⬜", k.bar[3]).Replace(bar)
+}
+
+// skinBanner is the skin's picture for the top of the menu (nil = none).
+func (k skin) bannerJPG() []byte {
+	if k.banner == "" {
+		return nil
+	}
+	img, _ := skinBanners.ReadFile("banners/" + k.banner)
+	return img
+}

@@ -1358,7 +1358,10 @@ const LOOK_THEMES = [
   ["minimal", "مینیمال", "ساده و تمیز، بی‌نور"],
   ["sunset", "غروب", "نارنجی تا صورتی، گرم"],
   ["blossom", "دخترونه", "صورتی و یاسی با قلب"],
+  ["ocean", "اقیانوس", "آبی و فیروزه‌ای، آرام"],
 ];
+// How the bot's menu draws a service (applook.go BotLayout).
+const BOT_LAYOUTS = [["", "قاب‌دار"], ["card", "کارتی"], ["compact", "فشرده"]];
 const LOOK_MODES = [["auto", "مثل تلگرام مشتری"], ["dark", "همیشه تیره"], ["light", "همیشه روشن"]];
 const LOOK_ACCENTS = [["", "رنگ خود تم"], ["brand", "رنگ برند"], ["teal", "فیروزه‌ای"], ["emerald", "زمردی"], ["rose", "صورتی"], ["coral", "مرجانی"], ["violet", "بنفش"], ["amber", "کهربایی"]];
 const LOOK_TABS = { services: ["سرویس من", "shield"], shop: ["خرید", "bolt"], wallet: ["کیف پول", "wallet"], guide: ["راهنما", null], status: ["وضعیت سرورها", null, "سرورها"], panel: ["نمایندگی", "users"] };
@@ -1375,7 +1378,7 @@ function lookDraftOf(d) {
   if (LEGACY_COLORS.includes(theme)) { if (!accent) accent = theme; theme = ""; }
   const auto = !(lk.tabs && lk.tabs.length);
   const on = auto ? lookAutoTabs(d) : lk.tabs.slice();
-  return { theme, mode: lk.mode || "auto", accent, brand: d.brand_accent || "", auto, mid: auto ? "shop" : lk.mid || "",
+  return { theme, bot_layout: lk.bot_layout || "", mode: lk.mode || "auto", accent, brand: d.brand_accent || "", auto, mid: auto ? "shop" : lk.mid || "",
     tabRows: [...on.map((id) => ({ id, on: true })), ...Object.keys(LOOK_TABS).filter((id) => !on.includes(id)).map((id) => ({ id, on: false }))],
     home: (lk.home && lk.home.length ? lk.home : HOME_DEFAULT).map((x) => ({ ...x })), links: (lk.links || []).map((x) => ({ ...x })) };
 }
@@ -1459,6 +1462,13 @@ function lookView() {
     h("div", { class: "tp-grid" }, LOOK_THEMES.map(([k, name, vibe]) => h("button", { class: `tp ${D.theme === k ? "on" : ""}`, "aria-pressed": D.theme === k ? "true" : "false",
       onclick: () => { D.theme = k; tap(); redo(); } }, tpPhone(k), h("b", {}, name), h("small", { class: "muted" }, vibe)))));
 
+  out.push(h("div", { class: "card lk-card" },
+    h("b", {}, "ربات هم همین تم را می‌پوشد"),
+    h("p", { class: "muted small" }, "ایموجی دکمه‌ها، نوار حجم، خط زیر اسم فروشگاه و بنر بالای منوی ربات با تم عوض می‌شود. اگر بنر خودتان را گذاشته باشید، همان می‌ماند."),
+    h("b", {}, "قالب پیام منوی ربات"),
+    h("div", { class: "chips" }, BOT_LAYOUTS.map(([k, label]) => h("button", { class: `chip ${D.bot_layout === k ? "on" : ""}`, onclick: () => { D.bot_layout = k; tap(); redo(); } }, label))),
+    h("p", { class: "muted small" }, D.bot_layout === "card" ? "هر سرویس باز و زیر یک خط، با نوار حجم." : D.bot_layout === "compact" ? "هر سرویس فقط یک خط؛ کوتاه‌ترین منو." : "هر سرویس داخل یک قاب، با نوار حجم.")));
+
   // Light or dark, and the colour.
   const chipRow = (list, cur, set, sw) => h("div", { class: "chips" }, list.map(([k, label]) => h("button", { class: `chip ${cur === k ? "on" : ""}`, onclick: () => { set(k); tap(); redo(); } },
     sw ? sw(k) : null, label)));
@@ -1517,7 +1527,7 @@ function lookView() {
   // Save, or start again from the default look.
   const save = btn("ذخیره و اعمال برای مشتری‌ها", "primary block big", async () => {
     save.disabled = true;
-    const body = { theme: D.theme, look: { mode: D.mode, accent: D.accent, tabs: D.auto ? [] : D.tabRows.filter((x) => x.on).map((x) => x.id), mid: D.auto ? "" : D.mid,
+    const body = { theme: D.theme, look: { bot_layout: D.bot_layout, mode: D.mode, accent: D.accent, tabs: D.auto ? [] : D.tabRows.filter((x) => x.on).map((x) => x.id), mid: D.auto ? "" : D.mid,
       home: D.home, links: D.links.filter((l) => l.title.trim() || l.url.trim()) } };
     try {
       await api("POST", "m/look", body);

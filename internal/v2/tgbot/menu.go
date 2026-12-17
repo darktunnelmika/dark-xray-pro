@@ -35,36 +35,12 @@ func sizeShort(n int64) string {
 
 // leftBar shows what is left in coloured squares: green, then yellow under
 // a quarter, red under a tenth.
-// blossomIcons is the "blossom" (دخترونه) theme's emoji for the bot's
-// buttons and lines: the built-in emoji in front of a label is swapped, the
-// words stay (keyboardAction drops the emoji anyway).
-var blossomIcons = map[string]string{
-	"🛍": "💖", "🎁": "🎀", "📦": "🌸", "👛": "👛", "🎡": "🎠", "👤": "🦋", "🌐": "🌷", "📚": "💫",
-	"💬": "💌", "🤝": "👑", "📱": "🦄", "🔄": "💞", "🎟": "🍬", "👥": "💝", "🔗": "🎐", "➕": "🌼", "💼": "👑",
-}
-
 // blossom reports whether this bot wears the "blossom" theme.
-func (b *Bot) blossom(ctx context.Context) bool {
-	return b.Store.Setting(ctx, "theme:"+b.Seller) == "blossom"
-}
+func (b *Bot) blossom(ctx context.Context) bool { return b.skinName(ctx) == "blossom" }
 
-// blossomLabel swaps a label's leading emoji for its "blossom" one.
-func blossomLabel(label string) string {
-	for from, to := range blossomIcons {
-		if rest, ok := strings.CutPrefix(label, from); ok {
-			return to + rest
-		}
-	}
-	return label
-}
-
-// leftBarFor draws the volume bar; in "blossom", in hearts.
+// leftBarFor draws the volume bar in the bot's skin (skin.go).
 func (b *Bot) leftBarFor(ctx context.Context, left float64) string {
-	bar := leftBar(left)
-	if !b.blossom(ctx) {
-		return bar
-	}
-	return strings.NewReplacer("🟩", "🩷", "🟨", "💛", "🟥", "❤️", "⬜", "🤍").Replace(bar)
+	return b.skin(ctx).paint(leftBar(left))
 }
 
 func leftBar(left float64) string {
@@ -209,12 +185,11 @@ const menuLines = 6 // services listed one per line before the rest are counted
 
 func (b *Bot) menu(ctx context.Context, chat int64) {
 	var sb strings.Builder
+	sk := b.skin(ctx)
+	layout := b.Store.AppLookFor(ctx, b.Seller).BotLayout
+	line := sk.line()
 	if brand := b.brandTitle(ctx); brand != "" {
-		if b.blossom(ctx) {
-			sb.WriteString("🌸 <b>" + esc(brand) + "</b> 🌸\n")
-		} else {
-			sb.WriteString("✨ <b>" + esc(brand) + "</b>\n")
-		}
+		sb.WriteString(sk.title(brand) + "\n")
 	}
 	emails, _ := b.clients(ctx, chat)
 	var views []hubcore.ClientView
@@ -236,14 +211,31 @@ func (b *Bot) menu(ctx context.Context, chat int64) {
 		sb.WriteString(line + "\n" + b.menuSummary(views) + "\n")
 	}
 	var ended []string
-	if len(views) <= 2 {
-		// One or two services: a full card each.
-		for _, c := range views {
+	if len(views) <= 2 && layout != "compact" {
+		// One or two services: a full card each, in a frame, or (the "card"
+		// layout) open under a line.
+		for i, c := range views {
 			card, end := b.menuCard(ctx, c, len(views) > 1)
 			if end {
 				ended = append(ended, c.Email)
 			}
-			sb.WriteString("<blockquote>" + card + "</blockquote>\n")
+			if layout == "card" {
+				if i > 0 {
+					sb.WriteString(line + "\n")
+				}
+				sb.WriteString(card + "\n")
+			} else {
+				sb.WriteString("<blockquote>" + card + "</blockquote>\n")
+			}
+		}
+	} else if len(views) <= 2 {
+		// The "compact" layout: a line for each service, nothing more.
+		for _, c := range views {
+			l, end := b.menuLine(ctx, c)
+			if end {
+				ended = append(ended, c.Email)
+			}
+			sb.WriteString(l + "\n")
 		}
 	} else {
 		// Several: one line each, the ones that need renewing first.
@@ -325,8 +317,13 @@ func (b *Bot) sendMenu(ctx context.Context, chat int64, text string, kb *Keyboar
 		}
 		name = "banner.jpg"
 		save = func(id string) { b.Store.SetBotBannerFileID(ctx, b.Seller, id) }
+	} else if th := b.skinName(ctx); th != "" && b.skin(ctx).bannerJPG() != nil {
+		// The skin's own picture, for the main bot and resellers alike.
+		key := "tg_skinb:" + b.Seller + ":" + th
+		img, name, id = b.skin(ctx).bannerJPG(), th+".jpg", b.Store.Setting(ctx, key)
+		save = func(id string) { _ = b.Store.SetSetting(ctx, key, id) }
 	} else {
-		if b.Seller != "" || len(bannerJPG) == 0 {
+		if b.Seller != "" || len(bannerJPG) == 0 || th != "" {
 			b.send(ctx, chat, text, kb)
 			return
 		}
@@ -482,11 +479,10 @@ func (b *Bot) menuKB(ctx context.Context, chat int64, services int, ended []stri
 		add("more", cbBtn("➕ بیشتر", "more"), false)
 	}
 	rows := layoutMenu(list, look)
-	if b.blossom(ctx) {
-		for _, r := range rows {
-			for i := range r {
-				r[i].Text = blossomLabel(r[i].Text)
-			}
+	sk := b.skin(ctx)
+	for _, r := range rows {
+		for i := range r {
+			r[i].Text = sk.label(r[i].Text)
 		}
 	}
 	if b.Owners[chat] {

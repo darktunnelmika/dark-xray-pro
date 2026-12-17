@@ -833,3 +833,27 @@ body:has(.sheet-back) .chk2 { display: none; }
 .app2-l { flex: none; display: grid; place-items: center; inline-size: 38px; block-size: 38px; border-radius: 12px; background: var(--surface-2); color: var(--ion); font-weight: 800; font-size: 15px; }
 .app2-t { flex: 1; min-inline-size: 0; display: grid; line-height: 1.4; } .app2-t b { font-size: 14px; } .app2-t small { font-size: 11px; color: var(--muted); }
 .app2 .btn { flex: none; }
+
+/* اقیانوس — ocean: deep blue to turquoise, calm */
+.th-ocean {
+  --ion: #38bdf8; --ion-2: #2dd4bf; --ember: #7dd3fc; --on-ion: #03131c;
+  --bg: #031521; --surface: #082436; --surface-2: #0c3047; --line: rgb(255 255 255 / .09);
+  --text: #eaf6ff; --muted: #8db4cc; --good: #2dd4bf;
+  --page-bg: radial-gradient(95% 45% at 50% -8%, rgb(56 189 248 / .38), transparent 70%), radial-gradient(80% 45% at 0% 105%, rgb(45 212 191 / .30), transparent 70%);
+  --card-bg: rgb(255 255 255 / .05); --card-line: rgb(125 211 252 / .16); --card-blur: blur(14px) saturate(140%);
+  --card-shadow: inset 0 1px 0 rgb(255 255 255 / .06), 0 8px 22px rgb(0 20 40 / .35);
+  --r-card: 22px; --r-row: 18px; --r-tile: 20px; --r-btn: 16px; --r-hero: 28px; --r-tab: 26px;
+  --hero-bg: radial-gradient(120% 60% at 50% 125%, rgb(45 212 191 / .75), transparent 60%), radial-gradient(90% 80% at 90% -20%, rgb(56 189 248 / .7), transparent 62%), #0a3a5c;
+  --hero-line: rgb(186 230 253 / .22); --hero-shadow: 0 20px 44px rgb(2 40 70 / .6), inset 0 1px 0 rgb(255 255 255 / .14);
+  --tab-bg: rgb(4 28 44 / .78);
+}
+.th-ocean .hero2 { --hero-ring: #fff; }
+.th-ocean.light, .light .th-ocean {
+  --ion: #0284c7; --ion-2: #0d9488; --ember: #0ea5e9; --on-ion: #fff;
+  --bg: #eaf6fb; --surface: #ffffff; --surface-2: #e6f3f9; --line: rgb(20 80 120 / .12);
+  --text: #08283a; --muted: #4f7388; --good: #0d9488;
+  --page-bg: radial-gradient(95% 45% at 50% -8%, rgb(56 189 248 / .30), transparent 70%), radial-gradient(80% 45% at 0% 105%, rgb(45 212 191 / .22), transparent 70%);
+  --card-bg: rgb(255 255 255 / .72); --card-line: rgb(255 255 255 / .9);
+  --card-shadow: 0 1px 2px rgb(10 60 90 / .06), 0 8px 24px rgb(10 60 90 / .08);
+  --tab-bg: rgb(255 255 255 / .8);
+}

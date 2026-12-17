@@ -21,6 +21,9 @@ type AppLook struct {
 	Mid    string        `json:"mid"`    // the big middle button, one of Tabs ("" = none)
 	Home   []LookSection `json:"home"`   // every home section, in order
 	Links  []LookLink    `json:"links"`  // buttons to the shop's channel, support, site...
+	// BotLayout is how the bot's menu draws a service: "" in a frame, card
+	// (open, under a line) or compact (one line each).
+	BotLayout string `json:"bot_layout"`
 }
 
 type LookSection struct {
@@ -37,7 +40,7 @@ type LookLink struct {
 // themes, kept for stores that chose them: each is the default look in that
 // colour.
 var lookThemes = map[string]bool{"": true, "teal": true, "emerald": true, "rose": true, "coral": true,
-	"blossom": true, "aurora": true, "royal": true, "cyber": true, "minimal": true, "sunset": true}
+	"blossom": true, "aurora": true, "royal": true, "cyber": true, "minimal": true, "sunset": true, "ocean": true}
 
 var lookAccents = map[string]bool{"": true, "brand": true, "teal": true, "emerald": true, "rose": true, "coral": true, "violet": true, "amber": true}
 
@@ -88,6 +91,11 @@ func normLook(l AppLook) (AppLook, error) {
 	case "dark", "light":
 	default:
 		return l, lookErr("حالت روشن/تیره نامعتبر است.")
+	}
+	switch l.BotLayout {
+	case "", "card", "compact":
+	default:
+		return l, lookErr("قالب پیام ربات نامعتبر است.")
 	}
 	if !lookAccents[l.Accent] {
 		return l, lookErr("رنگ نامعتبر است.")
