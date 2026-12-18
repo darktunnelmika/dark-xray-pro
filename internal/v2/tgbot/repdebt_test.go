@@ -34,7 +34,7 @@ func TestCreditResellerPaysDebtInBot(t *testing.T) {
 	if err := s.SetRepFinMode(ctx, "credy", "credit"); err != nil {
 		t.Fatal(err)
 	}
-	today := time.Now().UTC().Format("2006-01-02")
+	today := time.Now().In(time.FixedZone("Asia/Tehran", 12600)).Format("2006-01-02")
 	if err := s.PutRepPrice(ctx, "credy", today, 700_000); err != nil {
 		t.Fatal(err)
 	}

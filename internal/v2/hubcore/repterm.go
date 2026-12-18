@@ -8,7 +8,6 @@ import (
 	"log"
 	"net/http"
 	"strconv"
-	"time"
 )
 
 // Reseller panels with a term (monthly reseller-ship): a panel can run until
@@ -188,7 +187,7 @@ func termNote(old, until int64) string {
 		if u == 0 {
 			return "none"
 		}
-		return time.Unix(u, 0).UTC().Format("2006-01-02")
+		return panelDayUnix(u)
 	}
 	return "term: " + day(old) + " → " + day(until)
 }
@@ -209,7 +208,7 @@ func repStopQ(ctx context.Context, q interface {
 		return nil
 	}
 	if until > 0 && until <= now {
-		return fmt.Errorf("%w: the panel's term ended on %s; renew it to sell again", ErrPolicy, time.Unix(until, 0).UTC().Format("2006-01-02"))
+		return fmt.Errorf("%w: the panel's term ended on %s; renew it to sell again", ErrPolicy, panelDayUnix(until))
 	}
 	if parent != "" {
 		if q.QueryRowContext(ctx, `SELECT term_until FROM reps WHERE id=?`, parent).Scan(&until) == nil && until > 0 && until <= now {
@@ -254,7 +253,7 @@ func repTermTick(ctx context.Context, s *Store) {
 	}
 	rows.Close()
 	now := s.now().Unix()
-	date := func(u int64) string { return time.Unix(u, 0).UTC().Format("2006-01-02") }
+	date := func(u int64) string { return panelDayUnix(u) }
 	for _, d := range list {
 		stage := d.told
 		left := d.until - now

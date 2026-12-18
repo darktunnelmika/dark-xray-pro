@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
-	"time"
 
 	qrcode "github.com/skip2/go-qrcode"
 )
@@ -118,7 +117,7 @@ FROM clients c LEFT JOIN client_usage cu ON cu.email=c.email WHERE c.email=?`, e
 			days = 0
 		}
 		d.DaysText, d.DaysUnit = fmt.Sprint(days), T["days"]
-		d.ExpiresText = time.Unix(exp, 0).UTC().Format("2006-01-02")
+		d.ExpiresText = panelDayUnix(exp)
 	case c.DurationSeconds > 0:
 		d.DaysText, d.DaysUnit = fmt.Sprint(c.DurationSeconds/86400), T["dayunit"]
 		d.ExpiresText = T["notstarted"]

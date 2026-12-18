@@ -127,7 +127,7 @@ func TestInboundLimitsAndBranding(t *testing.T) {
 	if err := s.SetInboundLimits(ctx, "de-vless", 1000, 0); err != nil {
 		t.Fatal(err)
 	}
-	day := now.UTC().Format("2006-01-02")
+	day := panelDay(now)
 	if _, err := s.db.Exec(`INSERT INTO inbound_traffic(tag,day,up,down) VALUES('de-vless',?,400,700)`, day); err != nil {
 		t.Fatal(err)
 	}

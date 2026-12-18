@@ -127,10 +127,10 @@ WHERE c.email IN (SELECT ci.email FROM client_inbounds ci JOIN inbound_routes r 
 // Prune bounds history: daily rows older than keepDays and old events.
 func (s *Store) Prune(ctx context.Context, keepDays int) error {
 	cut := s.now().AddDate(0, 0, -keepDays)
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM usage_daily WHERE day < ?`, cut.UTC().Format("2006-01-02")); err != nil {
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM usage_daily WHERE day < ?`, panelDay(cut)); err != nil {
 		return err
 	}
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM outbound_traffic WHERE day < ?`, cut.UTC().Format("2006-01-02")); err != nil {
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM outbound_traffic WHERE day < ?`, panelDay(cut)); err != nil {
 		return err
 	}
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM ip_log WHERE last_unix < ?`, s.now().Add(-30*24*time.Hour).Unix()); err != nil {

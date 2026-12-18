@@ -98,7 +98,7 @@ func (s *Store) TenantNodeTraffic(ctx context.Context, tenant string, days int) 
 	if days <= 0 || days > 400 {
 		days = 30
 	}
-	cut := s.now().AddDate(0, 0, -days+1).UTC().Format("2006-01-02")
+	cut := panelDay(panelTime(s.now()).AddDate(0, 0, -days+1))
 	rows, err := s.ro.QueryContext(ctx, `SELECT u.day,u.node_id,SUM(u.up),SUM(u.down) FROM clients c JOIN usage_daily u ON u.email=c.email
 WHERE c.rep_id=? AND u.day>=? GROUP BY u.day,u.node_id ORDER BY u.day,u.node_id`, "~"+tenant, cut)
 	if err != nil {

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log"
 	"sync"
-	"time"
 
 	"github.com/darktunnelmika/dark-xray-pro/internal/v2/wire"
 )
@@ -229,7 +228,7 @@ func (s *Store) applyUsageChunk(ctx context.Context, nodeID string, b wire.Usage
 		return 0, false, err
 	}
 	defer tx.Rollback()
-	day := time.Unix(ts, 0).UTC().Format("2006-01-02")
+	day := panelDayUnix(ts)
 	nT, nO := int64(len(b.Traffic)), int64(len(b.Online))
 	end := min(done+usageChunk, nT+nO)
 	last := done >= nT+nO

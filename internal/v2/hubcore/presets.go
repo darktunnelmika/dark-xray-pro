@@ -421,7 +421,7 @@ func (s *Store) Overview(ctx context.Context) (Overview, error) {
 	if o.OnlineShops, err = s.ShopsOnline(ctx); err != nil {
 		return o, err
 	}
-	day := now.UTC().Format("2006-01-02")
+	day := panelDay(now)
 	err = s.ro.QueryRowContext(ctx, `SELECT COALESCE(SUM(up+down),0) FROM usage_daily WHERE day=?`, day).Scan(&o.TrafficToday)
 	return o, err
 }
@@ -464,7 +464,7 @@ func (s *Store) Inbounds(ctx context.Context) ([]InboundView, error) {
 (SELECT COALESCE(SUM(up+down),0) FROM inbound_traffic t WHERE t.tag IN (i.tag, i.tag||'__t')),
 (SELECT COALESCE(group_concat(node_id),'') FROM (SELECT node_id FROM inbound_routes r WHERE r.tag=i.tag ORDER BY node_id)),
 i.cap_bytes,i.cap_base,i.ends_unix,i.speed_kbps
-FROM inbounds i ORDER BY i.tag`, s.now().UTC().Format("2006-01-02"))
+FROM inbounds i ORDER BY i.tag`, panelDay(s.now()))
 	if err != nil {
 		return nil, err
 	}

@@ -171,7 +171,7 @@ func TestPasarGuardFullUserAPI(t *testing.T) {
 	}
 
 	// Usage per day.
-	day := now.UTC().Format("2006-01-02")
+	day := panelDay(now)
 	_, _ = s.db.Exec(`INSERT INTO usage_daily(email,node_id,day,up,down) VALUES('usr1','de-1',?,100,200)`, day)
 	_, out := c.obj("GET", "/api/user/usr1/usage", tok, nil)
 	series, _ := out["stats"].(map[string]any)["-1"].([]any)

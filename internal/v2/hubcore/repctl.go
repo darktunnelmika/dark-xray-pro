@@ -347,7 +347,7 @@ func (s *Store) ClientDailyUsage(ctx context.Context, email string, days int) ([
 	if days <= 0 || days > 90 {
 		days = 30
 	}
-	today := s.now().UTC()
+	today := panelTime(s.now())
 	from := today.AddDate(0, 0, -(days - 1)).Format("2006-01-02")
 	rows, err := s.ro.QueryContext(ctx, `SELECT day,SUM(up),SUM(down) FROM usage_daily WHERE email=? AND day>=? GROUP BY day`, email, from)
 	if err != nil {

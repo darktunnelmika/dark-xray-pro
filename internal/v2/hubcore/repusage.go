@@ -537,7 +537,7 @@ FROM reps WHERE usage_billing=1 OR usage_unlogged>0 OR id IN (SELECT rep_id FROM
 	rows.Close()
 	now := s.now()
 	for _, r := range list {
-		if r.unlogged > 0 && (now.Unix()-r.logged >= 3600 || time.Unix(r.logged, 0).UTC().YearDay() != now.UTC().YearDay() || !r.usage) {
+		if r.unlogged > 0 && (now.Unix()-r.logged >= 3600 || panelDayUnix(r.logged) != panelDay(now) || !r.usage) {
 			s.logRepUsage(ctx, r.id, r.unlogged, now.Unix())
 		}
 		if !r.usage {

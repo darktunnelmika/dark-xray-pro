@@ -38,7 +38,7 @@ func TestDailyCapLimitsNodes(t *testing.T) {
 	if limit("bob") != 300 || limit("alice") != 1000 {
 		t.Fatalf("capped: bob %d alice %d", limit("bob"), limit("alice"))
 	}
-	day := now.UTC().Format("2006-01-02")
+	day := panelDay(now)
 	if _, err := s.db.Exec(`INSERT INTO usage_daily(email,node_id,day,up,down) VALUES('bob','de-1',?,100,250)`, day); err != nil {
 		t.Fatal(err)
 	}

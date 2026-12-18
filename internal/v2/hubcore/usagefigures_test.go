@@ -56,7 +56,7 @@ func TestUsageResellerFigures(t *testing.T) {
 
 	// Today's traffic of a client deleted since: in the daily series, as
 	// recorded when it was used (seller_usage_daily).
-	today := s.now().UTC().Format("2006-01-02")
+	today := panelDay(s.now())
 	if _, err := s.db.ExecContext(ctx, `INSERT INTO seller_usage_daily(seller,node_id,day,bytes) VALUES('u1','n1',?,?)`, today, int64(2)<<30); err != nil {
 		t.Fatal(err)
 	}

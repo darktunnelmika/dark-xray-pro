@@ -13,7 +13,7 @@ func TestSystemOnlineNodeTraffic(t *testing.T) {
 	if si.Version != HubVersion || si.Cores == 0 || si.DBSize == 0 {
 		t.Fatalf("%+v", si)
 	}
-	day := now.UTC().Format("2006-01-02")
+	day := panelDay(now)
 	if _, err := s.db.Exec(`INSERT INTO online(email,node_id,ips,seen_unix) VALUES('alice','de-1','["1.2.3.4"]',?),('bob','de-1','[]',?)`, now.Unix(), now.Unix()-3600); err != nil {
 		t.Fatal(err)
 	}

@@ -10,7 +10,7 @@ import (
 // limits the nodes already get: a capped client's RemainingBytes is never
 // more than what is left of today's cap, so a node blocks it when the day's
 // share is used and lets it in again when the next day starts. Days follow
-// the usage records (UTC; the new day starts at 03:30 Tehran time).
+// the usage records (Tehran days; the new day starts at Tehran midnight).
 
 func (s *Store) ensureDailyCapSchema() error {
 	return s.addColumn("clients", "daily_cap_bytes", "INTEGER NOT NULL DEFAULT 0")
@@ -20,7 +20,7 @@ func (s *Store) ensureDailyCapSchema() error {
 const MaxDailyCapGB = 10000
 
 // usageDay is today's key in usage_daily.
-func (s *Store) usageDay() string { return s.now().UTC().Format("2006-01-02") }
+func (s *Store) usageDay() string { return panelDay(s.now()) }
 
 // SetDailyCap sets a client's daily cap in bytes (0 removes it).
 func (s *Store) SetDailyCap(ctx context.Context, email string, bytes int64) error {

@@ -483,7 +483,7 @@ func (s *Store) SiteStats(ctx context.Context, days int) (SiteStats, error) {
 	s.flushSiteViews(ctx)
 	st := SiteStats{Days: days}
 	since := s.now().Add(-time.Duration(days) * 24 * time.Hour)
-	fromDay := since.UTC().Format("2006-01-02")
+	fromDay := panelDay(since)
 	rows, err := s.ro.QueryContext(ctx, `SELECT day,views FROM site_views WHERE day>=? ORDER BY day`, fromDay)
 	if err != nil {
 		return st, err
@@ -509,7 +509,7 @@ WHERE r.status='approved' AND r.unix>=w.first_unix AND r.unix>=?`, since.Unix())
 
 // countSiteView adds one page view (written to the database every minute).
 func (s *Store) countSiteView() {
-	day := s.now().UTC().Format("2006-01-02")
+	day := panelDay(s.now())
 	s.site.Lock()
 	if s.site.views == nil {
 		s.site.views = map[string]int64{}

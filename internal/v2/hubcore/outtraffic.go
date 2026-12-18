@@ -31,8 +31,8 @@ func (s *Store) OutboundTraffic(ctx context.Context, days int) ([]OutboundTraffi
 	if days <= 0 || days > 400 {
 		days = 30
 	}
-	today := s.now().UTC().Format("2006-01-02")
-	since := s.now().UTC().AddDate(0, 0, -days+1).Format("2006-01-02")
+	today := panelDay(s.now())
+	since := panelDay(panelTime(s.now()).AddDate(0, 0, -days+1))
 	rows, err := s.ro.QueryContext(ctx, `SELECT tag,node_id,SUM(up+down),SUM(CASE WHEN day=? THEN up+down ELSE 0 END)
 FROM outbound_traffic WHERE day>=? GROUP BY tag,node_id ORDER BY tag`, today, since)
 	if err != nil {

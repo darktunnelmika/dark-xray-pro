@@ -7,7 +7,6 @@ import (
 	"io"
 	"strconv"
 	"strings"
-	"time"
 )
 
 // Client export/import keeps identity: UUID, secret and subscription token
@@ -100,7 +99,7 @@ func (s *Store) WriteClientsCSV(ctx context.Context, w io.Writer, base string) e
 		if u <= 0 {
 			return ""
 		}
-		return time.Unix(u, 0).UTC().Format("2006-01-02")
+		return panelDayUnix(u)
 	}
 	now := s.now().Unix()
 	for _, c := range list {

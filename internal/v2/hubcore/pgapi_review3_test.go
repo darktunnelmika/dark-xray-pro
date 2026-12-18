@@ -200,7 +200,7 @@ func TestPasarGuardReviewThreeAPI(t *testing.T) {
 	}
 	// Node numbers agree between /api/nodes and the usage charts.
 	_, _ = s.CreateNode(ctx, "aa-2", "A")
-	_, _ = s.db.Exec(`INSERT INTO usage_daily(email,node_id,day,up,down) VALUES('alice','aa-2',?,100,0)`, now.UTC().Format("2006-01-02"))
+	_, _ = s.db.Exec(`INSERT INTO usage_daily(email,node_id,day,up,down) VALUES('alice','aa-2',?,100,0)`, panelDay(now))
 	_, nodes := c.call("GET", "/api/nodes", tok, nil)
 	var aaID any
 	for _, n := range nodes.([]any) {
@@ -416,7 +416,7 @@ func TestPasarGuardReviewFour(t *testing.T) {
 	}
 	o, _ := s.EnablePGAPI(ctx, "")
 	otok := c.login("mirza", o.Password)
-	_, _ = s.db.Exec(`INSERT INTO usage_daily(email,node_id,day,up,down) VALUES('alice','de-1',?,100,300)`, now.UTC().Format("2006-01-02"))
+	_, _ = s.db.Exec(`INSERT INTO usage_daily(email,node_id,day,up,down) VALUES('alice','de-1',?,100,300)`, panelDay(now))
 	code, node := c.obj("GET", "/api/node/1", otok, nil)
 	if code != 200 || node["name"] != "Germany" || node["uplink"].(float64) != 100 || node["downlink"].(float64) != 300 || node["usage_coefficient"].(float64) != 1 {
 		t.Fatalf("node %d %v", code, node)

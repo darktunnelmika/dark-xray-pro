@@ -1,4 +1,19 @@
 // Dark Xray Pro panel (v2). No framework, no build step.
+
+// Times show on Tehran's clock, the panel's, whatever the browser's zone
+// (a format that names its own time zone keeps it).
+(() => {
+  const TZ = "Asia/Tehran", D = Intl.DateTimeFormat;
+  const tz = (o) => (o && o.timeZone ? o : { ...(o || {}), timeZone: TZ });
+  function F(l, o) { return new D(l, tz(o)); }
+  F.prototype = D.prototype;
+  F.supportedLocalesOf = D.supportedLocalesOf.bind(D);
+  Intl.DateTimeFormat = F;
+  for (const m of ["toLocaleString", "toLocaleDateString", "toLocaleTimeString"]) {
+    const f = Date.prototype[m];
+    Date.prototype[m] = function (l, o) { return f.call(this, l, tz(o)); };
+  }
+})();
 const I18N = {
   en: {
     dashboard: "Dashboard", clients: "Clients", inbounds: "Inbounds", nodes: "Nodes", routing: "Routing", settings: "Settings",
@@ -731,8 +746,9 @@ function niceTicks(max, bin = true, int = false, suffix = "") {
 function dayLong(day) {
   return new Intl.DateTimeFormat(lang === "fa" ? "fa-IR-u-ca-persian" : "en-GB", { weekday: "long", month: "long", day: "numeric" }).format(new Date(day + "T12:00:00Z"));
 }
-const utcDays = (n) => { const out = [], now = Date.now(); for (let i = n - 1; i >= 0; i--) out.push(new Date(now - i * 86400000).toISOString().slice(0, 10)); return out; };
-const todayUTC = () => new Date().toISOString().slice(0, 10);
+// The panel's days are Tehran days (UTC+3:30), whatever the browser's clock.
+const panelDays = (n) => { const out = [], now = Date.now() + 12600e3; for (let i = n - 1; i >= 0; i--) out.push(new Date(now - i * 86400000).toISOString().slice(0, 10)); return out; };
+const panelToday = () => new Date(Date.now() + 12600e3).toISOString().slice(0, 10);
 
 function chartKit(o) {
   const fa = lang === "fa";
@@ -858,7 +874,7 @@ function dashTrafficCard(ins0) {
   const body = h("div", { class: "form" });
   let all = n === 14 ? ins0?.daily || [] : [];
   const render = () => {
-    const today = todayUTC();
+    const today = panelToday();
     const cur = all.slice(-n), prev = all.length >= 2 * n ? all.slice(-2 * n, -n) : [];
     title.textContent = fa ? `ترافیک ${fmtNum(n)} روز اخیر` : `Traffic, last ${n} days`;
     if (!cur.length) { fill(body, h("p", { class: "muted small" }, t("noData"))); return; }
@@ -963,7 +979,7 @@ function nodeTrafficCard(nodes, opt = {}) {
   const color = nodeColorOf(nodes);
   const nameOf = (id) => { const n = nodes.find((x) => x.ID === id); return n ? n.Name || n.ID : `${id} (${fa ? "حذف‌شده" : "removed"})`; };
   const render = () => {
-    const dayList = utcDays(days), today = todayUTC();
+    const dayList = panelDays(days), today = panelToday();
     const by = {};
     for (const r of rows) (by[r.day] ||= {})[r.node_id] = (r.up || 0) + (r.down || 0);
     const val = (d, id) => (by[d] || {})[id] || 0;
@@ -5054,7 +5070,7 @@ async function viewAnalytics() {
     axis: (v) => fmtNum(v / 1e6), totals: (v) => fmtNum(Math.round(v / 1e5) / 10) });
   const line = (daily) => chartKit({ xs: daily.map((d) => d.day), mode: "lines", bin: false, int: true, height: 190, label: fa ? "مشتری فعال روزانه" : "Active customers per day",
     series: [{ id: "a", name: fa ? "مشتری فعال" : "Active customers", color: "var(--ion)", area: true, values: daily.map((d) => d.active) }],
-    fmt: (v) => fmtNum(v), partial: daily.at(-1)?.day === todayUTC() ? daily.length - 1 : -1 });
+    fmt: (v) => fmtNum(v), partial: daily.at(-1)?.day === panelToday() ? daily.length - 1 : -1 });
   const load = async () => {
     fill(body, h("p", { class: "muted small" }, fa ? "در حال محاسبه…" : "Working…"));
     let a;
@@ -6485,7 +6501,7 @@ function salesReportCard() {
   };
   const chart = (daily) => daily.length ? chartKit({ xs: daily.map((d) => d.day), mode: "stack", height: 200, label: fa ? "فروش روزانه" : "Daily sales",
     series: [{ id: "s", name: fa ? "حجم فروخته‌شده" : "Volume sold", color: "var(--ion)", values: daily.map((d) => d.bytes) }],
-    fmt: gbs, partial: daily.at(-1).day === todayUTC() ? daily.length - 1 : -1,
+    fmt: gbs, partial: daily.at(-1).day === panelToday() ? daily.length - 1 : -1,
     tipExtra: (i) => h("div", { class: "ct-row tot" }, h("span", {}, fa ? "تعداد فروش" : "Orders"), h("span", { class: "v" }, fmtNum(daily[i].count || 0))) }) : null;
   const load = async () => {
     fill(box, h("p", { class: "muted small" }, fa ? "در حال آماده‌سازی گزارش…" : "Loading report…"));
@@ -8103,7 +8119,7 @@ function barsSvg(days, W = 600, opt = {}) {
   const fa = lang === "fa";
   if (!days.length) return h("p", { class: "muted small" }, t("noData"));
   const by = Object.fromEntries(days.map((d) => [d.Day, d]));
-  const first = days.map((d) => d.Day).sort()[0], today = todayUTC();
+  const first = days.map((d) => d.Day).sort()[0], today = panelToday();
   const xs = [];
   for (let d = Date.parse(first + "T00:00:00Z"); xs.length < 400; d += 86400000) { const k = new Date(d).toISOString().slice(0, 10); if (k > today && xs.length) break; xs.push(k); }
   const series = [{ id: "d", name: opt.la || `↓ ${t("inRate")}`, color: "var(--ion)", area: true, values: xs.map((d) => by[d]?.Down || 0) }];

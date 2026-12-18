@@ -811,7 +811,7 @@ func (s *Store) meter(ctx context.Context, sellers []string, prices []TenantPric
 	now := s.now().Unix()
 	today := noonDay(now - (now+tehranOffset)%86400) // today's Persian day, as its Gregorian date
 	monthFrom, monthTo := noonDay(from), noonDay(to)
-	last30 := time.Unix(now, 0).UTC().AddDate(0, 0, -29).Format("2006-01-02")
+	last30 := panelDay(panelTime(time.Unix(now, 0)).AddDate(0, 0, -29))
 	start := min(last30, monthFrom)
 	if len(prices) > 0 && prices[0].From < start {
 		start = prices[0].From

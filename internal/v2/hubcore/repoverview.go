@@ -116,10 +116,10 @@ WHERE d.rep_id=? AND a.path='/api/v2/auth/login' AND a.status=200`, r.ID).Scan(&
 }
 
 func (s *Store) repDays(ctx context.Context, repID string, now time.Time, days int) []RepDay {
-	today := now.UTC()
+	today := panelTime(now)
 	from := today.AddDate(0, 0, -(days - 1))
 	fromDay := from.Format("2006-01-02")
-	fromUnix := time.Date(from.Year(), from.Month(), from.Day(), 0, 0, 0, 0, time.UTC).Unix()
+	fromUnix := time.Date(from.Year(), from.Month(), from.Day(), 0, 0, 0, 0, panelTZ).Unix()
 	got := map[string]*RepDay{}
 	at := func(day string) *RepDay {
 		if d := got[day]; d != nil {
@@ -134,7 +134,7 @@ func (s *Store) repDays(ctx context.Context, repID string, now time.Time, days i
 			var u, v int64
 			var k string
 			if rows.Scan(&u, &k, &v) == nil {
-				d := at(time.Unix(u, 0).UTC().Format("2006-01-02"))
+				d := at(panelDayUnix(u))
 				if k == "charge" {
 					d.Sold += -v
 				} else {

@@ -17,7 +17,7 @@ import (
 )
 
 // HubVersion is the panel's release; the commit comes from the build.
-const HubVersion = "v2.123.2"
+const HubVersion = "v2.124.0"
 
 var hubStarted = time.Now()
 
@@ -308,7 +308,7 @@ func (s *Store) OnlineShops(ctx context.Context) ([]OnlineClient, error) {
 // onlineRows reads online clients; where narrows them (on clients alias c).
 func (s *Store) onlineRows(ctx context.Context, where string) ([]OnlineClient, error) {
 	since := s.now().Unix() - OnlineWindow
-	day := s.now().UTC().Format("2006-01-02")
+	day := panelDay(s.now())
 	rows, err := s.ro.QueryContext(ctx, `SELECT o.email,o.node_id,o.ips,o.seen_unix,COALESCE(u.up+u.down,0),c.rep_id FROM online o
 JOIN clients c ON c.email=o.email
 LEFT JOIN usage_daily u ON u.email=o.email AND u.node_id=o.node_id AND u.day=? WHERE o.seen_unix>=? AND `+where+` ORDER BY o.seen_unix DESC, o.email`, day, since)
@@ -372,7 +372,7 @@ func (s *Store) NodeTraffic(ctx context.Context, days int) ([]NodeDay, error) {
 	if days <= 0 || days > 400 {
 		days = 30
 	}
-	cut := s.now().AddDate(0, 0, -days+1).UTC().Format("2006-01-02")
+	cut := panelDay(panelTime(s.now()).AddDate(0, 0, -days+1))
 	rows, err := s.ro.QueryContext(ctx, `SELECT day,node_id,SUM(up),SUM(down) FROM usage_daily WHERE day>=? GROUP BY day,node_id ORDER BY day,node_id`, cut)
 	if err != nil {
 		return nil, err

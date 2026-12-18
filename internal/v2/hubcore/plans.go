@@ -270,7 +270,7 @@ func (s *Store) ClientNodeUsage(ctx context.Context, email string, days int) ([]
 	if days <= 0 || days > 400 {
 		days = 30
 	}
-	from := s.now().UTC().AddDate(0, 0, -(days - 1)).Format("2006-01-02")
+	from := panelDay(panelTime(s.now()).AddDate(0, 0, -(days - 1)))
 	rows, err := s.ro.QueryContext(ctx, `SELECT node_id,SUM(up),SUM(down) FROM usage_daily WHERE email=? AND day>=? GROUP BY node_id ORDER BY SUM(up+down) DESC`, email, from)
 	if err != nil {
 		return nil, err

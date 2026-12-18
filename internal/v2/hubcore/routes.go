@@ -229,7 +229,7 @@ func (s *Store) Routes(ctx context.Context, tag string) ([]Route, error) {
 	if err != nil {
 		return nil, err
 	}
-	day := s.now().UTC().Format("2006-01-02")
+	day := panelDay(s.now())
 	for i := range out {
 		for _, h := range hosts[out[i].NodeID] {
 			out[i].Hosts = append(out[i].Hosts, h)

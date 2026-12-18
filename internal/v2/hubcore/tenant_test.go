@@ -90,7 +90,7 @@ func TestTenantClientsStayOutOfTheOwnersViews(t *testing.T) {
 		t.Fatalf("reseller sees %+v", mine)
 	}
 	now := s.now().Unix()
-	day := s.now().UTC().Format("2006-01-02")
+	day := panelDay(s.now())
 	_, _ = s.db.Exec(`INSERT INTO online(email,node_id,ips,seen_unix) VALUES('tish+u1','de-1','["1.1.1.1"]',?),('alice','de-1','["2.2.2.2"]',?)`, now, now)
 	_, _ = s.db.Exec(`INSERT INTO usage_daily(email,node_id,day,up,down) VALUES('tish+u1','de-1',?,500,500),('alice','de-1',?,1,1)`, day, day)
 	_, _ = s.db.Exec(`INSERT INTO events(unix,node_id,email,kind) VALUES(?,'de-1','tish+u1','blocked:volume')`, now)
@@ -471,8 +471,8 @@ func TestTenantSchemaUpgradesAnOlderDatabase(t *testing.T) {
 
 func TestTenantNodeTrafficIsTheShopsOwn(t *testing.T) {
 	s, ctx := tenantStore(t)
-	day := s.now().UTC().Format("2006-01-02")
-	old := s.now().AddDate(0, 0, -20).UTC().Format("2006-01-02")
+	day := panelDay(s.now())
+	old := panelDay(panelTime(s.now()).AddDate(0, 0, -20))
 	_, _ = s.db.Exec(`INSERT INTO usage_daily(email,node_id,day,up,down) VALUES('tish+u1','de-1',?,100,400),('tish+u1','nl-1',?,0,50),('tish+u1','de-1',?,9,9),('alice','de-1',?,7,7),('gone','de-1',?,1,1)`, day, day, old, day, day)
 	got, err := s.TenantNodeTraffic(ctx, "tish", 7)
 	if err != nil {

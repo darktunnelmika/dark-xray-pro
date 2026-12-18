@@ -151,7 +151,7 @@ WHERE l.kind IN ('charge','refund','usage') AND l.unix>=? AND l.unix<? AND (c.em
 	// Active customers per day (any traffic that day), last 30 days.
 	got := map[string]int64{}
 	rs := q(`SELECT d.day, COUNT(DISTINCT d.email) FROM usage_daily d JOIN clients c ON c.email=d.email WHERE d.day>=? AND `+cond+` GROUP BY d.day`,
-		time.Unix(now-29*86400, 0).UTC().Format("2006-01-02"))
+		panelDayUnix(now-29*86400))
 	_ = rs.each(func(sc func(...any) error) error {
 		var d string
 		var n int64
@@ -162,7 +162,7 @@ WHERE l.kind IN ('charge','refund','usage') AND l.unix>=? AND l.unix<? AND (c.em
 		return nil
 	})
 	for i := 29; i >= 0; i-- {
-		d := time.Unix(now-int64(i)*86400, 0).UTC().Format("2006-01-02")
+		d := panelDayUnix(now - int64(i)*86400)
 		a.Daily = append(a.Daily, ADay{Day: d, Active: got[d]})
 	}
 

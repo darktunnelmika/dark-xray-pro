@@ -9,7 +9,7 @@ import (
 // by payment method and traffic; the resellers (or a reseller's
 // sub-sellers); a reseller's credit ledger; and the client list. The owner
 // gets the whole panel (or one reseller's report), a reseller its own.
-// Days follow Tehran time, except traffic, which is kept per UTC day.
+// Days follow Tehran time (traffic too: usage_daily is kept per Tehran day).
 
 func gbf(b int64) float64 { return float64(int64(float64(b)/(1<<30)*100+0.5)) / 100 }
 
@@ -97,8 +97,8 @@ func (s *Store) ReportWorkbook(ctx context.Context, rep string, days int) ([]XSh
 		}
 	}
 	rows.Close()
-	// Traffic (UTC days).
-	fromDay := time.Unix(from, 0).UTC().Format("2006-01-02")
+	// Traffic (Tehran days).
+	fromDay := panelDayUnix(from)
 	q = `SELECT d.day,SUM(d.up+d.down) FROM usage_daily d WHERE d.day>=?`
 	args = []any{fromDay}
 	if rep != "" {
@@ -118,7 +118,7 @@ func (s *Store) ReportWorkbook(ctx context.Context, rep string, days int) ([]XSh
 			continue
 		}
 		if t, err := time.Parse("2006-01-02", ds); err == nil {
-			get(t.Unix() / 86400).traffic += b // the UTC date counts on the Tehran day of the same date
+			get(t.Unix() / 86400).traffic += b // a Tehran date key is the day of the same date
 		}
 	}
 	rows.Close()

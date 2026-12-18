@@ -29,7 +29,7 @@ func (s *Store) Insights(ctx context.Context, days int) (Insights, error) {
 		days = 14
 	}
 	var in Insights
-	today := s.now().UTC()
+	today := panelTime(s.now())
 	from := today.AddDate(0, 0, -(days - 1)).Format("2006-01-02")
 	rows, err := s.ro.QueryContext(ctx, `SELECT day,SUM(up),SUM(down),COUNT(DISTINCT email) FROM usage_daily WHERE day>=? GROUP BY day`, from)
 	if err != nil {

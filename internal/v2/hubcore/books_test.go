@@ -289,7 +289,7 @@ func TestTenantPricePerTB(t *testing.T) {
 	if _, err := s.db.Exec(`INSERT INTO tenants(id,name,created_unix) VALUES('shop','Shop',?)`, now.Unix()); err != nil {
 		t.Fatal(err)
 	}
-	today := now.UTC().Format("2006-01-02")
+	today := panelDay(now)
 	if _, err := s.db.Exec(`INSERT INTO seller_usage_daily(seller,node_id,day,bytes) VALUES('~shop','n',?,?)`, today, int64(3000)<<30); err != nil {
 		t.Fatal(err)
 	}
@@ -448,7 +448,7 @@ func TestDebtPay(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	today := now.UTC().Format("2006-01-02")
+	today := panelDay(now)
 	if _, err := s.db.Exec(`INSERT INTO seller_usage_daily(seller,node_id,day,bytes) VALUES('credy','de-1',?,?)`, today, int64(2000)<<30); err != nil {
 		t.Fatal(err)
 	}
