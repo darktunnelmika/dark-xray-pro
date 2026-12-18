@@ -576,15 +576,16 @@ function services() {
   // A payment still waiting comes first, under the volume card.
   const L = curLook();
   const order = (L.home && L.home.length ? L.home : HOME_DEFAULT).filter((x) => x.on).map((x) => x.id);
+  const cr = crOn(); // the hub's own home: the control room, with the services in its drawer
   const part = {
-    sky: () => (has ? homeHero() : []),
-    services: () => (has ? [h("div", { class: "section-title" }, "سرویس‌های من"), h("div", { class: "svc-list" }, state.services.map(serviceRow))] : []),
+    sky: () => (has ? (cr ? controlRoom() : homeHero()) : []),
+    services: () => (has && !cr ? [h("div", { class: "section-title" }, "سرویس‌های من"), h("div", { class: "svc-list" }, state.services.map(serviceRow))] : []),
     wheel: () => [wheelCard()],
     history: () => ordersPart(false),
     trial: () => extras(),
     links: () => [linksCard()],
     panel: () => [panelTeaser()],
-    guide: () => (has ? [btn("راهنما، وضعیت سرورها و پشتیبانی", "ghost block", () => setTab("guide"), "chat")] : []),
+    guide: () => (has && !cr ? [btn("راهنما، وضعیت سرورها و پشتیبانی", "ghost block", () => setTab("guide"), "chat")] : []),
   };
   let waiting = false;
   for (const id of order) {
@@ -1583,11 +1584,12 @@ function liveDraw() {
   if (LIVE.line) LIVE.line.textContent = liveText();
   const list = (HS.data && HS.data.servers) || [], sig = JSON.stringify(list);
   if (LIVE.map && sig !== LIVE.sig && list.length) { LIVE.sig = sig; LIVE.map.replaceChildren(stMap(list)); }
+  crDraw();
 }
 async function livePoll() {
   clearTimeout(LIVE.timer); LIVE.timer = 0;
   if (tab !== "services" || !signature()) return;
-  if (!document.hidden) { try { HS.data = await api("GET", "status"); liveDraw(); } catch {} }
+  if (!document.hidden) { try { const t0 = performance.now(); HS.data = await api("GET", "status"); CR.ms = Math.round(performance.now() - t0); liveDraw(); } catch {} }
   LIVE.timer = setTimeout(livePoll, Math.max(5, ((HS.data && HS.data.every) || 5) * 2) * 1000);
 }
 function liveCard() {
@@ -1598,6 +1600,138 @@ function liveCard() {
   liveDraw();
   if (!LIVE.timer) LIVE.timer = setTimeout(livePoll, 50);
   return card;
+}
+
+// ---------- the control room: the hub's own home page (signature) ----------
+// One core in the middle instead of cards: the volume left as an arc with
+// the days as a second one, the servers around it in their live state (GET
+// status; the one in use filled), a sweep like a radar, three numbers, the
+// week's use, and a drawer at the bottom with the things people come for.
+// The bottom bar rests on this page; the drawer carries its ways out.
+const CR = { open: false, ms: 0, sig: "", pill: null, nodes: null, links: null, today: null, ping: null };
+function crOn() { return signature() && tab === "services" && !!state && state.services.length > 0; }
+function crTop() {
+  CR.pill = h("span", { class: "cr-pill" });
+  return h("header", { class: "cr-top" }, h("div", { class: "cr-wm", "aria-label": "Dark" }, "D", h("i", {}, "A"), "RK"), CR.pill);
+}
+function crDraw() {
+  if (!CR.nodes || !CR.nodes.isConnected) return;
+  const d = HS.data || {}, list = d.servers || [];
+  const mine = (d.services || []).filter((x) => x.active);
+  const v = mine.find((x) => x.online);
+  const on = v ? v.server : "";
+  const names = Object.fromEntries(list.map((x) => [x.id, x.name]));
+  if (CR.pill) { CR.pill.className = `cr-pill ${v ? "on" : ""}`; CR.pill.replaceChildren(h("i", {}), v ? (names[on] ? `وصل · ${names[on]}` : "وصل") : "آماده"); }
+  if (CR.today && d.services) CR.today.textContent = size(mine.reduce((a, x) => a + (x.today || 0), 0));
+  if (CR.ping) CR.ping.textContent = CR.ms ? num(CR.ms) : "—";
+  const sig = JSON.stringify(list) + on;
+  if (sig === CR.sig) return;
+  CR.sig = sig;
+  const pick = list.length > 8 ? [...list.filter((x) => x.id === on), ...list.filter((x) => x.id !== on)].slice(0, 8) : list;
+  const nodes = [], links = [];
+  pick.forEach((x, i) => {
+    const deg = -70 + (360 * i) / pick.length, a = (deg * Math.PI) / 180;
+    const cls = (x.id === on ? "on" : !x.up ? "down" : "") + (Math.sin(a) < -0.2 ? " up" : "");
+    nodes.push(h("div", { class: `cr-node ${cls}`, style: `left:${(50 + (Math.cos(a) * 164 / 390) * 100).toFixed(2)}%;top:${(50 + (Math.sin(a) * 164 / 390) * 100).toFixed(2)}%;--d:${i * 70}ms` },
+      h("b", {}, x.flag || "•"), h("span", {}, x.up ? x.name : "در حال ارتقا")));
+    const g = s("g", { transform: `rotate(${deg.toFixed(1)})`, class: `cr-link ${cls}` });
+    g.append(s("line", { x1: "118", y1: "0", x2: "144", y2: "0" }));
+    if (x.up) { const pk = s("circle", { r: cls === "on" ? "3" : "1.8", cy: "0", cx: "118" }); pk.style.animationDelay = `${-i * 0.37}s`; g.append(pk); }
+    links.push(g);
+  });
+  CR.nodes.replaceChildren(...nodes); CR.links.replaceChildren(...links);
+}
+function controlRoom() {
+  const now = Date.now() / 1000;
+  const live = state.services.filter((sv) => sv.status === "active");
+  const list = live.length ? live : state.services;
+  const unl = list.some((sv) => sv.total < 0);
+  const total = list.reduce((a, sv) => a + (sv.total > 0 ? sv.total : 0), 0);
+  const left = list.reduce((a, sv) => a + (sv.total > 0 ? Math.max(0, sv.total - sv.used) : 0), 0);
+  const share = unl ? 1 : left / Math.max(1, total);
+  const ending = list.filter((sv) => sv.until > now).sort((x, y) => x.until - y.until)[0];
+  const soon = ending ? Math.ceil((ending.until - now) / 86400) : null;
+  const first = live[0] || state.services[0];
+  const tone = !live.length || share < 0.1 ? "bad" : share < 0.25 || (soon !== null && soon <= 3) ? "warn" : "";
+  const [big, unit] = unl ? ["∞", ""] : (() => { const t = size(left).split(" "); return [t[0], t.slice(1).join(" ")]; })();
+
+  // The core.
+  const svg = s("svg", { viewBox: "0 0 390 390", class: "cr-svg", "aria-hidden": "true" });
+  const defs = s("defs", {}), lg = s("linearGradient", { id: "crg", x1: "0", y1: "0", x2: "1", y2: "1" });
+  const st0 = s("stop", { offset: "0" }), st1 = s("stop", { offset: "1" }); st0.style.stopColor = "var(--ion)"; st1.style.stopColor = "var(--ion-2)";
+  lg.append(st0, st1); defs.append(lg);
+  const g = s("g", { transform: "translate(195 195)" });
+  const sweep = s("g", { class: "cr-sweep" });
+  sweep.append(s("path", { d: "M0 0 L150 0 A150 150 0 0 0 106 -106 Z" }), s("line", { x1: "0", y1: "0", x2: "150", y2: "0" }));
+  CR.links = s("g", {});
+  const ticks = s("g", { class: "cr-ticks" });
+  for (let i = 0; i < 60; i++) ticks.append(s("line", { x1: "0", y1: "-122", x2: "0", y2: i % 5 ? "-118" : "-115", transform: `rotate(${i * 6})`, class: i % 5 ? "" : "big" }));
+  const arc = (r, cls, part) => {
+    const c = 2 * Math.PI * r, el = s("circle", { r: String(r), class: cls, transform: "rotate(-90)", "stroke-dasharray": `${c}`, "stroke-dashoffset": `${c}` });
+    requestAnimationFrame(() => requestAnimationFrame(() => el.setAttribute("stroke-dashoffset", String(c * (1 - Math.max(0, Math.min(1, part)))))));
+    return el;
+  };
+  g.append(s("circle", { r: "176", class: "cr-o1" }), s("circle", { r: "150", class: "cr-o2" }), sweep, CR.links,
+    s("circle", { r: "112", class: "cr-hole" }), s("circle", { r: "104", class: "cr-track" }), arc(104, "cr-vol", share),
+    s("circle", { r: "89", class: "cr-track2" }), arc(89, "cr-day", soon === null ? 1 : Math.min(1, soon / 30)), ticks);
+  svg.append(defs, g);
+  const numB = h("b", {}, big);
+  if (!unl && render.last !== tab) countUp(numB, left, (v) => size(v).split(" ")[0]);
+  CR.nodes = h("div", { class: "cr-nodes" }); CR.sig = "";
+  const core = h("div", { class: `cr-core ${tone}`, role: "button", tabindex: "0", "aria-label": "وضعیت سرورها", onclick: () => { tap(); setTab("status"); } },
+    svg, CR.nodes,
+    h("div", { class: "cr-mid" }, h("small", {}, unl ? "حجم" : "حجم مانده"), numB, h("em", {}, unl ? "نامحدود" : `${unit} از ${size(total)}`)));
+
+  // Three numbers: the days, today, and the round trip to the hub.
+  CR.today = h("b", {}, "—"); CR.ping = h("b", { class: "ltr" }, "—");
+  const cell = (b, t) => h("div", {}, b, h("small", {}, t));
+  const read = h("div", { class: "cr-read" },
+    cell(h("b", {}, soon !== null ? `${num(soon)} روز` : first.until === 0 && first.days_on_use ? `${num(first.days_on_use)} روز` : first.until > 0 ? "تمام" : "∞"), soon !== null ? "تا پایان" : first.until === 0 && first.days_on_use ? "از اولین اتصال" : "انقضا"),
+    cell(CR.today, "مصرف امروز"), cell(CR.ping, "پینگ تا دارک (ms)"));
+
+  // The week.
+  const week = [0, 0, 0, 0, 0, 0, 0];
+  let hasDays = false;
+  for (const sv of list) if (sv.days && sv.days.length) { hasDays = true; sv.days.slice(-7).forEach((x, i) => { week[i] += x; }); }
+  const used7 = week.reduce((a, b) => a + b, 0), top = Math.max(1, ...week);
+  const out = [core, read];
+  if (hasDays) out.push(h("div", { class: "cr-week" },
+    h("div", { class: "cr-week-h" }, h("span", {}, `مصرف ۷ روز · ${size(used7)}`), h("em", {}, h("i", {}), "زنده")),
+    h("div", { class: "cr-bars", "aria-hidden": "true" }, week.map((x, i) => h("i", { class: i === 6 ? "now" : "", style: `--h:${Math.max(7, Math.round((x / top) * 100))}%;--d:${i * 45}ms` })))));
+  out.push(crDrawer(first));
+  if (!LIVE.timer) LIVE.timer = setTimeout(livePoll, 50);
+  setTimeout(crDraw, 0);
+  return out;
+}
+function crDrawer(first) {
+  const open = (url) => { try { tg.openLink(url); } catch { location.href = url; } };
+  const more = h("div", { class: "cr-more" });
+  const dr = h("div", { class: `cr-dr ${CR.open ? "open" : ""}` });
+  const set = (o) => { if (CR.open === o) return; CR.open = o; dr.classList.toggle("open", o); if (!o) more.scrollTop = 0; tap(); };
+  let y0 = null;
+  dr.addEventListener("touchstart", (e) => { y0 = !CR.open || more.scrollTop <= 0 ? e.touches[0].clientY : null; }, { passive: true });
+  dr.addEventListener("touchend", (e) => { if (y0 === null) return; const dy = e.changedTouches[0].clientY - y0; y0 = null; if (dy < -36) set(true); else if (dy > 48) set(false); }, { passive: true });
+  const act = (label, ic, fn) => h("button", { class: "cr-act", onclick: () => { tap(); fn(); } }, icon(IC[ic]), h("span", {}, label));
+  const go = (label, ic, fn) => h("button", { class: "cr-link-b", onclick: () => { tap(); fn(); } }, icon(typeof ic === "string" && IC[ic] ? IC[ic] : ic), h("span", {}, label));
+  more.append(
+    h("div", { class: "section-title" }, "سرویس‌های من"), h("div", { class: "svc-list" }, state.services.map(serviceRow)),
+    h("div", { class: "section-title" }, "بیشتر"),
+    h("div", { class: "cr-links" },
+      go("وضعیت سرورها", "globe", () => setTab("status")),
+      go("راهنما و اتصال", "book", () => setTab("guide")),
+      go("کپی لینک", "copy", () => copy(first.sub_url)),
+      panelSale && panelSale.on ? go("نمایندگی", "users", () => setTab("panel")) : null,
+      role.manage ? go("مدیریت", "M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z", () => setTab("manage")) : null));
+  dr.append(
+    h("button", { class: "cr-grip", "aria-label": "باز و بسته کردن", onclick: () => set(!CR.open) }, h("i", {})),
+    h("button", { class: "cr-go", onclick: () => { tap(); connect(first); } }, h("span", {}, icon(IC.qr), "اتصال و QR"), h("small", { class: "ltr" }, first.email)),
+    h("div", { class: "cr-acts" },
+      state.products.length ? act("خرید", "bolt", () => setTab("shop")) : null,
+      state.products.length ? act("تمدید", "renew", () => renew(first)) : null,
+      act("کیف پول", "wallet", () => setTab("wallet")),
+      act("پشتیبانی", "chat", () => (state.support ? open(state.support) : openBot()))),
+    more);
+  return dr;
 }
 
 // onColor is the text colour for a button filled with a..b: dark on light
@@ -1668,7 +1802,9 @@ function render() {
   const initials = (name || "D").slice(0, 1);
   // The store wears its look: theme, light or dark, colour (and its logo below).
   applyLook(curLook());
-  const head = h("header", { class: "hello" },
+  const cr = crOn();
+  document.documentElement.classList.toggle("cr-home", cr);
+  const head = cr ? crTop() : h("header", { class: "hello" },
     avatar(u, initials),
     h("div", { class: "hello-t" }, h("p", {}, name ? `سلام ${name} 👋` : "سلام 👋"),
       h("h1", {}, state.logo && /^data:image\//.test(state.logo) ? h("img", { class: "brand-logo", src: state.logo, alt: "" }) : null, state.title || (state.reseller ? "فروشگاه" : "Dark VPN"))),

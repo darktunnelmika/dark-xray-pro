@@ -187,6 +187,9 @@ func (b *Bot) menu(ctx context.Context, chat int64) {
 	var sb strings.Builder
 	sk := b.skin(ctx)
 	layout := b.Store.AppLookFor(ctx, b.Seller).BotLayout
+	if b.hubCard(ctx) && b.Store.BotLook(ctx, b.Seller).Banner != "none" {
+		layout = "compact" // the card over the menu already draws the service
+	}
 	line := sk.line()
 	if brand := b.brandTitle(ctx); brand != "" {
 		sb.WriteString(sk.title(brand) + "\n")
@@ -305,6 +308,9 @@ func (b *Bot) sendMenu(ctx context.Context, chat int64, text string, kb *Keyboar
 	if !ok || mode == "none" || utf8.RuneCountInString(text) > 900 {
 		b.send(ctx, chat, text, kb)
 		return
+	}
+	if mode != "custom" && b.hubCard(ctx) && b.sendCard(ctx, chat, text, kb) {
+		return // the hub's own bot: this customer's card (card.go)
 	}
 	img, name := bannerJPG, "dark-vpn.jpg"
 	id := ""

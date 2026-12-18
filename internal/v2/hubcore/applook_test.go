@@ -60,6 +60,9 @@ func TestAppLookRules(t *testing.T) {
 	if !validTheme("aurora") || !validTheme("teal") || validTheme("matrix") {
 		t.Fatal("themes")
 	}
+	if !validThemeFor("", HubTheme) || validThemeFor("moon", HubTheme) || !validThemeFor("moon", "aurora") {
+		t.Fatal("the hub's own theme is for the hub's own store only")
+	}
 }
 
 // The Mini App: a reseller saves its look; its customers get it.

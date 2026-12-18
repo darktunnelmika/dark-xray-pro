@@ -64,7 +64,7 @@ func registerMiniAdmin4(mux *http.ServeMux, s *Store,
 		}
 		ctx := r.Context()
 		if in.Theme != nil {
-			if !validTheme(*in.Theme) {
+			if !validThemeFor(m.Seller, *in.Theme) {
 				http.Error(w, "تم نامعتبر است.", http.StatusBadRequest)
 				return
 			}
@@ -127,6 +127,9 @@ func registerMiniAdmin4(mux *http.ServeMux, s *Store,
 		}
 		ctx := r.Context()
 		out := map[string]any{"theme": s.Setting(ctx, "theme:"+m.Seller), "look": s.AppLookFor(ctx, m.Seller)}
+		if m.Seller == "" {
+			out["hub_theme"] = HubTheme // the hub's own store has its own theme to choose
+		}
 		// For the preview: the shop's name, logo and colour, and whether its
 		// store sells panels (the «نمایندگی» button).
 		if m.Owner {
@@ -154,7 +157,7 @@ func registerMiniAdmin4(mux *http.ServeMux, s *Store,
 			return
 		}
 		ctx := r.Context()
-		if in.Theme != nil && !validTheme(*in.Theme) {
+		if in.Theme != nil && !validThemeFor(m.Seller, *in.Theme) {
 			http.Error(w, "تم نامعتبر است.", http.StatusBadRequest)
 			return
 		}

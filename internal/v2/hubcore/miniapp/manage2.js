@@ -866,7 +866,7 @@ function settingsView() {
     h("div", { class: "section-title" }, "متن‌ها"),
     h("div", { class: "card" }, field("خوش‌آمد (برای مشتری تازه)", welcome), field("متن بالای پلن‌ها (ربات و فروشگاه)", shopText))];
   // The theme and layout have their own page (lookView).
-  const thName = (LOOK_THEMES.find(([k]) => k === (LEGACY_COLORS.includes(d.theme) ? "" : d.theme || "")) || LOOK_THEMES[0])[1];
+  const thName = (LOOK_THEMES.find(([k]) => k === (LEGACY_COLORS.includes(d.theme) ? "" : d.theme || "")) || (d.theme === "signature" ? ["", "دارک"] : LOOK_THEMES[0]))[1];
   out.push(h("div", { class: "section-title" }, "ظاهر مینی‌اپ"), h("button", { class: "card lk-go", onclick: () => mSet("look") },
     tpPhone(LEGACY_COLORS.includes(d.theme) ? "" : d.theme || ""), h("span", { class: "ro-t" }, h("b", {}, `تم: ${thName}`), h("small", { class: "muted" }, "تم، روشن و تیره، رنگ، نوار پایین، صفحهٔ اول و لینک‌ها")), icon("M15 18l-6-6 6-6")));
   let brand = null;
@@ -1471,7 +1471,7 @@ function lookView() {
 
   // Theme: one phone per theme.
   out.push(h("div", { class: "section-title" }, "تم"),
-    h("div", { class: "tp-grid" }, LOOK_THEMES.map(([k, name, vibe]) => h("button", { class: `tp ${D.theme === k ? "on" : ""}`, "aria-pressed": D.theme === k ? "true" : "false",
+    h("div", { class: "tp-grid" }, (srv.hub_theme ? [[srv.hub_theme, "دارک", "اتاق کنترل زنده؛ فقط فروشگاه خود هاب"], ...LOOK_THEMES] : LOOK_THEMES).map(([k, name, vibe]) => h("button", { class: `tp ${D.theme === k ? "on" : ""}`, "aria-pressed": D.theme === k ? "true" : "false",
       onclick: () => { D.theme = k; tap(); redo(); } }, tpPhone(k), h("b", {}, name), h("small", { class: "muted" }, vibe)))));
 
   out.push(h("div", { class: "card lk-card" },

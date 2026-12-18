@@ -53,6 +53,15 @@ var lookHome = []LookSection{{"sky", true}, {"services", true}, {"wheel", true},
 
 func validTheme(t string) bool { return lookThemes[t] }
 
+// HubTheme is the hub's own living theme (the control room): only the hub's
+// own store (seller "") can wear it.
+const HubTheme = "signature"
+
+// validThemeFor is validTheme for one store: the hub's own has one more.
+func validThemeFor(seller, t string) bool {
+	return validTheme(t) || (seller == "" && t == HubTheme)
+}
+
 // LookError is a look that cannot be saved, in words for the seller.
 type LookError struct{ Fa string }
 

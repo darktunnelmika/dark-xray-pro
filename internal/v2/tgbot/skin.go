@@ -39,6 +39,9 @@ var skins = map[string]skin{
 		icons: map[string]string{"🛍": "🪐", "🎁": "✨", "📦": "🌠", "👤": "🧑‍🚀", "🌐": "🌍", "📚": "🔭", "💬": "📡", "📱": "🌌", "🔄": "🌀", "👥": "💫"}},
 	"sunset": {pre: "🌅 ", sep: "〰〰〰〰〰〰〰〰〰〰", bar: [4]string{"🟧", "🟨", "🟥", "⬜"}, banner: "sunset.jpg",
 		icons: map[string]string{"🛍": "🌴", "🎁": "🍹", "📦": "🧳", "👤": "😎", "🌐": "🗺", "📚": "🧭", "💬": "🔥", "📱": "🌞", "🔄": "🔆", "👥": "🏝"}},
+	// The hub's own bot: no emoji in front of the buttons, and the menu under
+	// the customer's own card (card.go).
+	"signature": {sep: "▰▰▰▰▰▰▰▰▰▰▰▰▰▰", bar: [4]string{"🟥", "🟧", "🟨", "⬛"}, plain: true},
 	"ocean": {pre: "🌊 ", sep: "〰〰〰〰〰〰〰〰〰〰", bar: [4]string{"🟦", "🟨", "🟥", "⬜"}, banner: "ocean.jpg",
 		icons: map[string]string{"🛍": "🐳", "🎁": "🐚", "📦": "💧", "👤": "🐬", "🌐": "🧭", "📚": "⚓️", "💬": "🛟", "📱": "🌊", "👥": "🐠"}},
 }
