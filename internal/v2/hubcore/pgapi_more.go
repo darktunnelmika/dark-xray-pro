@@ -639,13 +639,13 @@ func (p *pgSrv) subscription(w http.ResponseWriter, r *http.Request, email, clie
 // pgRange reads start and end (default: the last 30 days).
 func pgRange(r *http.Request, now time.Time) (time.Time, time.Time, error) {
 	q := r.URL.Query()
-	end := now.UTC()
+	end := now.In(panelTZ)
 	if v := q.Get("end"); v != "" {
 		t, ok := pgParseTime(v)
 		if !ok {
 			return end, end, fmt.Errorf("%w: end", ErrInvalid)
 		}
-		end = t.UTC()
+		end = t.In(panelTZ)
 	}
 	start := end.AddDate(0, 0, -30)
 	if v := q.Get("start"); v != "" {
@@ -653,7 +653,7 @@ func pgRange(r *http.Request, now time.Time) (time.Time, time.Time, error) {
 		if !ok {
 			return start, end, fmt.Errorf("%w: start", ErrInvalid)
 		}
-		start = t.UTC()
+		start = t.In(panelTZ)
 	}
 	if !start.Before(end) {
 		return start, end, fmt.Errorf("%w: start must be before end", ErrInvalid)
@@ -727,7 +727,7 @@ LEFT JOIN nodes n ON n.id=d.node_id WHERE `+where+` AND d.day>=? AND d.day<=? GR
 	for key, days := range series {
 		list := []stat{}
 		for day, total := range days {
-			list = append(list, stat{day + "T00:00:00Z", total})
+			list = append(list, stat{day + panelDayStart, total})
 		}
 		sort.Slice(list, func(i, j int) bool { return list[i].PeriodStart < list[j].PeriodStart })
 		out[key] = list
@@ -1060,7 +1060,7 @@ WHERE c.rep_id=? AND d.day>=? AND d.day<=? AND d.up+d.down>0 GROUP BY d.day ORDE
 			var day string
 			var n int
 			if rows.Scan(&day, &n) == nil {
-				stats = append(stats, stat{day + "T00:00:00Z", n})
+				stats = append(stats, stat{day + panelDayStart, n})
 			}
 		}
 		rows.Close()
@@ -1075,7 +1075,7 @@ WHERE c.rep_id=? AND d.day>=? AND d.day<=? AND d.up+d.down>0`, seller, start.For
 		perDay := map[string]int{}
 		for _, x := range rows {
 			if metric == "expired" && x.expire > 0 && x.expire >= start.Unix() && x.expire <= end.Unix() {
-				perDay[time.Unix(x.expire, 0).UTC().Format("2006-01-02")]++
+				perDay[panelDayUnix(x.expire)]++
 				total++
 			}
 			if metric == "limited" && x.status == "limited" {
@@ -1084,7 +1084,7 @@ WHERE c.rep_id=? AND d.day>=? AND d.day<=? AND d.up+d.down>0`, seller, start.For
 			}
 		}
 		for day, n := range perDay {
-			stats = append(stats, stat{day + "T00:00:00Z", n})
+			stats = append(stats, stat{day + panelDayStart, n})
 		}
 		sort.Slice(stats, func(i, j int) bool { return stats[i].PeriodStart < stats[j].PeriodStart })
 	default:

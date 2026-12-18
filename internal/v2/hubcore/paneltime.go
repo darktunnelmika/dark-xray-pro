@@ -15,3 +15,6 @@ func panelDay(t time.Time) string { return t.In(panelTZ).Format("2006-01-02") }
 
 // panelDayUnix is the panel's date of a moment.
 func panelDayUnix(u int64) string { return panelDay(time.Unix(u, 0)) }
+
+// panelDayStart turns a panel date into the ISO time its day starts at.
+const panelDayStart = "T00:00:00+03:30"
