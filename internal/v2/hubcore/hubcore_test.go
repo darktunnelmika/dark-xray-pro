@@ -644,7 +644,7 @@ func TestClientDailyUsageFillsGaps(t *testing.T) {
 	s, now := newStore(t)
 	ctx := context.Background()
 	seed(t, s)
-	day := panelDay(now)
+	day := panelDay(*now)
 	if _, err := s.db.Exec(`INSERT INTO usage_daily(email,node_id,day,up,down) VALUES('alice','de',?,10,20),('alice','fi',?,1,2)`, day, day); err != nil {
 		t.Fatal(err)
 	}
@@ -828,7 +828,7 @@ func TestInsights(t *testing.T) {
 	s, now := newStore(t)
 	ctx := context.Background()
 	seed(t, s)
-	day := panelDay(now)
+	day := panelDay(*now)
 	_, _ = s.db.Exec(`INSERT INTO usage_daily(email,node_id,day,up,down) VALUES('alice','de-1',?,1,9),('bob','de-1',?,50,50)`, day, day)
 	_, _ = s.db.Exec(`INSERT INTO events(unix,node_id,email,kind) VALUES(1,'de-1','bob','blocked:volume')`)
 	in, err := s.Insights(ctx, 7)
