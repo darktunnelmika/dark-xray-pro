@@ -576,16 +576,16 @@ function services() {
   // A payment still waiting comes first, under the volume card.
   const L = curLook();
   const order = (L.home && L.home.length ? L.home : HOME_DEFAULT).filter((x) => x.on).map((x) => x.id);
-  const cr = crOn(); // the hub's own home: the control room, with the services in its drawer
+  const cr = crOn(); // the hub's own home: the control room over the usual sections
   const part = {
     sky: () => (has ? (cr ? controlRoom() : homeHero()) : []),
-    services: () => (has && !cr ? [h("div", { class: "section-title" }, "سرویس‌های من"), h("div", { class: "svc-list" }, state.services.map(serviceRow))] : []),
+    services: () => (has ? [h("div", { class: "section-title" }, "سرویس‌های من"), h("div", { class: "svc-list" }, state.services.map(serviceRow))] : []),
     wheel: () => [wheelCard()],
     history: () => ordersPart(false),
     trial: () => extras(),
     links: () => [linksCard()],
     panel: () => [panelTeaser()],
-    guide: () => (has && !cr ? [btn("راهنما، وضعیت سرورها و پشتیبانی", "ghost block", () => setTab("guide"), "chat")] : []),
+    guide: () => (has ? [btn("راهنما، وضعیت سرورها و پشتیبانی", "ghost block", () => setTab("guide"), "chat")] : []),
   };
   let waiting = false;
   for (const id of order) {
@@ -1564,11 +1564,11 @@ const liveBg = {
 addEventListener("resize", () => { if (liveBg.on) { liveBg.size(); liveBg.seed(); } });
 function signature() { return !!state && curLook().theme === "signature"; }
 // countUp runs a number up to its value when its page opens.
-function countUp(el, to, draw) {
+function countUp(el, to, draw, from) {
   if (matchMedia("(prefers-reduced-motion: reduce)").matches || !(to > 0)) return;
-  const t0 = performance.now(), ms = 900;
+  const t0 = from || performance.now(), ms = 900;
   const step = (t) => { const x = Math.min(1, (t - t0) / ms), e = 1 - Math.pow(1 - x, 3); el.textContent = draw(to * e); if (x < 1 && el.isConnected) requestAnimationFrame(step); else el.textContent = draw(to); };
-  el.textContent = draw(0); requestAnimationFrame(step);
+  step(performance.now());
 }
 // liveCard (signature): what the service does right now, and the servers on
 // their map; read again every few seconds while the home page is in sight.
@@ -1605,13 +1605,16 @@ function liveCard() {
 // ---------- the control room: the hub's own home page (signature) ----------
 // One core in the middle instead of cards: the volume left as an arc with
 // the days as a second one, the servers around it in their live state (GET
-// status; the one in use filled), a sweep like a radar, three numbers, the
-// week's use, and a drawer at the bottom with the things people come for.
-// The bottom bar rests on this page; the drawer carries its ways out.
-const CR = { open: false, ms: 0, sig: "", pill: null, nodes: null, links: null, today: null, ping: null };
+// status; the one in use filled) and a sweep like a radar; under it, in the
+// page, the way to connect and the four things people come for, three
+// numbers and the week's use. The bottom bar is the same as on every page.
+// The page is drawn again when data arrives, so everything that moves in
+// starts from one clock (CR.t0): a second drawing goes on where the first
+// was, and coming back to the page later shows it finished.
+const CR = { t0: 0, ms: 0, sig: "", pill: null, nodes: null, links: null, today: null, ping: null };
 function crOn() { return signature() && tab === "services" && !!state && state.services.length > 0; }
 function crTop() {
-  CR.pill = h("span", { class: "cr-pill" });
+  CR.pill = h("button", { class: "cr-pill", "aria-label": "وضعیت سرورها", onclick: () => { tap(); setTab("status"); } });
   return h("header", { class: "cr-top" }, h("div", { class: "cr-wm", "aria-label": "Dark" }, "D", h("i", {}, "A"), "RK"), CR.pill);
 }
 function crDraw() {
@@ -1628,11 +1631,11 @@ function crDraw() {
   if (sig === CR.sig) return;
   CR.sig = sig;
   const pick = list.length > 8 ? [...list.filter((x) => x.id === on), ...list.filter((x) => x.id !== on)].slice(0, 8) : list;
-  const nodes = [], links = [];
+  const nodes = [], links = [], age = Math.round(performance.now() - CR.t0);
   pick.forEach((x, i) => {
     const deg = -70 + (360 * i) / pick.length, a = (deg * Math.PI) / 180;
     const cls = (x.id === on ? "on" : !x.up ? "down" : "") + (Math.sin(a) < -0.2 ? " up" : "");
-    nodes.push(h("div", { class: `cr-node ${cls}`, style: `left:${(50 + (Math.cos(a) * 164 / 390) * 100).toFixed(2)}%;top:${(50 + (Math.sin(a) * 164 / 390) * 100).toFixed(2)}%;--d:${i * 70}ms` },
+    nodes.push(h("div", { class: `cr-node ${cls}`, style: `left:${(50 + (Math.cos(a) * 164 / 390) * 100).toFixed(2)}%;top:${(50 + (Math.sin(a) * 164 / 390) * 100).toFixed(2)}%;--d:${i * 70 - age}ms` },
       h("b", {}, x.flag || "•"), h("span", {}, x.up ? x.name : "در حال ارتقا")));
     const g = s("g", { transform: `rotate(${deg.toFixed(1)})`, class: `cr-link ${cls}` });
     g.append(s("line", { x1: "118", y1: "0", x2: "144", y2: "0" }));
@@ -1661,24 +1664,27 @@ function controlRoom() {
   const st0 = s("stop", { offset: "0" }), st1 = s("stop", { offset: "1" }); st0.style.stopColor = "var(--ion)"; st1.style.stopColor = "var(--ion-2)";
   lg.append(st0, st1); defs.append(lg);
   const g = s("g", { transform: "translate(195 195)" });
+  if (!CR.t0) CR.t0 = performance.now();
+  const age = Math.round(performance.now() - CR.t0);
   const sweep = s("g", { class: "cr-sweep" });
+  sweep.style.animationDelay = `${-(Math.round(performance.now()) % 5200)}ms`; // the sweep goes on from where it was
   sweep.append(s("path", { d: "M0 0 L150 0 A150 150 0 0 0 106 -106 Z" }), s("line", { x1: "0", y1: "0", x2: "150", y2: "0" }));
   CR.links = s("g", {});
   const ticks = s("g", { class: "cr-ticks" });
   for (let i = 0; i < 60; i++) ticks.append(s("line", { x1: "0", y1: "-122", x2: "0", y2: i % 5 ? "-118" : "-115", transform: `rotate(${i * 6})`, class: i % 5 ? "" : "big" }));
-  const arc = (r, cls, part) => {
-    const c = 2 * Math.PI * r, el = s("circle", { r: String(r), class: cls, transform: "rotate(-90)", "stroke-dasharray": `${c}`, "stroke-dashoffset": `${c}` });
-    requestAnimationFrame(() => requestAnimationFrame(() => el.setAttribute("stroke-dashoffset", String(c * (1 - Math.max(0, Math.min(1, part)))))));
+  const arc = (r, cls, part, wait) => {
+    const c = 2 * Math.PI * r, el = s("circle", { r: String(r), class: cls, transform: "rotate(-90)", "stroke-dasharray": `${c}`, "stroke-dashoffset": String(c * (1 - Math.max(0, Math.min(1, part)))) });
+    el.style.setProperty("--c", String(c)); el.style.animationDelay = `${wait - age}ms`;
     return el;
   };
   g.append(s("circle", { r: "176", class: "cr-o1" }), s("circle", { r: "150", class: "cr-o2" }), sweep, CR.links,
-    s("circle", { r: "112", class: "cr-hole" }), s("circle", { r: "104", class: "cr-track" }), arc(104, "cr-vol", share),
-    s("circle", { r: "89", class: "cr-track2" }), arc(89, "cr-day", soon === null ? 1 : Math.min(1, soon / 30)), ticks);
+    s("circle", { r: "112", class: "cr-hole" }), s("circle", { r: "104", class: "cr-track" }), arc(104, "cr-vol", share, 0),
+    s("circle", { r: "89", class: "cr-track2" }), arc(89, "cr-day", soon === null ? 1 : Math.min(1, soon / 30), 150), ticks);
   svg.append(defs, g);
   const numB = h("b", {}, big);
-  if (!unl && render.last !== tab) countUp(numB, left, (v) => size(v).split(" ")[0]);
+  if (!unl && age < 900) countUp(numB, left, (v) => size(v).split(" ")[0], CR.t0);
   CR.nodes = h("div", { class: "cr-nodes" }); CR.sig = "";
-  const core = h("div", { class: `cr-core ${tone}`, role: "button", tabindex: "0", "aria-label": "وضعیت سرورها", onclick: () => { tap(); setTab("status"); } },
+  const core = h("div", { class: `cr-core ${tone}` },
     svg, CR.nodes,
     h("div", { class: "cr-mid" }, h("small", {}, unl ? "حجم" : "حجم مانده"), numB, h("em", {}, unl ? "نامحدود" : `${unit} از ${size(total)}`)));
 
@@ -1694,44 +1700,26 @@ function controlRoom() {
   let hasDays = false;
   for (const sv of list) if (sv.days && sv.days.length) { hasDays = true; sv.days.slice(-7).forEach((x, i) => { week[i] += x; }); }
   const used7 = week.reduce((a, b) => a + b, 0), top = Math.max(1, ...week);
-  const out = [core, read];
+  const out = [core, ...crActions(first), read];
   if (hasDays) out.push(h("div", { class: "cr-week" },
     h("div", { class: "cr-week-h" }, h("span", {}, `مصرف ۷ روز · ${size(used7)}`), h("em", {}, h("i", {}), "زنده")),
-    h("div", { class: "cr-bars", "aria-hidden": "true" }, week.map((x, i) => h("i", { class: i === 6 ? "now" : "", style: `--h:${Math.max(7, Math.round((x / top) * 100))}%;--d:${i * 45}ms` })))));
-  out.push(crDrawer(first));
+    h("div", { class: "cr-bars", "aria-hidden": "true" }, week.map((x, i) => h("i", { class: i === 6 ? "now" : "", style: `--h:${Math.max(7, Math.round((x / top) * 100))}%;--d:${400 + i * 45 - age}ms` })))));
   if (!LIVE.timer) LIVE.timer = setTimeout(livePoll, 50);
   setTimeout(crDraw, 0);
   return out;
 }
-function crDrawer(first) {
+// crActions: the way to connect and the four things people come for, in the
+// page under the core.
+function crActions(first) {
   const open = (url) => { try { tg.openLink(url); } catch { location.href = url; } };
-  const more = h("div", { class: "cr-more" });
-  const dr = h("div", { class: `cr-dr ${CR.open ? "open" : ""}` });
-  const set = (o) => { if (CR.open === o) return; CR.open = o; dr.classList.toggle("open", o); if (!o) more.scrollTop = 0; tap(); };
-  let y0 = null;
-  dr.addEventListener("touchstart", (e) => { y0 = !CR.open || more.scrollTop <= 0 ? e.touches[0].clientY : null; }, { passive: true });
-  dr.addEventListener("touchend", (e) => { if (y0 === null) return; const dy = e.changedTouches[0].clientY - y0; y0 = null; if (dy < -36) set(true); else if (dy > 48) set(false); }, { passive: true });
   const act = (label, ic, fn) => h("button", { class: "cr-act", onclick: () => { tap(); fn(); } }, icon(IC[ic]), h("span", {}, label));
-  const go = (label, ic, fn) => h("button", { class: "cr-link-b", onclick: () => { tap(); fn(); } }, icon(typeof ic === "string" && IC[ic] ? IC[ic] : ic), h("span", {}, label));
-  more.append(
-    h("div", { class: "section-title" }, "سرویس‌های من"), h("div", { class: "svc-list" }, state.services.map(serviceRow)),
-    h("div", { class: "section-title" }, "بیشتر"),
-    h("div", { class: "cr-links" },
-      go("وضعیت سرورها", "globe", () => setTab("status")),
-      go("راهنما و اتصال", "book", () => setTab("guide")),
-      go("کپی لینک", "copy", () => copy(first.sub_url)),
-      panelSale && panelSale.on ? go("نمایندگی", "users", () => setTab("panel")) : null,
-      role.manage ? go("مدیریت", "M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z", () => setTab("manage")) : null));
-  dr.append(
-    h("button", { class: "cr-grip", "aria-label": "باز و بسته کردن", onclick: () => set(!CR.open) }, h("i", {})),
+  return [
     h("button", { class: "cr-go", onclick: () => { tap(); connect(first); } }, h("span", {}, icon(IC.qr), "اتصال و QR"), h("small", { class: "ltr" }, first.email)),
     h("div", { class: "cr-acts" },
-      state.products.length ? act("خرید", "bolt", () => setTab("shop")) : null,
       state.products.length ? act("تمدید", "renew", () => renew(first)) : null,
-      act("کیف پول", "wallet", () => setTab("wallet")),
-      act("پشتیبانی", "chat", () => (state.support ? open(state.support) : openBot()))),
-    more);
-  return dr;
+      act("کپی لینک", "copy", () => copy(first.sub_url)),
+      act("راهنما", "book", () => setTab("guide")),
+      act("پشتیبانی", "chat", () => (state.support ? open(state.support) : openBot())))];
 }
 
 // onColor is the text colour for a button filled with a..b: dark on light
@@ -1750,7 +1738,7 @@ function applyLook(L) {
   if (L.theme) root.classList.add("th-" + L.theme);
   // The hub's own living theme is always dark.
   root.classList.toggle("light", L.theme !== "signature" && (L.mode === "light" || (L.mode !== "dark" && !!tg && tg.colorScheme === "light")));
-  liveBg.col = ""; liveBg.sync(L.theme === "signature");
+  liveBg.col = ""; liveBg.sync(L.theme === "signature" && !crOn());
   const st = root.style;
   for (const p of ["--ion", "--ion-2", "--on-ion"]) st.removeProperty(p);
   let acc = ACCENTS[L.accent];
@@ -1803,7 +1791,6 @@ function render() {
   // The store wears its look: theme, light or dark, colour (and its logo below).
   applyLook(curLook());
   const cr = crOn();
-  document.documentElement.classList.toggle("cr-home", cr);
   const head = cr ? crTop() : h("header", { class: "hello" },
     avatar(u, initials),
     h("div", { class: "hello-t" }, h("p", {}, name ? `سلام ${name} 👋` : "سلام 👋"),
