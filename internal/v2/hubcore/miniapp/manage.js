@@ -116,11 +116,6 @@ const DASH = { owed: null, asked: false, st: null, stAsked: false };
 function dashView() {
   const d = M.home, st = d.stats || {}, out = [];
   const f = d.forecast, mo = d.month || {};
-  out.push(h("div", { class: "card mhead" },
-    h("div", {}, h("h2", {}, d.name || ""), h("span", { class: "pill" }, roleLabel(d.role))),
-    h("div", { class: "muted small" }, d.usage_billing
-      ? `امروز: ${size((d.today || {}).used || 0)} مصرف از اعتبار · ${num((d.today || {}).new || 0)} کاربر جدید · ${toman(d.toman_today || 0)} تومان`
-      : `امروز: ${size((d.today || {}).sold || 0)} فروش · ${num((d.today || {}).sales || 0)} مورد · ${toman(d.toman_today || 0)} تومان`)));
   if (d.trial) {
     const t = d.trial, left = t.end ? t.end - Date.now() / 1000 : 0;
     const when = !t.end ? "" : left < 86400 ? `${num(Math.max(1, Math.ceil(left / 3600)))} ساعت` : `${num(Math.ceil(left / 86400))} روز`;
@@ -129,34 +124,56 @@ function dashView() {
         h("p", { class: "muted small" }, t.frozen ? "کاربرها خاموش‌اند و ساخت و تمدید قفل است. با یک شارژ، همه‌چیز همان لحظه برمی‌گردد." : "با اولین شارژ، همین پنل با همهٔ کاربرهایش دائمی می‌شود.")),
       can("credit") ? btn("شارژ و دائمی کردن", "primary", () => mSet("wallet"), "wallet") : null));
   }
-  // The big card.
+  // The big card: what the panel has left (a reseller) or earned (the owner),
+  // with the one thing done from here.
   const low = !d.owner && f && f.days_left >= 0 && f.days_left <= 3;
+  const td = d.today || {};
+  const who = h("p", { class: "rcard-who" }, d.name || "", h("span", {}, roleLabel(d.role)));
   if (d.owner) {
-    out.push(h("div", { class: "mbig" }, h("i", { class: "mbig-glow", "aria-hidden": "true" }),
-      h("small", {}, "درآمد این ماه"),
+    out.push(h("div", { class: "rcard" }, h("i", { class: "mbig-glow", "aria-hidden": "true" }),
+      h("div", { class: "rcard-h" }, h("small", {}, "درآمد این ماه"), can("reports") && typeof M2V === "object" ? h("button", { class: "rcard-go", onclick: () => { tap(); mSet("report"); } }, icon(IC.chart), "گزارش") : null),
       h("h2", {}, toman(mo.toman || 0), h("span", {}, " تومان")),
-      h("p", {}, `${num(mo.orders || 0)} سفارش · فروش ${size((mo.sold || 0) + (mo.used || 0))} · امروز ${toman(d.toman_today || 0)} تومان`)));
+      h("p", {}, `${num(mo.orders || 0)} سفارش · فروش ${size((mo.sold || 0) + (mo.used || 0))} · امروز ${toman(d.toman_today || 0)} تومان`), who));
   } else {
-    out.push(h("div", { class: `mbig ${low ? "bad" : ""}` }, h("i", { class: "mbig-glow", "aria-hidden": "true" }),
-      h("small", {}, d.usage_billing ? "اعتبار مصرفی (ترافیک)" : "اعتبار پنل"),
-      h("h2", {}, size(d.credit || 0), d.units ? h("span", {}, ` + ${num(d.units)} واحد نامحدود`) : null),
-      f && f.days_left >= 0 ? h("p", {}, `با سرعت ${d.usage_billing ? "مصرف" : "فروش"} این هفته (${size(f.daily_bytes)} در روز) حدود `,
-        h("b", {}, f.days_left < 1 ? "کمتر از یک روز" : `${num(Math.floor(f.days_left))} روز`), " کافی است.") : null,
-      f && f.package ? h("p", { class: "dim" }, `پیشنهاد شارژ برای یک ماه: ${f.package.name} (${num(f.package.gb)} گیگ)`) : null,
-      can("credit") ? btn("شارژ", "light small", () => mSet("wallet"), "wallet") : null));
+    const cr = size(d.credit || 0).split(" ");
+    out.push(h("div", { class: `rcard ${low ? "bad" : ""}` }, h("i", { class: "mbig-glow", "aria-hidden": "true" }),
+      h("div", { class: "rcard-h" }, h("small", {}, d.usage_billing ? "اعتبار مصرفی (ترافیک)" : "اعتبار پنل"),
+        can("credit") ? h("button", { class: "rcard-go", onclick: () => { tap(); mSet("wallet"); } }, icon(IC.bolt), "شارژ") : null),
+      h("h2", {}, cr[0], h("span", {}, ` ${cr.slice(1).join(" ")}${d.units ? ` + ${num(d.units)} واحد نامحدود` : ""}`)),
+      f && f.days_left >= 0 ? h("p", {}, `${d.usage_billing ? "مصرف" : "فروش"} این هفته ${size(f.daily_bytes)} در روز · حدود `,
+        h("b", {}, f.days_left < 1 ? "کمتر از یک روز" : `${num(Math.floor(f.days_left))} روز`), " کافی است") : null,
+      f && f.days_left >= 0 ? h("div", { class: "rcard-bar", "aria-hidden": "true" }, h("i", { style: `--w:${Math.max(4, Math.min(100, Math.round((f.days_left / 30) * 100)))}%` })) : null,
+      f && f.package ? h("p", { class: "dim" }, `پیشنهاد شارژ برای یک ماه: ${f.package.name} (${num(f.package.gb)} گیگ)`) : null, who));
   }
-  // Three numbers.
-  const k = (label, val, sub, fn, tone) => h(fn ? "button" : "div", { class: `card k3c ${tone || ""}`, onclick: fn || null }, h("small", {}, label), h("b", {}, val), sub ? h("em", {}, sub) : null);
+  // Four shortcuts to the pages used most.
+  const c0 = d.can || {}, more = typeof M2V === "object";
+  const ib = (v, label, ic, tone) => h("button", { class: "ib2", onclick: () => { tap(); mSet(v); } }, h("i", { class: tone }, icon(ic)), h("span", {}, label));
+  const ibs = [
+    !d.owner && c0.credit && more ? ib("wallet", "شارژ", IC.bolt, "gold") : null,
+    c0.sellers && !d.sub_seller && more ? ib("sellers", d.owner ? "نماینده‌ها" : "زیرمجموعه‌ها", IC.users, "pink") : null,
+    c0.bot && !d.owner && more ? ib("bot", "ربات من", IC.bot, "teal") : null,
+    c0.plans && more ? ib("plans", "پلن و قیمت", IC.tag, "violet") : null,
+    c0.reports && more ? ib("report", "گزارش", IC.chart, "blue") : null,
+    c0.settings && d.owner && more ? ib("broadcast", "پیام همگانی", IC.send, "teal") : null,
+    c0.tickets && more ? ib("tickets", "تیکت‌ها", IC.chat, "blue") : null,
+  ].filter(Boolean).slice(0, 4);
+  if (ibs.length > 1) out.push(h("div", { class: "ibs2" }, ibs));
+  // Four numbers.
   if (d.owner && !DASH.asked) {
     DASH.asked = true;
     api("GET", "m/report/reps?days=30").then((r) => { DASH.owed = r; if (tab === "manage" && M.view === "dash") render(); }).catch(() => {});
   }
-  out.push(h("div", { class: "k3" },
-    k("کاربر فعال", num(st.active || 0), st.total ? `از ${num(st.total)}` : "", () => mSet("users", "")),
-    k("آنلاین الان", num(st.online || 0), "", () => mSet("users", "online"), "good"),
+  const tile = (ic, tone, val, label, fn) => h(fn ? "button" : "div", { class: "tile2m", onclick: fn ? () => { tap(); fn(); } : null },
+    h("i", { class: tone }, icon(ic)), h("span", {}, h("b", {}, val), h("small", {}, label)));
+  const sold = d.usage_billing ? td.used || 0 : td.sold || 0, owed = DASH.owed ? shortToman(DASH.owed.owed || 0) : ["…", ""];
+  const inc = shortToman(d.toman_today || 0);
+  out.push(h("div", { class: "tiles2m" },
+    tile("M2.5 9a14 14 0 0 1 19 0M6 12.700a9 9 0 0 1 12 0M9.300 16.200a4 4 0 0 1 5.400 0M12 19.500h.010", "green", num(st.online || 0), `آنلاین از ${num(st.active || 0)}`, () => mSet("users", "online")),
     d.owner
-      ? k("طلب از نماینده‌ها", DASH.owed ? shortToman(DASH.owed.owed || 0)[0] : "…", DASH.owed ? shortToman(DASH.owed.owed || 0)[1] : "", () => mSet("sellers"), DASH.owed && DASH.owed.owed > 0 ? "warn" : "")
-      : k("درآمد ماه", shortToman(mo.toman || 0)[0], shortToman(mo.toman || 0)[1], can("reports") ? () => mSet("report") : null)));
+      ? tile(IC.users, "gold", `${owed[0]} ${owed[1].replace(" تومان", "")}`.trim(), "طلب از نماینده‌ها", more ? () => mSet("sellers") : null)
+      : tile("M3 12h4l3-8 4 16 3-8h4", "blue", size(sold), d.usage_billing ? "مصرف امروز" : "فروش امروز", () => mSet("users", "")),
+    tile("M9 15A6 6 0 1 0 9 3a6 6 0 0 0 0 12zM14.500 10a6 6 0 1 1-4.500 9.800", "gold", `${inc[0]} ${inc[1].replace(" تومان", "")}`.trim(), "درآمد امروز", can("reports") && more ? () => mSet("report") : null),
+    tile("M12 4 2.500 20h19zM12 10v4.500M12 17.500v.100", st.soon ? "orange" : "muted", num(st.soon || 0), "رو به اتمام", () => mSet("users", "soon"))));
   // The hub's servers at a glance.
   if (d.owner) {
     if (!DASH.stAsked) { DASH.stAsked = true; api("GET", "status").then((r) => { DASH.st = r; if (tab === "manage" && M.view === "dash") render(); }).catch(() => {}); }
@@ -181,7 +198,6 @@ function dashView() {
   ].filter(Boolean);
   if (todos.length) out.push(h("div", { class: "section-title" }, "کارهای منتظر شما"), h("div", { class: "todo2-list" }, todos));
   if (can("new")) {
-    out.push(btn("ساخت کاربر", "primary block big", () => createSheet(), "plus"));
     const plans = (d.plans || []).slice(0, 6);
     if (plans.length) {
       out.push(h("div", { class: "section-title" }, "ساخت سریع با یک لمس"),
@@ -200,19 +216,6 @@ function dashView() {
       h("div", { class: "row between" }, h("b", {}, "🚀 راه‌اندازی پنل"), h("span", { class: "pill" }, `${num(su.done)} از ${num(su.total)}`)),
       h("div", { class: "u-bar" }, h("i", { style: `--w:${Math.round((su.done / su.total) * 100)}%` })),
       h("p", { class: "muted small" }, "اسم و لوگو، پشتیبانی، کارت، پلن‌ها و ادمین‌ها؛ همه در یک صفحه، قدم‌به‌قدم.")));
-  }
-  // Shortcuts to the pages used most.
-  if (typeof M2V === "object") {
-    const c = d.can || {};
-    const qa = (v, label, ic) => h("button", { class: "qa2-b", onclick: () => { tap(); mSet(v); } }, mic(ic), h("span", {}, label));
-    const list = [
-      c.sellers && !d.sub_seller ? qa("sellers", d.owner ? "نماینده‌ها" : "زیرمجموعه‌ها", "users") : null,
-      c.bot && !d.owner ? qa("bot", "ربات من", "bot") : null,
-      c.plans ? qa("plans", "پلن و قیمت", "tag") : null,
-      c.reports ? qa("report", "گزارش", "chart") : null,
-      c.settings && d.owner ? qa("broadcast", "پیام همگانی", "send") : null,
-    ].filter(Boolean).slice(0, 4);
-    if (list.length > 1) out.push(h("div", { class: "qa2" }, list));
   }
   out.push(h("div", { class: "kpis money two" },
     d.usage_billing // a usage panel sells by traffic: the month is what its users used from the credit

@@ -367,3 +367,30 @@ body:has(.sheet-back) .fab2 { display: none; }
 .kpi { border-radius: var(--r-tile); border-color: var(--card-line); background: var(--card-bg); }
 .iconbtn { border-radius: var(--r-btn); }
 .mhead { border-radius: var(--r-tile); }
+
+/* ---------- the manager's home: one card, four shortcuts, four numbers ---------- */
+.rcard { position: relative; overflow: hidden; isolation: isolate; display: grid; gap: 5px; padding: 16px 18px; border-radius: var(--r-hero); color: #fff; background: var(--hero-bg); border: 1px solid var(--hero-line, var(--card-line)); box-shadow: var(--hero-shadow, none); }
+.rcard.bad { border-color: color-mix(in oklab, #f43f5e 55%, transparent); } .rcard.bad .mbig-glow { background: #f43f5e; opacity: .45; }
+.rcard-h { display: flex; align-items: center; justify-content: space-between; gap: 10px; } .rcard-h small { font-size: 12.5px; font-weight: 700; color: rgb(255 255 255 / .78); }
+.rcard-go { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 9px 16px; border: 0; border-radius: 14px; font: inherit; font-size: 14px; font-weight: 800; color: var(--on-ion); background: var(--btn-bg); box-shadow: var(--btn-glow, none); cursor: pointer; }
+.rcard-go svg { inline-size: 17px; block-size: 17px; } .rcard-go:active { transform: scale(.96); }
+.rcard h2 { margin: 0; font-size: clamp(30px, 10.500vw, 42px); font-weight: 800; letter-spacing: -.02em; line-height: 1.2; } .rcard h2 span { font-size: 14px; font-weight: 700; color: rgb(255 255 255 / .82); }
+.rcard p { margin: 0; font-size: 12.5px; line-height: 1.7; color: rgb(255 255 255 / .84); } .rcard p.dim { color: rgb(255 255 255 / .6); }
+.rcard-bar { block-size: 8px; margin-block: 6px 2px; border-radius: 99px; background: rgb(255 255 255 / .14); overflow: hidden; }
+.rcard-bar i { display: block; block-size: 100%; inline-size: var(--w); border-radius: inherit; background: linear-gradient(90deg, var(--ion), var(--ion-2, var(--ion)), var(--hi)); box-shadow: 0 0 12px var(--ion); }
+.rcard-who { display: flex; align-items: center; gap: 8px; margin-block-start: 4px !important; font-size: 12px !important; color: rgb(255 255 255 / .62) !important; }
+.rcard-who span { padding: 1px 9px; border-radius: 99px; border: 1px solid rgb(255 255 255 / .22); font-size: 11px; }
+.ibs2 { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
+.ib2 { display: grid; justify-items: center; gap: 6px; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer; }
+.ib2 i { display: grid; place-items: center; inline-size: 54px; block-size: 54px; border-radius: 18px; border: 1px solid var(--card-line, var(--line)); background: var(--card-bg, var(--surface)); --c: var(--ion); color: var(--c); }
+.ib2 i svg { inline-size: 22px; block-size: 22px; } .ib2 span { max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ib2:active i { transform: scale(.94); }
+.tiles2m { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.tile2m { display: flex; align-items: center; gap: 11px; min-inline-size: 0; padding: 13px 12px; border-radius: var(--r-tile); border: 1px solid var(--card-line, var(--line)); background: var(--card-bg, var(--surface)); box-shadow: var(--card-shadow, none); color: var(--text); font: inherit; text-align: start; }
+button.tile2m { cursor: pointer; } button.tile2m:active { transform: scale(.98); }
+.tile2m i { flex: none; display: grid; place-items: center; inline-size: 38px; block-size: 38px; border-radius: 13px; --c: var(--ion); color: var(--c); background: color-mix(in oklab, var(--c) 15%, transparent); }
+.tile2m i svg { inline-size: 20px; block-size: 20px; }
+.tile2m > span { display: grid; min-inline-size: 0; } .tile2m b { font-size: clamp(15px, 4.600vw, 18px); font-weight: 800; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile2m small { font-size: 11px; font-weight: 700; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ib2 i.gold, .tile2m i.gold { --c: #f5b94a; } .ib2 i.pink { --c: #ff7ac0; } .ib2 i.teal { --c: #4fd1c5; } .ib2 i.violet { --c: #b79cff; } .ib2 i.blue, .tile2m i.blue { --c: #7fa8ff; }
+.tile2m i.green { --c: #4ade80; } .tile2m i.orange { --c: #fb923c; } .tile2m i.muted { --c: var(--muted); }
+:root.light .ib2 i, :root.light .tile2m i { color: color-mix(in oklab, var(--c) 62%, #000); }
