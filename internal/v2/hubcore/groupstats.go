@@ -130,10 +130,12 @@ type GroupTotals struct {
 	Today       int64 `json:"today"`
 	Week        int64 `json:"week"`
 	Month       int64 `json:"month"`
-	// To compare with: yesterday, and the same stretch of last week and of
-	// last month (from its start to the same day of the month).
+	// To compare whole days: this week and month up to yesterday, and the
+	// same stretch of last week and of last month; and yesterday.
 	Yesterday int64 `json:"yesterday"`
+	WeekDone  int64 `json:"week_done"`
 	PrevWeek  int64 `json:"prev_week"`
+	MonthDone int64 `json:"month_done"`
 	PrevMonth int64 `json:"prev_month"`
 }
 
@@ -402,11 +404,19 @@ func (s *Store) groupStats(ctx context.Context, group string) (GroupStats, error
 		if u == today-86400 {
 			v.Totals.Yesterday += b
 		}
-		if u >= lastWeek && u <= today-7*86400 {
+		// Whole days only: today is not over, so the comparison stops at
+		// yesterday on both sides.
+		if u >= lastWeek && u < today-7*86400 {
 			v.Totals.PrevWeek += b
 		}
-		if u >= lastMonth && u < monthFrom && u-lastMonth <= today-monthFrom {
+		if u >= weekFrom && u < today {
+			v.Totals.WeekDone += b
+		}
+		if u >= lastMonth && u < monthFrom && u-lastMonth < today-monthFrom {
 			v.Totals.PrevMonth += b
+		}
+		if u >= monthFrom && u < today {
+			v.Totals.MonthDone += b
 		}
 	}
 	rows.Close()

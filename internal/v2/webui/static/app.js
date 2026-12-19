@@ -7832,8 +7832,8 @@ async function viewGroupStats() {
   const peakToday = Math.max(0, ...(v.online || []).filter((p) => p.hour >= Math.floor(Date.now() / 1000) - 86400).map((p) => p.peak));
   const kpis = h("div", { class: "kpis gs-kpis" },
     kpi("activity", T("مصرف امروز", "Today"), bytes(tt.today), null, tt.yesterday ? h("span", {}, T("دیروز ", "Yesterday "), h("b", { dir: "ltr" }, bytes(tt.yesterday))) : null),
-    kpi("activity", T("این هفته", "This week"), bytes(tt.week), delta(tt.week, tt.prev_week, T("همین بازه در هفتهٔ قبل", "Same days last week")), T("از شنبه · در برابر همین روزهای هفتهٔ قبل", "Since Saturday · vs. the same days last week")),
-    kpi("activity", T("این ماه", "This month"), bytes(tt.month), delta(tt.month, tt.prev_month, T("همین بازه در ماه قبل", "Same days last month")), T("در برابر همین روزهای ماه قبل", "vs. the same days last month")),
+    kpi("activity", T("این هفته", "This week"), bytes(tt.week), tt.week_done ? delta(tt.week_done, tt.prev_week, T("همین روزها در هفتهٔ قبل", "Same days last week")) : null, T("از شنبه · روزهای کامل در برابر هفتهٔ قبل", "Since Saturday · whole days vs. last week")),
+    kpi("activity", T("این ماه", "This month"), bytes(tt.month), tt.month_done ? delta(tt.month_done, tt.prev_month, T("همین روزها در ماه قبل", "Same days last month")) : null, T("روزهای کامل در برابر همین روزهای ماه قبل", "Whole days vs. the same days last month")),
     kpi("online", T("آنلاین الان", "Online now"), fmtNum(tt.online), null, peakToday ? h("span", {}, T("اوج ۲۴ ساعت ", "24 h peak "), h("b", {}, fmtNum(peakToday))) : null),
     kpi("clients", T("کاربر فعال / کل", "Active / all"), `${fmtNum(tt.active)} / ${fmtNum(tt.clients)}`, null, T(`${fmtNum(tt.active_today)} نفر امروز وصل شدند`, `${fmtNum(tt.active_today)} used it today`)));
   const strip = h("div", { class: "gs-strip" },

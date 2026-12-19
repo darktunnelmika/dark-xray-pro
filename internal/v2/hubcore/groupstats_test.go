@@ -71,7 +71,7 @@ func TestGroupStats(t *testing.T) {
 		t.Fatalf("one %+v %v", one.Totals, err)
 	}
 	other, err := s.GroupStatsOf(ctx, "other")
-	if err != nil || other.Totals.Reps != 1 || other.Reps[0].ID != "plain" || other.Totals.Today != 7<<30 || other.Totals.Yesterday != 1<<30 || other.Reps[0].Days[28] != 1<<30 {
+	if err != nil || other.Totals.Reps != 1 || other.Reps[0].ID != "plain" || other.Totals.Today != 7<<30 || other.Totals.Yesterday != 1<<30 || other.Totals.WeekDone > 1<<30 || other.Totals.MonthDone > 1<<30 || other.Reps[0].Days[28] != 1<<30 {
 		t.Fatalf("other %+v %v", other.Totals, err)
 	}
 	if _, err := s.GroupStatsOf(ctx, "cat:nope"); !errors.Is(err, ErrInvalid) {
