@@ -1087,7 +1087,7 @@ function adminsView() {
   out.push(h("div", { class: "ulist" }, d.admins.map((a) => {
     const sel = h("select", { "aria-label": "نقش" }, ["manager", "sales", "support"].map((r) => { const o = h("option", { value: r }, roleFa[r]); if (r === a.role) o.selected = true; return o; }));
     sel.addEventListener("change", async () => { try { await api("POST", "m/admins/set", { chat: a.chat, role: sel.value }); toast("نقش عوض شد"); } catch (e) { toast(e.message); } });
-    return h("div", { class: "lrow" }, h("div", {}, h("b", {}, a.name || `#${a.chat}`), a.username ? h("div", { class: "ltr muted small" }, "@" + a.username) : null,
+    return h("div", { class: "lrow" }, h("div", {}, h("b", {}, a.name || `#${a.chat}`), a.username ? h("div", { class: "muted small" }, h("span", { class: "ltr" }, "@" + a.username)) : null,
         a.perms && a.perms.length ? h("div", { class: "small muted" }, `دسترسی سفارشی: ${num(a.perms.length)} مورد`) : null),
       h("div", { class: "row" }, sel, h("button", { class: "iconbtn mini", "aria-label": "دسترسی‌ها", onclick: () => permsSheet(a, d.all_perms || []) }, mic("gauge")), h("button", { class: "iconbtn mini danger", "aria-label": "حذف", onclick: async () => {
         try { await api("POST", "m/admins/set", { chat: a.chat, role: "" }); toast("حذف شد"); m2Reload(); } catch (e) { toast(e.message); }

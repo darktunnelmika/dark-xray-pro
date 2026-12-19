@@ -171,7 +171,7 @@ details.fold > * + * { margin-block-start: 8px; }
 .dk-row { position: relative; display: flex; gap: 11px; align-items: flex-start; inline-size: 100%; padding: 12px; border-radius: 16px; border: 1px solid var(--line); background: var(--surface); color: var(--text); text-align: start; cursor: pointer; font: inherit; }
 .dk-row:active { transform: scale(.985); }
 .dk-row.open { border-color: color-mix(in oklab, #f59e0b 45%, var(--line)); background: color-mix(in oklab, #f59e0b 6%, var(--surface)); }
-.dk-row.closed { opacity: .72; }
+.dk-row.closed { opacity: .72; } :root.light .dk-row.closed { opacity: .86; }
 .dk-av { flex: none; display: grid; place-items: center; inline-size: 42px; block-size: 42px; border-radius: 50%; color: #fff; font-weight: 800; font-size: 17px;
   background: linear-gradient(135deg, hsl(var(--h) 70% 55%), hsl(calc(var(--h) + 40) 70% 42%)); }
 .dk-main { flex: 1; min-inline-size: 0; display: grid; gap: 3px; }
