@@ -38,7 +38,7 @@ func TestStatusCardTwoStates(t *testing.T) {
 	_ = s.SetSetting(ctx, "miniapp", "1")
 	b.Handle(ctx, cb(cust, "status"))
 	m = find(t, api.take(), cust, "وضعیت سرورها")
-	if m.kb.Rows[0][0].WebApp == nil || m.kb.Rows[0][0].WebApp.URL != "https://x/app/?v=status" {
+	if m.kb.Rows[0][0].WebApp == nil || m.kb.Rows[0][0].WebApp.URL != "https://x/app/?h=1&v=status" {
 		t.Fatalf("live button: %+v", m.kb.Rows)
 	}
 }

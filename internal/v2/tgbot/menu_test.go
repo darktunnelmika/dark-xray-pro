@@ -44,14 +44,14 @@ func TestMenuLeadsWithWhatTheCustomerNeeds(t *testing.T) {
 	}
 	// The Mini App, when on, is the first and widest button.
 	_ = s.SetSetting(ctx, "miniapp", "1")
-	if m = menu(); m.kb.Rows[0][0].WebApp == nil || m.kb.Rows[0][0].WebApp.URL != "https://x/app/" || len(m.kb.Rows[0]) != 1 {
+	if m = menu(); m.kb.Rows[0][0].WebApp == nil || m.kb.Rows[0][0].WebApp.URL != "https://x/app/?h=1" || len(m.kb.Rows[0]) != 1 {
 		t.Fatalf("app button: %+v", m.kb.Rows)
 	}
 	// ... and the server status opens its live page there.
 	live := false
 	for _, r := range m.kb.Rows {
 		for _, x := range r {
-			live = live || (strings.Contains(x.Text, "وضعیت سرورها") && x.WebApp != nil && x.WebApp.URL == "https://x/app/?v=status")
+			live = live || (strings.Contains(x.Text, "وضعیت سرورها") && x.WebApp != nil && x.WebApp.URL == "https://x/app/?h=1&v=status")
 		}
 	}
 	if !live {
