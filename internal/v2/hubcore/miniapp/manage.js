@@ -239,20 +239,20 @@ async function fullPanel() {
 // ---------- clients ----------
 function usersView() {
   const out = [];
-  const q = h("input", { class: "search", type: "search", placeholder: "جست‌وجوی نام یا یادداشت…", value: M.q, enterkeyhint: "search" });
+  const q = h("input", { class: "search", type: "search", placeholder: "جست‌وجوی نام کانفیگ یا یادداشت…", value: M.q, enterkeyhint: "search" });
   let t;
   q.addEventListener("input", () => { clearTimeout(t); t = setTimeout(() => { M.q = q.value; mRefresh().catch((e) => toast(e.message)); }, 300); });
-  const chip = (f, label) => h("button", { class: `chip ${M.filter === f ? "on" : ""}`, onclick: () => mSet("users", f) }, label);
+  const st = (M.home && M.home.stats) || {};
+  const chip = (f, label, n) => h("button", { class: M.filter === f ? "on" : "", role: "tab", onclick: () => mSet("users", f) }, label, n ? h("em", {}, num(n)) : null);
   out.push(h("div", { class: "searchbar" }, q));
-  out.push(h("div", { class: "chips" }, chip("", "همه"), chip("soon", "رو به اتمام"), chip("ended", "تمام‌شده"), chip("online", "آنلاین"), chip("off", "خاموش")));
+  out.push(h("div", { class: "seg2 ufilt", role: "tablist" }, chip("", "همه", st.total), chip("online", "آنلاین", st.online), chip("soon", "رو به اتمام", st.soon), chip("ended", "تمام‌شده", st.ended), chip("off", "خاموش")));
   const picking = M.pick !== null;
   out.push(h("div", { class: "row between small muted listhead" },
-    h("span", {}, `${num(M.count)} کاربر${M.count > M.list.length ? ` (${num(M.list.length)} تای اول)` : ""}`),
+    h("span", {}, `${num(M.count)} کانفیگ${M.count > M.list.length ? ` (${num(M.list.length)} تای اول)` : ""}`),
     M.list.length && (can("renew") || can("edit")) ? h("button", { class: "linkbtn", onclick: () => { M.pick = picking ? null : new Set(); render(); } }, picking ? "لغو انتخاب" : "انتخاب چندتایی") : null));
-  if (!M.list.length) out.push(h("div", { class: "card empty" }, h("p", {}, M.q || M.filter ? "کاربری با این شرط نیست." : "هنوز کاربری نساخته‌اید.")));
+  if (!M.list.length) out.push(h("div", { class: "card empty" }, h("p", {}, M.q || M.filter ? "کانفیگی با این شرط نیست." : "هنوز کانفیگی نساخته‌اید. دکمهٔ وسط نوار پایین را بزنید.")));
   out.push(h("div", { class: "ulist" }, M.list.map(userRow)));
   if (picking && M.pick.size) out.push(bulkBar());
-  else if (!picking && can("new")) out.push(h("button", { class: "fab2", onclick: () => { tap(); createSheet(); } }, mic("plus"), "ساخت کاربر"));
   return out;
 }
 
@@ -423,11 +423,11 @@ function createSheet() {
       const n = Math.max(1, Math.min(50, +count.value || 1));
       const r = await api("POST", "m/create", { ...pk.value(), name: name.value.trim(), count: n, daily_gb: +daily.value || 0, note: note.value });
       close(); haptic("success");
-      if (r.names) { celebrate(`${num(r.names.length)} کاربر ساخته شد`); M.view = "users"; M.filter = ""; await mLoad(); return; }
+      if (r.names) { celebrate(`${num(r.names.length)} کانفیگ ساخته شد`); M.view = "users"; M.filter = ""; await mLoad(); return; }
       resultSheet(r); mLoad();
     } catch (e) { go.disabled = false; haptic("error"); toast(e.message); }
   }, "check");
-  const close = sheet(h("h2", {}, "ساخت کاربر"), pk.el, h("label", { class: "field" }, h("span", {}, "نام کاربر"), name), more, go);
+  const close = sheet(h("h2", {}, "ساخت کانفیگ"), pk.el, h("label", { class: "field" }, h("span", {}, "نام کانفیگ"), name), more, go);
 }
 
 async function quickCreate(pl) {

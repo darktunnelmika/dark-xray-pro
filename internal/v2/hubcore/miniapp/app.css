@@ -1042,7 +1042,19 @@ body::after { content: ""; position: fixed; z-index: -1; pointer-events: none; l
 .srow2-go { flex: none; color: var(--muted); font-size: 20px; line-height: 1; }
 .opt { display: grid; gap: 2px; inline-size: 100%; text-align: start; padding: 13px 14px; border-radius: 16px; border: 1.5px solid var(--line); background: var(--surface); color: var(--text); font: inherit; cursor: pointer; }
 .opt.on { border-color: var(--ion); background: color-mix(in oklab, var(--ion) 10%, var(--surface)); }
-.wheel-page { display: grid; gap: 10px; justify-items: center; text-align: center; }
+.wheel-page { display: grid; gap: 12px; text-align: center; --wh-a: color-mix(in oklab, var(--ion) 84%, #1a0b2e); --wh-b: var(--hi); --wh-c: color-mix(in oklab, var(--ion) 55%, var(--hi)); }
+:root.light .wheel-page { --wh-b: color-mix(in oklab, var(--ion-2, var(--ion)) 45%, #ffe2a8); }
+.wheel-page .wheel-head h2 { margin: 0; font-size: 21px; } .wheel-page .wheel-head p { margin: 2px 0 0; }
+.wheel-page .wheel-stage { inline-size: min(84vw, 330px, 46vh); margin: 12px auto 4px; }
+.wheel-page .wheel-stage::before { content: ""; position: absolute; inset: -7%; border-radius: 50%; background: radial-gradient(circle, color-mix(in oklab, var(--ion) 34%, transparent) 55%, transparent 72%); }
+.wh-a { fill: var(--wh-a); } .wh-b { fill: var(--wh-b); } .wh-c { fill: var(--wh-c); } .wh-a, .wh-b, .wh-c { stroke: #0c0810; stroke-width: 2; }
+.wheel-page .wheel-rim { stroke: var(--wh-b); stroke-width: 6; }
+.wheel-txt.on-a, .wheel-txt.on-c { fill: #fff; stroke: rgb(0 0 0 / .35); } .wheel-txt.on-b { fill: #24160a; stroke: rgb(255 255 255 / .35); }
+.wheel-page .wheel-pin { border-block-start-color: var(--wh-b); }
+.wheel-core { position: absolute; z-index: 2; inset: 50% auto auto 50%; translate: -50% -50%; display: grid; place-items: center; inline-size: 22%; aspect-ratio: 1; border-radius: 50%; background: #0c0810; border: 3px solid var(--wh-b); box-shadow: 0 0 0 4px rgb(0 0 0 / .35), 0 6px 18px rgb(0 0 0 / .5); }
+.wheel-core .ecl, .wheel-core .bmark { inline-size: 62%; block-size: 62%; border-radius: 30%; } .wheel-core .bmark.letter { font-size: 16px; }
+.wheel-go:disabled { opacity: .6; }
+.wheel-prizes { display: grid; gap: 9px; text-align: start; } .wheel-prizes .wheel-legend { justify-content: flex-start; }
 
 /* the control room sits in a card under the common header */
 .cr-card { display: grid; gap: 10px; padding: 12px 12px 14px; border-radius: var(--r-hero, 26px); border: 1px solid var(--card-line, var(--line)); background: var(--card-bg, var(--surface)); box-shadow: var(--card-shadow, none); }

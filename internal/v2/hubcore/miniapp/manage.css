@@ -394,3 +394,8 @@ button.tile2m { cursor: pointer; } button.tile2m:active { transform: scale(.98);
 .ib2 i.gold, .tile2m i.gold { --c: #f5b94a; } .ib2 i.pink { --c: #ff7ac0; } .ib2 i.teal { --c: #4fd1c5; } .ib2 i.violet { --c: #b79cff; } .ib2 i.blue, .tile2m i.blue { --c: #7fa8ff; }
 .tile2m i.green { --c: #4ade80; } .tile2m i.orange { --c: #fb923c; } .tile2m i.muted { --c: var(--muted); }
 :root.light .ib2 i, :root.light .tile2m i { color: color-mix(in oklab, var(--c) 62%, #000); }
+
+/* the configs list: its filters as one strip with their counts */
+.seg2.ufilt button { display: inline-flex; align-items: center; gap: 6px; padding-inline: 11px; }
+.seg2.ufilt em { font-style: normal; font-size: 10.5px; font-weight: 800; padding: 0 6px; border-radius: 99px; background: color-mix(in oklab, var(--text) 12%, transparent); color: var(--text); }
+.seg2.ufilt button.on em { background: rgb(0 0 0 / .22); color: var(--on-ion); }

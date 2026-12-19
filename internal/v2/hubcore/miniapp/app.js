@@ -379,20 +379,23 @@ function wheelCard() {
     h("span", { class: "wcard-go" }, "بچرخان"));
 }
 
-function wheelSVG(slices) {
+function wheelSVG(slices, themed) {
   const n = slices.length, seg = 360 / n, R = 150, C = 160;
   const pt = (a, r) => { const t = (a * Math.PI) / 180; return [C + r * Math.sin(t), C - r * Math.cos(t)]; };
   const g = s("svg", { viewBox: "0 0 320 320", class: "wheel-svg", "aria-hidden": "true" });
   const rot = s("g", { class: "wheel-rot" });
   slices.forEach((x, i) => {
     const [x1, y1] = pt(i * seg, R), [x2, y2] = pt((i + 1) * seg, R);
-    rot.append(s("path", { d: `M${C},${C} L${x1},${y1} A${R},${R} 0 ${seg > 180 ? 1 : 0} 1 ${x2},${y2} Z`, fill: WHEEL_C[i % WHEEL_C.length], "fill-opacity": i % 2 ? ".85" : "1", stroke: "#0b1033", "stroke-width": "2" }));
+    // On its own page the wheel wears the store's two colours (a third closes an odd count).
+    const tone = n % 2 && i === n - 1 ? "c" : i % 2 ? "b" : "a";
+    rot.append(themed ? s("path", { d: `M${C},${C} L${x1},${y1} A${R},${R} 0 ${seg > 180 ? 1 : 0} 1 ${x2},${y2} Z`, class: `wh-${tone}` })
+      : s("path", { d: `M${C},${C} L${x1},${y1} A${R},${R} 0 ${seg > 180 ? 1 : 0} 1 ${x2},${y2} Z`, fill: WHEEL_C[i % WHEEL_C.length], "fill-opacity": i % 2 ? ".85" : "1", stroke: "#0b1033", "stroke-width": "2" }));
     const mid = i * seg + seg / 2, [tx, ty] = pt(mid, R * 0.62);
-    const t = s("text", { x: tx, y: ty, transform: `rotate(${mid > 180 ? mid + 90 : mid - 90} ${tx} ${ty})`, "text-anchor": "middle", "dominant-baseline": "middle", class: "wheel-txt" });
+    const t = s("text", { x: tx, y: ty, transform: `rotate(${mid > 180 ? mid + 90 : mid - 90} ${tx} ${ty})`, "text-anchor": "middle", "dominant-baseline": "middle", class: themed ? `wheel-txt on-${tone}` : "wheel-txt" });
     t.textContent = `${PRIZE_E[x.kind] || ""} ${prizeShort(x)}`;
     rot.append(t);
   });
-  rot.append(s("circle", { cx: C, cy: C, r: R, fill: "none", stroke: "rgb(255 255 255 / .35)", "stroke-width": "4" }));
+  rot.append(s("circle", { cx: C, cy: C, r: R, fill: "none", stroke: "rgb(255 255 255 / .35)", "stroke-width": "4", class: "wheel-rim" }));
   for (let i = 0; i < n * 2; i++) { const [bx, by] = pt(i * (seg / 2), R - 6); rot.append(s("circle", { cx: bx, cy: by, r: 3, fill: "#fff", "fill-opacity": i % 2 ? ".5" : ".95" })); }
   g.append(rot);
   return { svg: g, rot, seg };
@@ -401,10 +404,12 @@ function wheelSVG(slices) {
 function wheelSheet(page) {
   const w = wheel;
   if (!w || !w.on) return page ? [] : undefined;
-  const { svg, rot, seg } = wheelSVG(w.slices);
+  const { svg, rot, seg } = wheelSVG(w.slices, !!page);
   const result = h("div", { class: "wheel-result", "aria-live": "polite" });
-  const hub = h("button", { class: "wheel-hub", "aria-label": "چرخاندن گردونه" }, "بچرخان");
-  const stage = h("div", { class: "wheel-stage" }, h("i", { class: "wheel-pin", "aria-hidden": "true" }), svg, hub);
+  // In a sheet the middle of the wheel turns it; on its own page the store's
+  // mark sits there and a wide button under the wheel turns it.
+  const hub = page ? h("button", { class: "btn primary block big wheel-go" }, "بچرخون") : h("button", { class: "wheel-hub", "aria-label": "چرخاندن گردونه" }, "بچرخان");
+  const stage = h("div", { class: "wheel-stage" }, h("i", { class: "wheel-pin", "aria-hidden": "true" }), svg, page ? h("span", { class: "wheel-core", "aria-hidden": "true" }, brandMark()) : hub);
   let busy = false, close = () => {};
   const go = async () => {
     if (busy) return;
@@ -417,6 +422,7 @@ function wheelSheet(page) {
     const to = 360 * 7 + (360 - (r.index * seg + seg / 2)) + jitter;
     rot.style.transition = "transform 5.2s cubic-bezier(.12,.72,.08,1)";
     rot.style.transform = `rotate(${to}deg)`;
+    w.rot = to % 360; // the page is drawn again when the account reloads: the wheel stays where it stopped
     const ticks = [80, 160, 260, 380, 520, 700, 920, 1200, 1550, 1950, 2450, 3050, 3750, 4500];
     ticks.forEach((t) => setTimeout(() => { try { tg.HapticFeedback.selectionChanged(); } catch {} }, t));
     setTimeout(() => {
@@ -432,7 +438,8 @@ function wheelSheet(page) {
           r.kind === "wallet" ? btn("دیدن کیف پول", "primary block", () => { close(); setTab("wallet"); }, "wallet")
             : r.kind === "discount" ? btn("استفاده در خرید", "primary block", () => { close(); setTab("shop"); }, "bolt") : null].filter(Boolean));
       }
-      hub.textContent = "فردا";
+      hub.textContent = page ? "گردونهٔ بعدی فردا" : "فردا";
+      w.keep = [...result.childNodes]; // and what was won stays on the page
       load(false);
     }, 5400);
   };
@@ -441,8 +448,12 @@ function wheelSheet(page) {
     stage, result,
     h("div", { class: "chips wheel-legend" }, w.slices.map((x, i) => h("span", { class: "chip" }, h("i", { class: "swatch", style: `background:${WHEEL_C[i % WHEEL_C.length]}` }), prizeShort(x))))];
   if (page) { // the wheel's own page (the bar's «گردونه»): today's turn already taken shows as done
-    if (w.today) { hub.textContent = "فردا"; hub.disabled = true; parts.splice(1, 0, wheelCard()); }
-    return [h("div", { class: "card wheel-page" }, ...parts.filter(Boolean))];
+    if (w.today) { hub.textContent = "گردونهٔ بعدی فردا"; hub.disabled = true; }
+    if (w.rot) rot.style.transform = `rotate(${w.rot}deg)`;
+    if (w.keep) result.replaceChildren(...w.keep);
+    return [h("section", { class: "wheel-page" }, h("div", { class: "wheel-head" }, h("h2", {}, "گردونهٔ شانس"), h("p", { class: "muted small" }, "روزی یک بار؛ جایزه همان لحظه به حسابت اضافه می‌شود.")),
+      stage, result, hub, w.today && !w.keep ? wheelCard() : null,
+      h("div", { class: "card wheel-prizes" }, h("b", {}, "جایزه‌ها"), h("div", { class: "chips wheel-legend" }, w.slices.map((x, i) => h("span", { class: "chip" }, PRIZE_E[x.kind] || "", " ", prizeShort(x))))))];
   }
   close = sheet(...parts, btn("بستن", "ghost block", () => close()));
 }
