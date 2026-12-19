@@ -349,6 +349,10 @@ func Open(path string) (*Store, error) {
 		st.Close()
 		return nil, err
 	}
+	if err := st.ensureRepOnlineSchema(); err != nil {
+		st.Close()
+		return nil, err
+	}
 	if err := st.ensureLegacySchema(); err != nil {
 		st.Close()
 		return nil, err

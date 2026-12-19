@@ -389,6 +389,9 @@ func TestClientQueriesAreReviewed(t *testing.T) {
 		// each client's seller when its traffic arrives, and once over all
 		// kept usage: every world, by design (a connected shop is billed by it)
 		"hubcore/sellerusage.go": 2,
+		// resellers' online clients (rep_id not '' nor a shop's '~'), and the
+		// clients a group's resellers made this month (rep_id IN the group)
+		"hubcore/groupstats.go": 2,
 	}
 	re := regexp.MustCompile(`(FROM|JOIN) clients\b`)
 	got := map[string]int{}

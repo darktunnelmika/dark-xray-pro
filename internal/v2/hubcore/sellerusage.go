@@ -6,7 +6,7 @@ import (
 )
 
 // seller_usage_daily is the traffic of each seller's clients per node and
-// UTC day: "" the main store, a reseller's id, or a connected shop's mark
+// day (Tehran days since v2.124; UTC days before): "" the main store, a reseller's id, or a connected shop's mark
 // ("~id"); "?" for a client that was gone when its traffic arrived. It is
 // counted when the traffic arrives, so deleting a client later does not
 // take its traffic out of its seller's day (a connected shop is billed by

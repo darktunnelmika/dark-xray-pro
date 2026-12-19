@@ -149,6 +149,7 @@ func main() {
 		go s.RunWebhooks(ctx)
 		go s.RunAPIWebhooks(ctx)
 		go s.RunSystemWatch(ctx)
+		go s.RunRepOnline(ctx) // resellers' online clients per hour (groupstats.go)
 		go s.RunInboundLimits(ctx)
 		hubcore.SetHubIPs(*hosts)
 		go s.RunLegacy(ctx, cert)
