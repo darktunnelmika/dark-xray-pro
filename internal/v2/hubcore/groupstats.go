@@ -130,6 +130,11 @@ type GroupTotals struct {
 	Today       int64 `json:"today"`
 	Week        int64 `json:"week"`
 	Month       int64 `json:"month"`
+	// To compare with: yesterday, and the same stretch of last week and of
+	// last month (from its start to the same day of the month).
+	Yesterday int64 `json:"yesterday"`
+	PrevWeek  int64 `json:"prev_week"`
+	PrevMonth int64 `json:"prev_month"`
 }
 
 type GroupPoint struct {
@@ -151,16 +156,19 @@ type GroupOnline struct {
 }
 
 type GroupRepStat struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Under    string `json:"under,omitempty"` // the reseller it sits under
-	Clients  int    `json:"clients"`
-	Active   int    `json:"active"`
-	Online   int    `json:"online"`
-	Expiring int    `json:"expiring"`
-	Today    int64  `json:"today"`
-	Week     int64  `json:"week"`
-	Month    int64  `json:"month"`
+	ID       string  `json:"id"`
+	Name     string  `json:"name"`
+	Under    string  `json:"under,omitempty"` // the reseller it sits under
+	Clients  int     `json:"clients"`
+	Active   int     `json:"active"`
+	Online   int     `json:"online"`
+	Expiring int     `json:"expiring"`
+	Today    int64   `json:"today"`
+	Week     int64   `json:"week"`
+	Month    int64   `json:"month"`
+	Days     []int64 `json:"days"`   // as GroupStats.Days
+	Weeks    []int64 `json:"weeks"`  // as GroupStats.Weeks
+	Months   []int64 `json:"months"` // as GroupStats.Months
 }
 
 // groupTab is the resellers page's tab of a reseller listed on its own.
@@ -320,11 +328,15 @@ func (s *Store) groupStats(ctx context.Context, group string) (GroupStats, error
 	}
 	idx := map[string]int{}
 	ids := make([]any, 0, len(members))
+	in0 := map[string]bool{}
+	for _, r := range members {
+		in0[r.ID] = true
+	}
 	for _, r := range members {
 		idx[r.ID] = len(v.Reps)
 		ids = append(ids, r.ID)
 		g := GroupRepStat{ID: r.ID, Name: r.ID}
-		if r.Under != "" && r.Under != r.ID {
+		if r.Under != "" && r.Under != r.ID && in0[r.Under] {
 			g.Under = r.Under
 			v.Totals.Under++
 		}
@@ -344,62 +356,65 @@ func (s *Store) groupStats(ctx context.Context, group string) (GroupStats, error
 	in := "(" + strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",") + ")"
 	args := func(more ...any) []any { return append(append([]any{}, ids...), more...) }
 
-	// Usage per day over the twelve months, bucketed into days, weeks and months.
+	// Usage per reseller and day over the twelve months, bucketed into days,
+	// weeks and months, for the group and for each reseller; and the same
+	// stretch of the week and month before, to compare with.
 	first := v.Months[0].From
 	if v.Weeks[0].From < first {
 		first = v.Weeks[0].From
 	}
-	rows, err := s.ro.QueryContext(ctx, `SELECT day, SUM(bytes) FROM seller_usage_daily WHERE seller IN `+in+` AND day>=? GROUP BY day`, args(noonDay(first))...)
+	for i := range v.Reps {
+		v.Reps[i].Days, v.Reps[i].Weeks, v.Reps[i].Months = make([]int64, 30), make([]int64, 12), make([]int64, 12)
+	}
+	lastWeek, lastMonth := weekFrom-7*86400, v.Months[10].From
+	rows, err := s.ro.QueryContext(ctx, `SELECT seller, day, SUM(bytes) FROM seller_usage_daily WHERE seller IN `+in+` AND day>=? GROUP BY seller, day`, args(noonDay(first))...)
 	if err != nil {
 		return v, err
 	}
 	for rows.Next() {
-		var day string
+		var seller, day string
 		var b int64
-		if rows.Scan(&day, &b) != nil {
+		if rows.Scan(&seller, &day, &b) != nil {
 			continue
 		}
 		u, ok := dayStart(day)
-		if !ok || u > today {
+		ri, mine := idx[seller]
+		if !ok || !mine || u > today {
 			continue
 		}
+		g := &v.Reps[ri]
 		if i := 29 - int((today-u)/86400); i >= 0 && i < 30 {
 			v.Days[i].Bytes += b
+			g.Days[i] += b
 		}
 		if u >= v.Weeks[0].From {
-			v.Weeks[11-int((weekFrom-u+7*86400-1)/(7*86400))].Bytes += b
+			i := 11 - int((weekFrom-u+7*86400-1)/(7*86400))
+			v.Weeks[i].Bytes += b
+			g.Weeks[i] += b
 		}
 		for i := 11; i >= 0; i-- {
 			if u >= v.Months[i].From {
 				v.Months[i].Bytes += b
+				g.Months[i] += b
 				break
 			}
+		}
+		if u == today-86400 {
+			v.Totals.Yesterday += b
+		}
+		if u >= lastWeek && u <= today-7*86400 {
+			v.Totals.PrevWeek += b
+		}
+		if u >= lastMonth && u < monthFrom && u-lastMonth <= today-monthFrom {
+			v.Totals.PrevMonth += b
 		}
 	}
 	rows.Close()
 	v.Totals.Today, v.Totals.Week, v.Totals.Month = v.Days[29].Bytes, v.Weeks[11].Bytes, v.Months[11].Bytes
-
-	// Per reseller: today, this week, this month.
-	from := monthFrom
-	if weekFrom < from {
-		from = weekFrom
+	for i := range v.Reps {
+		g := &v.Reps[i]
+		g.Today, g.Week, g.Month = g.Days[29], g.Weeks[11], g.Months[11]
 	}
-	rows, err = s.ro.QueryContext(ctx, `SELECT seller, COALESCE(SUM(CASE WHEN day=? THEN bytes END),0), COALESCE(SUM(CASE WHEN day>=? THEN bytes END),0),
-COALESCE(SUM(CASE WHEN day>=? THEN bytes END),0) FROM seller_usage_daily WHERE seller IN `+in+` AND day>=? GROUP BY seller`,
-		append([]any{noonDay(today), noonDay(weekFrom), noonDay(monthFrom)}, args(noonDay(from))...)...)
-	if err != nil {
-		return v, err
-	}
-	for rows.Next() {
-		var seller string
-		var d, w, m int64
-		if rows.Scan(&seller, &d, &w, &m) == nil {
-			if i, ok := idx[seller]; ok {
-				v.Reps[i].Today, v.Reps[i].Week, v.Reps[i].Month = d, w, m
-			}
-		}
-	}
-	rows.Close()
 
 	// The servers, the last 30 days.
 	names := map[string]string{}

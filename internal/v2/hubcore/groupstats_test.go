@@ -33,8 +33,8 @@ func TestGroupStats(t *testing.T) {
 	}
 	today := s.tehranToday()
 	day, ago40 := noonDay(today), noonDay(today-40*86400)
-	exec(`INSERT INTO seller_usage_daily(seller,node_id,day,bytes) VALUES('spec','de-1',?,?),('kid','de-2',?,?),('sold','de-1',?,?),('plain','de-1',?,?),('spec','de-1',?,?)`,
-		day, int64(3)<<30, day, int64(2)<<30, day, int64(1)<<30, day, int64(7)<<30, ago40, int64(5)<<30)
+	exec(`INSERT INTO seller_usage_daily(seller,node_id,day,bytes) VALUES('spec','de-1',?,?),('kid','de-2',?,?),('sold','de-1',?,?),('plain','de-1',?,?),('spec','de-1',?,?),('plain','de-1',?,?)`,
+		day, int64(3)<<30, day, int64(2)<<30, day, int64(1)<<30, day, int64(7)<<30, ago40, int64(5)<<30, noonDay(today-86400), int64(1)<<30)
 
 	v, err := s.GroupStatsOf(ctx, "special")
 	if err != nil {
@@ -56,7 +56,8 @@ func TestGroupStats(t *testing.T) {
 	if len(v.Nodes) != 2 || v.Nodes[0].ID != "de-1" || v.Nodes[0].Bytes != 4<<30 {
 		t.Fatalf("nodes %+v", v.Nodes)
 	}
-	if len(v.Reps) != 3 || v.Reps[0].ID != "spec" || v.Reps[0].Name != "spec name" || v.Reps[0].Today != 3<<30 {
+	if len(v.Reps) != 3 || v.Reps[0].ID != "spec" || v.Reps[0].Name != "spec name" || v.Reps[0].Today != 3<<30 || len(v.Reps[0].Days) != 30 || v.Reps[0].Days[29] != 3<<30 ||
+		len(v.Reps[0].Weeks) != 12 || len(v.Reps[0].Months) != 12 || v.Reps[0].Months[11] != 3<<30 {
 		t.Fatalf("reps %+v", v.Reps)
 	}
 	for _, r := range v.Reps {
@@ -66,11 +67,11 @@ func TestGroupStats(t *testing.T) {
 	}
 
 	one, err := s.GroupStatsOf(ctx, "rep:kid")
-	if err != nil || one.Totals.Reps != 1 || one.Totals.Today != 2<<30 || one.Name != "Kid" {
+	if err != nil || one.Totals.Reps != 1 || one.Totals.Under != 0 || one.Reps[0].Under != "" || one.Totals.Today != 2<<30 || one.Name != "Kid" {
 		t.Fatalf("one %+v %v", one.Totals, err)
 	}
 	other, err := s.GroupStatsOf(ctx, "other")
-	if err != nil || other.Totals.Reps != 1 || other.Reps[0].ID != "plain" || other.Totals.Today != 7<<30 {
+	if err != nil || other.Totals.Reps != 1 || other.Reps[0].ID != "plain" || other.Totals.Today != 7<<30 || other.Totals.Yesterday != 1<<30 || other.Reps[0].Days[28] != 1<<30 {
 		t.Fatalf("other %+v %v", other.Totals, err)
 	}
 	if _, err := s.GroupStatsOf(ctx, "cat:nope"); !errors.Is(err, ErrInvalid) {
