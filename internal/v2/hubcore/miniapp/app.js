@@ -663,7 +663,7 @@ function productCard(p, renewEmail, featured) {
 
 // planRow: a plan in the shop's list: its volume, what it is, the price of
 // each gigabyte and the price. A tap chooses it; the bar at the bottom buys.
-const SHOP = { sel: "", days: 0 };
+const SHOP = { sel: "", days: 0, kind: "cfg", sell: "" }; // kind: cfg (plans) or panel (the reseller offer)
 function daysLabel(d) { return d % 30 === 0 && d <= 360 ? `${num(d / 30)} ماهه` : `${num(d)} روزه`; }
 function planRow(p, featured, pick) {
   const stars = p.price_stars > 0 && state.stars;
@@ -1027,22 +1027,18 @@ function panelView() {
   if (!panelSale.on) return [h("div", { class: "card empty" }, h("h2", {}, "فروش پنل فعلاً فعال نیست"), h("p", {}, "کمی بعد دوباره سر بزنید."))];
   const out = [];
   const pr = panelSale.promo;
-  out.push(pr ? promoBanner(pr) : h("div", { class: "offer", style: `--p1:${PROMO_C.violet[0]};--p2:${PROMO_C.violet[1]}` },
-    h("div", { class: "offer-body" }, h("div", { class: "offer-top" }, h("span", { class: "offer-badge" }, "🤝 نمایندگی")),
-      h("h2", {}, "پنل فروش خودت را داشته باش"),
-      h("p", {}, "کاربر بساز، تمدید کن، قیمت خودت را بگذار و سود ببر؛ همه از داخل همین ربات و مینی‌اپ.")),
-    h("i", { class: "offer-glow", "aria-hidden": "true" })));
-  out.push(h("div", { class: "perks" },
-    [["⚡", "ساخت کاربر در چند ثانیه"], ["📱", "مدیریت کامل از تلگرام"], ["💰", "قیمت فروش با خودت"], ["🔗", "یک لینک برای همهٔ سرورها"]]
-      .map(([e, t]) => h("div", { class: "perk" }, h("span", {}, e), h("b", {}, t)))));
+  if (pr) out.push(promoBanner(pr));
+  out.push(h("section", { class: "phero" }, brandMark("big"), h("h2", {}, "پنل فروش کانفیگ"), h("p", { class: "muted" }, "نمایندگی فروش با پنل آماده؛ خودت بفروش و سود ببر")));
   const tr = panelSale.trial;
   if (tr) {
-    out.push(h("div", { class: "trialc" },
-      h("div", { class: "trialc-t" }, h("b", {}, "🎁 پنل تستی رایگان"),
-        h("span", {}, `${num(tr.gb)} گیگ اعتبار${tr.days ? `، ${num(tr.days)} روز` : ""}${tr.max_clients ? `، تا ${num(tr.max_clients)} کاربر` : ""}`),
-        h("small", {}, "همین الان، بدون پرداخت. اگر بعداً شارژ کنی، همین پنل با همهٔ کاربرهایش دائمی می‌شود.")),
-      btn("بگیر", "light", claimTrial, "gift")));
+    out.push(h("button", { class: "ptrial", onclick: () => { tap(); claimTrial(); } },
+      h("span", { class: "ptrial-t" }, h("b", {}, "پنل تستی رایگان"),
+        h("small", {}, `${num(tr.gb)} گیگ${tr.days ? `، ${num(tr.days)} روز` : ""}${tr.max_clients ? `، تا ${num(tr.max_clients)} کاربر` : ""} — همین الان، بدون پرداخت`)),
+      h("span", { class: "ptrial-ic", "aria-hidden": "true" }, icon("M14 4.500c3-1 5.500-1 5.500-1s0 2.500-1 5.500l-6 6-4.500-4.500 6-6zM9 10.500l-3.500.500L3 13.500l4 1M13.500 15l-.500 3.500-2.500 2.500-1-4"))));
   }
+  out.push(h("div", { class: "card gets" }, h("h3", {}, "چه چیزهایی می‌گیری؟"),
+    ["پنل تو همین‌جا داخل تلگرام، با نام کاربری خودت", "ساخت کانفیگ با نام دلخواه، حجم، روز و تعداد دستگاه", "لینک اشتراک و QR برای مشتری", "ربات فروش با برند خودت", "قیمت فروش و سود با خودت",
+      tr ? "اگر بعد از تست شارژ کنی، همان پنل با همهٔ کاربرهایش می‌ماند" : "یک لینک برای همهٔ سرورها"].map((t) => h("div", { class: "gets-r" }, t))));
   const list = panelSale.packages || [];
   const feat = list.length >= 3 ? list[Math.floor(list.length / 2)].id : "";
   // The caps (panellimits.go): this account's panels, and the store's room.
@@ -1053,27 +1049,35 @@ function panelView() {
       h("div", { class: "row between" }, h("b", {}, capped ? "به سقف خرید پنل رسیده‌اید" : panelSale.full ? "ظرفیت فروش پنل پر شده" : "پنل‌های شما"),
         panelSale.max ? h("span", {}, `${num(panelSale.owned || 0)} از ${num(panelSale.max)}`) : null),
       panelSale.max ? h("div", { class: "capbar-bar" }, h("i", { style: `--w:${Math.min(100, Math.round(((panelSale.owned || 0) / panelSale.max) * 100))}%` })) : null,
-      blocked ? h("p", { class: "muted small" }, capped ? "پنل تازه نمی‌توانید بخرید؛ پنل‌های فعلی‌تان را از تب «مدیریت» یا ربات شارژ کنید." : "فعلاً پنل تازه فروخته نمی‌شود؛ با پشتیبانی در تماس باشید.") : null));
+      blocked ? h("p", { class: "muted small" }, capped ? "پنل تازه نمی‌توانید بخرید؛ پنل‌های فعلی‌تان را از «حالت فروش» یا ربات شارژ کنید." : "فعلاً پنل تازه فروخته نمی‌شود؛ با پشتیبانی در تماس باشید.") : null));
   }
-  if (list.length) out.push(h("div", { class: "section-title" }, "بسته‌ها"),
-    h("div", { class: "grid" }, list.map((p) => {
-      const off = p.base > p.price;
-      return h("div", { class: `pkg ${p.id === feat ? "feat" : ""}` },
-        p.id === feat ? h("span", { class: "pkg-tag" }, "پیشنهاد ما") : off ? h("span", { class: "pkg-tag hot" }, `${num(Math.round((1 - p.price / p.base) * 100))}٪ تخفیف`) : null,
-        h("div", { class: "pkg-head" },
-          h("div", { class: "pkg-gb" }, h("b", {}, num(p.gb >= 1024 && p.gb % 1024 === 0 ? p.gb / 1024 : p.gb)), h("span", {}, p.gb >= 1024 && p.gb % 1024 === 0 ? "ترابایت" : "گیگ")),
-          h("div", { class: "pkg-name" }, h("b", {}, p.name), h("small", {}, "اعتبار حجمی پنل"))),
-        h("div", { class: "chips" }, p.unlimited ? h("span", { class: "chip" }, "♾ فروش نامحدود") : null,
-          p.max_clients ? h("span", { class: "chip" }, `تا ${num(p.max_clients)} کاربر`) : h("span", { class: "chip" }, "کاربر بی‌سقف"),
-          p.can_delete ? h("span", { class: "chip" }, "حذف کاربر") : null),
-        h("div", { class: "pkg-foot" },
-          h("div", { class: "price" }, off ? h("s", {}, toman(p.base)) : null, h("b", {}, toman(p.price)), h("small", {}, "تومان")),
-          blocked ? btn("پر شده", "", () => toast(capped ? `هر حساب حداکثر ${num(panelSale.max)} پنل` : "ظرفیت فروش پر شده است")) : btn("خرید", "primary", () => buyPanel(p), "card")));
-    })));
   if (!list.length) return out;
+  const gbT = (p) => (p.gb >= 1024 && p.gb % 1024 === 0 ? `${num(p.gb / 1024)} ترابایت` : `${num(p.gb)} گیگ`);
+  const per = (p) => (p.gb > 0 ? Math.round(p.price / p.gb) : 0);
+  out.push(h("div", { class: "card ptable" }, h("h3", {}, "بسته‌های حجمی"),
+    list.map((p) => {
+      const off = p.base > p.price;
+      const notes = [p.unlimited ? "فروش نامحدود" : "", p.max_clients ? `تا ${num(p.max_clients)} کاربر` : "کاربر بی‌سقف", p.can_delete ? "حذف کاربر" : ""].filter(Boolean).join(" · ");
+      return h("button", { class: `ptable-r ${p.id === feat ? "feat" : ""}`, onclick: () => { tap(); if (blocked) toast(capped ? `هر حساب حداکثر ${num(panelSale.max)} پنل` : "ظرفیت فروش پر شده است"); else buyPanel(p); } },
+        h("span", { class: "ptable-n" }, h("b", {}, gbT(p), p.id === feat ? h("em", {}, "پیشنهاد ما") : off ? h("em", { class: "hot" }, `${num(Math.round((1 - p.price / p.base) * 100))}٪ تخفیف`) : null), h("small", {}, [p.name, notes].filter(Boolean).join(" · "))),
+        h("span", { class: "ptable-p" }, h("b", {}, off ? h("s", {}, toman(p.base)) : null, toman(p.price)), h("small", {}, `گیگی ${toman(per(p))} تومان`)),
+        h("span", { class: "ptable-go", "aria-hidden": "true" }, "‹"));
+    })));
+  // What is left for the reseller at their own price.
+  const cheap = list.slice().sort((a, b) => a.gb - b.gb)[0];
+  const calcOut = h("div", { class: "pcalc-out" });
+  const draw = () => {
+    const v = +String(SHOP.sell).replace(/[^\d]/g, "");
+    if (!v) { calcOut.replaceChildren(h("p", { class: "muted small" }, "عدد را بنویس تا سود هر گیگ و هر بسته را ببینی.")); return; }
+    calcOut.replaceChildren(...list.map((p) => { const g = v - per(p); return h("div", { class: `pcalc-r ${g > 0 ? "" : "neg"}` }, h("span", {}, gbT(p)), h("b", {}, g > 0 ? `${toman(g * p.gb)} تومان سود` : "سودی نمی‌ماند"), h("small", {}, g > 0 ? `هر گیگ ${toman(g)}` : "")); }));
+  };
+  const inp = h("input", { type: "text", inputmode: "numeric", dir: "ltr", placeholder: "مثلاً 8000", value: SHOP.sell, "aria-label": "قیمت فروش هر گیگ (تومان)", oninput: (e) => { SHOP.sell = e.target.value; draw(); } });
+  draw();
+  out.push(h("div", { class: "card pcalc" }, h("h3", {}, "ماشین‌حساب سود"),
+    h("p", { class: "muted" }, "هر گیگ برای تو ", h("b", {}, toman(per(cheap))), ` تومان می‌افتد (بستهٔ ${gbT(cheap)}).`), h("p", { class: "muted" }, "تو هر گیگ را چند می‌فروشی؟ (تومان)"), inp, calcOut));
   out.push(h("div", { class: "section-title" }, "چطور کار می‌کند؟"),
     h("ol", { class: "steps card" }, h("li", {}, "یک بسته انتخاب کنید و نام کاربری پنل را بنویسید."), h("li", {}, "مبلغ را کارت‌به‌کارت کنید و رسید را همین‌جا بفرستید."),
-      h("li", {}, "بعد از تأیید، پنل فعال می‌شود و مدیریتش همین‌جا در تب «مدیریت» است.")));
+      h("li", {}, "بعد از تأیید، پنل فعال می‌شود و مدیریتش همین‌جا در «تنظیمات ← حالت فروش» است.")));
   return out;
 }
 
@@ -1336,42 +1340,74 @@ function setView() {
   ];
 }
 
+// en is a price in Latin digits for the terminal-style figures.
+function en(v) { return Number(v || 0).toLocaleString("en-US"); }
+// buySteps: where the customer is in a purchase (the payment is the sheet).
+function buySteps(first) {
+  return h("div", { class: "bsteps", "aria-hidden": "true" }, h("span", { class: "on" }, `۱ ${first}`), h("i", {}), h("span", {}, "۲ پرداخت"));
+}
+// planTile is one plan in the shop's grid: the volume, the price, the length.
+function planTile(p, tag) {
+  const stars = p.price_stars > 0 && state.stars;
+  const unl = p.plan === "unlimited";
+  const vol = unl ? ["∞", "نامحدود"] : (() => { const t = size(p.gb * 2 ** 30).split(" "); return [t[0], t.slice(1).join(" ")]; })();
+  const meta = [daysLabel(p.days), p.max_ips ? `${num(p.max_ips)} دستگاه` : ""].filter(Boolean).join(" · ");
+  const plain = p.name && !/^[\d۰-۹\s.,٫]+(گیگ|GB|G)?$/i.test(p.name.trim());
+  const on = SHOP.sel === p.id;
+  return h("button", { class: `ptile ${on ? "sel" : ""} ${tag ? "tagged" : ""}`, "aria-pressed": String(on), onclick: () => { tap(); SHOP.sel = p.id; render(); } },
+    tag ? h("span", { class: `ptile-tag ${tag[1]}` }, tag[0]) : null,
+    plain ? h("small", { class: "ptile-n" }, p.name) : null,
+    h("span", { class: "ptile-v" }, h("b", {}, vol[0]), h("span", {}, vol[1])),
+    h("span", { class: "ptile-p" }, p.price ? [h("b", { class: "mono" }, en(p.price)), h("small", {}, "تومان")] : stars ? [h("b", {}, `${num(p.price_stars)} ⭐`)] : [h("b", {}, "رایگان")]),
+    h("small", { class: "ptile-m" }, meta));
+}
 function shop() {
-  const teaser = panelTeaser();
-  const promoTop = teaser && panelSale.promo; // a running offer goes first
+  const ps = panelSale && panelSale.on;
+  if (!ps) SHOP.kind = "cfg";
+  const panel = SHOP.kind === "panel";
+  const out = [buySteps(panel ? "انتخاب بسته" : "انتخاب پلن")];
+  if (ps) {
+    const pr = panelSale.promo, mark = pr && pr.percent ? `${num(pr.percent)}٪` : panelSale.trial ? "تست رایگان" : "";
+    const seg = (k, label, badge) => h("button", { class: SHOP.kind === k || (k === "cfg" && !panel) ? "on" : "", role: "tab", onclick: () => { tap(); SHOP.kind = k; render(); window.scrollTo({ top: 0 }); } }, label, badge ? h("em", {}, badge) : null);
+    out.push(h("div", { class: "seg2 kind2", role: "tablist" }, seg("cfg", "کانفیگ"), seg("panel", "پنل نمایندگی", mark)));
+  }
+  if (panel) return [...out, ...panelView()];
   if (!state.products.length) {
     const cc = customCard();
-    const out = [teaser, cc].filter(Boolean);
-    return out.length ? out : [h("div", { class: "card empty" }, h("h2", {}, "فعلاً پلنی برای فروش نیست"), h("p", {}, "کمی بعد دوباره سر بزنید."))];
+    return [...out, cc || h("div", { class: "card empty" }, h("h2", {}, "فعلاً پلنی برای فروش نیست"), h("p", {}, "کمی بعد دوباره سر بزنید."))];
   }
-  const out = [];
-  if (promoTop) out.push(teaser);
-  out.push(h("div", { class: "section-title" }, "پلن‌ها"));
   if (state.shop_text) out.push(h("div", { class: "card shop-text" }, state.shop_text));
-  // A filter by length when the plans differ in it.
   const lens = [...new Set(state.products.map((p) => p.days))].sort((a, b) => a - b);
   if (!lens.includes(SHOP.days)) SHOP.days = 0;
-  if (lens.length > 1) out.push(h("div", { class: "seg2", role: "tablist" }, [0, ...lens].map((d) => h("button", { class: SHOP.days === d ? "on" : "", role: "tab", onclick: () => { tap(); SHOP.days = d; render(); } }, d ? daysLabel(d) : "همه"))));
   const shown = state.products.filter((p) => !SHOP.days || p.days === SHOP.days);
-  // The middle-priced plan is suggested, and chosen until the customer picks.
+  // The middle-priced plan is suggested, and chosen until the customer picks;
+  // the cheapest gigabyte is pointed out too.
   const priced = shown.filter((p) => p.price > 0).sort((a, b) => a.price - b.price);
   const feat = priced.length >= 3 ? priced[Math.floor(priced.length / 2)].id : "";
+  const perGb = priced.filter((p) => p.plan !== "unlimited" && p.gb >= 1).sort((a, b) => a.price / a.gb - b.price / b.gb);
+  const best = perGb.length >= 3 && perGb[0].id !== feat ? perGb[0].id : "";
   if (!shown.some((p) => p.id === SHOP.sel)) SHOP.sel = feat || (shown[0] && shown[0].id) || "";
+  const term = h("div", { class: "term" },
+    h("div", { class: "term-bar" }, h("span", { class: "term-dots", "aria-hidden": "true" }, h("i", {}), h("i", {}), h("i", {})),
+      h("span", { class: "term-t" }, `${state.title || (state.reseller ? "فروشگاه" : "Dark VPN")} — خرید کانفیگ`), h("span", { class: "term-ok" }, "اتصال امن")),
+    h("div", { class: "term-p" }, h("span", { class: "mono" }, hubStore() ? "dark:~$" : "~$"), " انتخاب پلن ", h("i", { class: "term-cur", "aria-hidden": "true" })));
+  if (lens.length > 1) term.append(h("div", { class: "seg2 term-seg", role: "tablist" }, [0, ...lens].map((d) => h("button", { class: SHOP.days === d ? "on" : "", role: "tab", onclick: () => { tap(); SHOP.days = d; render(); } }, d ? daysLabel(d) : "همه"))));
   const cats = [...new Set(shown.map((p) => p.category || ""))];
   for (const c of cats) {
-    if (cats.length > 1) out.push(h("div", { class: "section-title sub" }, c || "سایر"));
-    out.push(h("div", { class: "plist" }, shown.filter((p) => (p.category || "") === c).map((p) => planRow(p, p.id === feat))));
+    if (cats.length > 1) term.append(h("div", { class: "term-cat" }, c || "سایر"));
+    term.append(h("div", { class: "ptiles" }, shown.filter((p) => (p.category || "") === c).map((p) => planTile(p, p.id === feat ? ["محبوب", ""] : p.id === best ? ["به‌صرفه‌ترین", "alt"] : null))));
   }
+  out.push(term);
   const cc = customCard();
   if (cc) out.push(cc);
-  if (teaser && !promoTop) out.push(teaser);
   const pick = shown.find((p) => p.id === SHOP.sel);
   if (pick) {
     const stars = pick.price_stars > 0 && state.stars;
-    out.push(h("div", { class: "chk2-space", "aria-hidden": "true" }), h("div", { class: "chk2" },
-      h("div", { class: "chk2-t" }, h("small", {}, `${pick.plan === "unlimited" ? "نامحدود" : size(pick.gb * 2 ** 30)} · ${daysLabel(pick.days)}`),
-        h("b", {}, pick.price ? [toman(pick.price), h("span", {}, " تومان")] : stars ? `${num(pick.price_stars)} ⭐` : "رایگان")),
-      btn("ادامهٔ خرید", "primary", () => checkout(pick, ""), "bolt")));
+    const what = pick.plan === "unlimited" ? "نامحدود" : size(pick.gb * 2 ** 30);
+    out.push(h("div", { class: "chk2-space buy2-space", "aria-hidden": "true" }), h("div", { class: "chk2 buy2" },
+      h("div", { class: "buy2-ok" }, h("span", { class: "mono" }, "[ OK ]"), h("span", {}, "لینک اشتراک و QR بعد از پرداخت همین‌جا می‌آید")),
+      h("button", { class: "btn primary block buy2-go", onclick: () => { tap(); checkout(pick, ""); } },
+        h("span", {}, `خرید ${what}`), pick.price ? h("b", {}, h("span", { class: "mono" }, en(pick.price)), " تومان") : h("b", {}, stars ? `${num(pick.price_stars)} ⭐` : "رایگان"))));
   }
   return out;
 }
@@ -1898,6 +1934,7 @@ function render() {
 }
 
 function setTab(t) {
+  if (t === "panel") { SHOP.kind = "panel"; t = "shop"; } else if (t === "shop") SHOP.kind = "cfg"; // the reseller offer is the shop's second half
   if (!onBar(t) && onBar(tab) && tab !== "manage") setTab.from = tab; // a page off the bar goes back to where it was opened
   if (role.manage && state) modeKeep(t === "manage" ? "sell" : "use");
   tab = t; render(); window.scrollTo({ top: 0 }); syncBack(); if (t === "manage") setTimeout(() => tour("manage"), 400);
