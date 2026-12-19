@@ -135,7 +135,7 @@ function statusPill(sv) {
 const sheets = [];
 function backTarget() {
   for (let i = sheets.length - 1; i >= 0; i--) if (!sheets[i].el.isConnected) sheets.splice(i, 1);
-  return sheets.length || tab === "status" || (tab === "manage" && typeof M === "object" && !["dash", "users", "inbox", "more"].includes(M.view));
+  return sheets.length || !onBar(tab) || (tab === "manage" && typeof M === "object" && !["dash", "users", "inbox", "more"].includes(M.view));
 }
 function syncBack() { try { backTarget() ? tg.BackButton.show() : tg.BackButton.hide(); } catch {} }
 try {
@@ -143,7 +143,7 @@ try {
     backTarget();
     const top = sheets.pop();
     if (top) top.close();
-    else if (tab === "status") setTab("services");
+    else if (!onBar(tab)) setTab(setTab.from || "set");
     else if (tab === "manage" && typeof mSet === "function") mSet(M.view === "ticket" ? "tickets" : "more");
     syncBack();
   });
@@ -165,17 +165,17 @@ function sheet(...content) {
 
 // A short tour, once per app part (and again from its "راهنما" button).
 const TOURS = {
-  shop: [["سرویس‌ها", "سرویس‌ها و سفارش‌هایتان در یک صفحه است؛ روی هر سرویس بزنید تا مصرف، QR، تمدید و آموزش اتصال را ببینید."],
-    ["خرید", "پلن را انتخاب کنید، اگر کد تخفیف دارید بزنید و با کیف پول یا کارت‌به‌کارت بپردازید؛ رسید را همین‌جا بفرستید."],
-    ["کیف پول", "کیف پول را شارژ کنید تا خرید و تمدید فوری و بدون انتظار انجام شود."],
-    ["وصل نمی‌شوید؟", "روی سرویس، «آموزش اتصال / وصل نمی‌شوم» را بزنید؛ اگر درست نشد با یک دکمه به پشتیبانی خبر بدهید."]],
-  manage: [["داشبورد", "اعتبار، فروش و درآمد امروز و ماه، و ساخت کاربر با یک لمس."],
-    ["کاربرها", "جست‌وجو، روشن و خاموش با سوییچ، تمدید، افزودن حجم و روز، و کار گروهی."],
+  shop: [["خانه", "حجم و روز باقی‌مانده و دکمهٔ «اتصال و QR» همین‌جاست."],
+    ["سرویس‌ها", "همهٔ سرویس‌ها و سفارش‌هایتان؛ روی هر سرویس بزنید تا مصرف، QR، تمدید و آموزش اتصال را ببینید."],
+    ["خرید", "دکمهٔ وسط: پلن را انتخاب کنید، اگر کد تخفیف دارید بزنید و با کیف پول یا کارت‌به‌کارت بپردازید؛ رسید را همان‌جا بفرستید."],
+    ["تنظیمات", "کیف پول، راهنمای اتصال، وضعیت سرورها، ظاهر و پشتیبانی همه در «تنظیمات» است."]],
+  manage: [["خانه", "اعتبار، فروش و درآمد امروز و ماه، و کارهای منتظر شما."],
+    ["کانفیگ‌ها", "جست‌وجو، روشن و خاموش با سوییچ، تمدید، افزودن حجم و روز، و کار گروهی. دکمهٔ وسط کانفیگ تازه می‌سازد."],
     ["صندوق", "رسیدهای پرداخت را ببینید و با یک لمس تأیید کنید؛ پیام خودکار به مشتری می‌رود."],
-    ["بیشتر", "ربات، کارت‌ها، پلن‌ها، کد تخفیف، تیکت‌ها، مشتری‌ها، زیرمجموعه‌ها، گزارش و تنظیمات؛ همه همین‌جا."]],
+    ["تنظیمات", "ربات، کارت‌ها، پلن‌ها، کد تخفیف، تیکت‌ها، مشتری‌ها، زیرمجموعه‌ها و گزارش؛ «حالت مشتری» هم همین‌جاست."]],
 };
 function tour(name, force) {
-  const key = "tour_" + name + "_v1";
+  const key = "tour_" + name + "_v2"; // v2: the bar every store wears
   try { if (!force && localStorage.getItem(key)) return; localStorage.setItem(key, "1"); } catch { if (!force) return; }
   const steps = TOURS[name];
   let i = 0;
@@ -398,14 +398,14 @@ function wheelSVG(slices) {
   return { svg: g, rot, seg };
 }
 
-function wheelSheet() {
+function wheelSheet(page) {
   const w = wheel;
-  if (!w || !w.on) return;
+  if (!w || !w.on) return page ? [] : undefined;
   const { svg, rot, seg } = wheelSVG(w.slices);
   const result = h("div", { class: "wheel-result", "aria-live": "polite" });
   const hub = h("button", { class: "wheel-hub", "aria-label": "چرخاندن گردونه" }, "بچرخان");
   const stage = h("div", { class: "wheel-stage" }, h("i", { class: "wheel-pin", "aria-hidden": "true" }), svg, hub);
-  let busy = false;
+  let busy = false, close = () => {};
   const go = async () => {
     if (busy) return;
     if (w.need_service) { toast("برای چرخاندن گردونه اول یک سرویس بخرید."); return; }
@@ -437,11 +437,16 @@ function wheelSheet() {
     }, 5400);
   };
   hub.addEventListener("click", go);
-  const close = sheet(h("div", { class: "wheel-head" }, h("h2", {}, "🎡 گردونهٔ شانس"), h("p", { class: "muted small" }, "روزی یک بار؛ جایزه همان لحظه به حسابت اضافه می‌شود.")),
+  const parts = [h("div", { class: "wheel-head" }, h("h2", {}, "🎡 گردونهٔ شانس"), h("p", { class: "muted small" }, "روزی یک بار؛ جایزه همان لحظه به حسابت اضافه می‌شود.")),
     stage, result,
-    h("div", { class: "chips wheel-legend" }, w.slices.map((x, i) => h("span", { class: "chip" }, h("i", { class: "swatch", style: `background:${WHEEL_C[i % WHEEL_C.length]}` }), prizeShort(x)))),
-    btn("بستن", "ghost block", () => close()));
+    h("div", { class: "chips wheel-legend" }, w.slices.map((x, i) => h("span", { class: "chip" }, h("i", { class: "swatch", style: `background:${WHEEL_C[i % WHEEL_C.length]}` }), prizeShort(x))))];
+  if (page) { // the wheel's own page (the bar's «گردونه»): today's turn already taken shows as done
+    if (w.today) { hub.textContent = "فردا"; hub.disabled = true; parts.splice(1, 0, wheelCard()); }
+    return [h("div", { class: "card wheel-page" }, ...parts.filter(Boolean))];
+  }
+  close = sheet(...parts, btn("بستن", "ghost block", () => close()));
 }
+function wheelPage() { return wheel && wheel.on ? wheelSheet(true) : [h("div", { class: "card empty" }, h("h2", {}, "گردونه خاموش است"), h("p", { class: "muted" }, "این فروشگاه فعلاً گردونهٔ شانس ندارد."))]; }
 
 // skyCard: the "night sky" summary over the services — what is left in all
 // of them, the nearest end, and the two things people come for.
@@ -579,13 +584,13 @@ function services() {
   const cr = crOn(); // the hub's own home: the control room over the usual sections
   const part = {
     sky: () => (has ? (cr ? controlRoom() : homeHero()) : []),
-    services: () => (has ? [h("div", { class: "section-title" }, "سرویس‌های من"), h("div", { class: "svc-list" }, state.services.map(serviceRow))] : []),
-    wheel: () => [wheelCard()],
+    services: () => [], // «سرویس‌ها» on the bar
+    wheel: () => [], // «گردونه» on the bar
     history: () => ordersPart(false),
     trial: () => extras(),
     links: () => [linksCard()],
     panel: () => [panelTeaser()],
-    guide: () => (has ? [btn("راهنما، وضعیت سرورها و پشتیبانی", "ghost block", () => setTab("guide"), "chat")] : []),
+    guide: () => [], // in «تنظیمات»
   };
   let waiting = false;
   for (const id of order) {
@@ -1188,59 +1193,147 @@ function guideView() {
 // مدیریت. Inside management the bar is management's own: داشبورد, کاربرها, a
 // raised «ساخت کاربر», صندوق and بیشتر (with the way back to the store).
 const TAB_GUIDE = "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01";
+const IC_GEAR = "M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM12 2.8l1.6 2.2 2.7-.4.8 2.6 2.5 1.1-.6 2.7 1.8 2-1.8 2 .6 2.7-2.5 1.1-.8 2.6-2.7-.4L12 21.2l-1.6-2.2-2.7.4-.8-2.6-2.5-1.1.6-2.7-1.8-2 1.8-2-.6-2.7 2.5-1.1.8-2.6 2.7.4z";
+const IC_WHEEL = "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 14.2a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4zM12 3v6.8M12 14.2V21M3 12h6.8M14.2 12H21M5.6 5.6l4.8 4.8M13.6 13.6l4.8 4.8M18.4 5.6l-4.8 4.8M10.4 13.6l-4.8 4.8";
+const IC_LAYERS = "M12 3l9 5-9 5-9-5 9-5zM3 13l9 5 9-5";
+const IC_SWAP = "M4 8h14l-3-3M20 16H6l3 3";
+const IC_MOON = "M20 14.5A8.5 8.5 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500z";
+const IC_HEAD = "M4 14v-2a8 8 0 0 1 16 0v2M3 13h4v6H4.500A1.500 1.500 0 0 1 3 17.500zM17 13h4v4.500a1.500 1.500 0 0 1-1.500 1.500H17z";
+
+// ---------- the frame every store wears ----------
+// One bar for everyone: خانه، سرویس‌ها، خرید (the raised button in the
+// middle), گردونه (راهنما where the store has no wheel) and تنظیمات. The
+// wallet, the reseller offer, the help, the servers' page and the way into
+// management are rows of «تنظیمات»; a manager's bar is the same shape:
+// خانه، کانفیگ‌ها، ساخت (middle), صندوق، تنظیمات.
+function barTabs() { return ["services", "svcs", "shop", wheel && wheel.on ? "wheel" : "guide", "set"]; }
+function onBar(t) { return t === "manage" || barTabs().includes(t); }
+// The hub's own mark: an eclipse with its diamond ring. A reseller's store
+// shows its own logo, or the first letter of its name.
+function eclipse(cls) {
+  const d = h("span", { class: `ecl ${cls || ""}`, "aria-hidden": "true" });
+  d.innerHTML = '<svg viewBox="0 0 100 100"><defs><radialGradient id="ecl-c"><stop offset=".45" stop-color="#ff2b44" stop-opacity=".55"/><stop offset="1" stop-color="#ff2b44" stop-opacity="0"/></radialGradient><linearGradient id="ecl-s" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#ff2b44"/><stop offset=".6" stop-color="#ff7a3c"/><stop offset="1" stop-color="#ffd9a0"/></linearGradient></defs><circle cx="50" cy="50" r="50" fill="url(#ecl-c)"/><circle cx="50" cy="50" r="30" fill="url(#ecl-s)"/><circle cx="51.5" cy="48.5" r="27.5" fill="#0b0609"/><circle cx="29.5" cy="70.5" r="8" fill="#ffb36b" opacity=".35"/><path d="M29.5 53.5l1.800 15.200 15.200 1.800-15.200 1.800-1.800 15.200-1.800-15.200-15.200-1.800 15.200-1.800z" fill="#fff3dc"/></svg>';
+  return d;
+}
+function hubStore() { return !!state && !state.reseller; }
+function brandMark(cls) {
+  if (state.logo && /^data:image\//.test(state.logo)) return h("img", { class: `bmark ${cls || ""}`, src: state.logo, alt: "" });
+  if (hubStore() && curLook().theme === "signature") return eclipse(cls);
+  return h("span", { class: `bmark letter ${cls || ""}`, "aria-hidden": "true" }, (state.title || "D").replace(/^[^\p{L}\p{N}]+/u, "").slice(0, 1) || "D");
+}
+function support() { const u = state.support; if (!u) { openBot(); return; } try { tg.openTelegramLink(u); } catch { location.href = u; } }
+function helloHead() {
+  const u = state.user || {}, name = u.first_name || "";
+  return h("header", { class: "hello" },
+    h("span", { class: "av-ring" }, avatar(u, (name || "D").slice(0, 1))),
+    h("div", { class: "hello-t" }, h("p", {}, "سلام،"), h("h1", {}, name || "دوست من")),
+    h("div", { class: "hello-b" }, h("span", {}, state.title || (state.reseller ? "فروشگاه" : "Dark VPN")), brandMark()),
+    h("button", { class: "hello-sup", "aria-label": "پشتیبانی", onclick: () => { tap(); support(); } }, icon(IC_HEAD)));
+}
 function layoutTabs() {
   const have = {};
   for (const b of tabs.querySelectorAll("button[data-tab]")) have[b.dataset.tab] = b;
-  const make = (id, label, d, cls) => {
+  const make = (id, label, d, mid) => {
     const b = have[id] || (have[id] = h("button", { "data-tab": id }, icon(d), h("span", {}, label)));
     const sp = b.querySelector("span:not(.mid-ic)"); if (sp && sp.textContent !== label) sp.textContent = label;
-    cls = ""; // the bar is a floating pill: no raised button in the middle any more
-    b.className = cls || "";
+    b.className = mid ? "mid" : "";
     b.setAttribute("aria-label", label);
     const ic = b.querySelector(".mid-ic");
-    if (cls === "mid" && !ic) { const sv = b.querySelector("svg"); b.prepend(h("span", { class: "mid-ic" }, sv)); }
-    if (cls !== "mid" && ic) { ic.replaceWith(ic.querySelector("svg")); }
+    if (mid && !ic) { const sv = b.querySelector("svg"); b.prepend(h("span", { class: "mid-ic" }, sv)); }
+    if (!mid && ic) { ic.replaceWith(ic.querySelector("svg")); }
     return b;
   };
-  const badge = (b, text, cls) => { const old = b.querySelector(".tab-badge"); if (old) old.remove(); if (text) (b.querySelector(".mid-ic") || b).append(h("i", { class: `tab-badge ${cls || ""}` }, text)); return b; };
+  const badge = (b, text, cls) => { const old = b.querySelector(".tab-badge"); if (old) old.remove(); if (text) b.append(h("i", { class: `tab-badge ${cls || ""}` }, text)); return b; };
   let order;
   if (tab === "manage" && role.manage && state && typeof M === "object" && M.home) {
     const p = M.home.pending || {}, inboxN = (p.orders || 0) + (p.topups || 0) + (p.panels || 0);
     const c = M.home.can || {};
     order = [
-      make("m:dash", "داشبورد", IC.home),
-      make("m:users", "کاربرها", IC.users),
-      c.new ? make("m:new", "ساخت کاربر", IC.plus, "mid") : null,
+      make("m:dash", "خانه", IC.home),
+      make("m:users", "کانفیگ‌ها", IC_LAYERS),
+      c.new ? make("m:new", "ساخت", IC.plus, true) : null,
       c.orders ? badge(make("m:inbox", "صندوق", IC.inbox), inboxN ? num(inboxN) : "") : null,
-      typeof M2V === "object" ? badge(make("m:more", "بیشتر", IC.grid), M.home.tickets ? num(M.home.tickets) : "") : null,
+      typeof M2V === "object" ? badge(make("m:more", "تنظیمات", IC_GEAR), M.home.tickets ? num(M.home.tickets) : "") : null,
     ].filter(Boolean);
-  } else if ((curLook().tabs || []).length) {
-    // The store's own bar: its buttons in its order, one of them big.
-    const L = curLook();
-    const T = { services: ["خانه", IC.home], shop: ["فروشگاه", IC.bolt], wallet: ["کیف پول", IC.wallet], guide: ["راهنما", TAB_GUIDE],
-      status: ["سرورها", "M3 12h4l3-8 4 16 3-8h4"], panel: ["نمایندگی", IC.users] };
-    order = L.tabs.filter((id) => T[id] && (id !== "panel" || (panelSale && panelSale.on))).map((id) => {
-      const b = make(id, T[id][0], T[id][1], id === L.mid ? "mid" : "");
-      if (id === "panel") badge(b, panelSale.promo && panelSale.promo.percent ? `${num(panelSale.promo.percent)}٪` : panelSale.trial ? "رایگان" : "", "gold");
-      return b;
-    });
-    if (role.manage) order.push(make("manage", "مدیریت", "M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z"));
   } else {
-    const shopB = make("shop", "فروشگاه", IC.bolt);
-    const svc = make("services", "خانه", IC.home);
-    const wal = make("wallet", "کیف پول", "M3 7h18v13H3zM3 7l3-4h12l3 4M16 13.5h2");
-    const others = [wal];
-    if (panelSale && panelSale.on) {
-      const pb = make("panel", "نمایندگی", IC.users);
-      badge(pb, panelSale.promo && panelSale.promo.percent ? `${num(panelSale.promo.percent)}٪` : panelSale.trial ? "رایگان" : "", "gold");
-      others.push(pb);
-    }
-    if (role.manage) others.push(make("manage", "مدیریت", "M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z"));
-    if (others.length < 3) others.push(make("guide", "راهنما", TAB_GUIDE));
-    order = [svc, shopB, ...others];
+    const wh = wheel && wheel.on;
+    order = [
+      make("services", "خانه", IC.home),
+      make("svcs", "سرویس‌ها", IC_LAYERS),
+      make("shop", "خرید", IC.bolt, true),
+      wh ? badge(make("wheel", "گردونه", IC_WHEEL), wheel.today || wheel.need_service ? "" : "۱", "gold") : make("guide", "راهنما", TAB_GUIDE),
+      badge(make("set", "تنظیمات", IC_GEAR), !role.manage && panelSale && panelSale.on && panelSale.trial ? "•" : "", "gold dot"),
+    ];
   }
   tabs.replaceChildren(...order);
   tabs.classList.toggle("has-mid", order.some((b) => b.classList.contains("mid")));
+}
+
+// «سرویس‌ها»: every service with what is waiting to be paid.
+function svcsView() {
+  const out = [...ordersPart(true)];
+  if (!state.services.length) {
+    out.push(h("div", { class: "card empty" }, h("div", { class: "glow-mark", "aria-hidden": "true" }, icon(IC.shield)), h("h2", {}, "هنوز سرویسی ندارید"),
+      h("p", { class: "muted" }, "یک پلن بخرید تا سرویس‌تان همین‌جا بیاید."), btn("دیدن پلن‌ها", "primary block", () => setTab("shop"), "bolt")));
+    return out;
+  }
+  out.push(h("div", { class: "section-title" }, `سرویس‌های من · ${num(state.services.length)}`), h("div", { class: "svc-list" }, state.services.map(serviceRow)),
+    btn("خرید سرویس تازه", "ghost block", () => setTab("shop"), "bolt"), ...ordersPart(false));
+  return out;
+}
+
+// What the customer chose for their own eyes (light or dark); "" follows the
+// store, which follows Telegram unless its owner fixed it.
+function userScheme() { try { const v = localStorage.getItem("dk_scheme"); return v === "light" || v === "dark" ? v : ""; } catch { return ""; } }
+function lookSheet() {
+  const sig = curLook().theme === "signature";
+  if (sig) { // the hub's living theme is always dark; its one choice is the moving background
+    const lite = liveBg.lite();
+    const row = (v, t, sub) => h("button", { class: `opt ${lite === (v === "1") ? "on" : ""}`, onclick: () => { tap(); try { localStorage.setItem("dk_lite", v); } catch {} close(); render(); } }, h("b", {}, t), h("small", { class: "muted" }, sub));
+    const close = sheet(h("h2", {}, "ظاهر"), row("0", "حرکت روشن", "پس‌زمینهٔ زنده و انیمیشن‌ها"), row("1", "حالت سبک", "برای گوشی ضعیف یا باتری کم"));
+    return;
+  }
+  const cur = userScheme();
+  const row = (k, t, sub) => h("button", { class: `opt ${cur === k ? "on" : ""}`, onclick: () => { tap(); try { k ? localStorage.setItem("dk_scheme", k) : localStorage.removeItem("dk_scheme"); } catch {} close(); render(); } }, h("b", {}, t), h("small", { class: "muted" }, sub));
+  const close = sheet(h("h2", {}, "ظاهر"), row("", "خودکار", "مثل تلگرام خودتان"), row("dark", "تیره", "همیشه تیره"), row("light", "روشن", "همیشه روشن"));
+}
+// modeKeep remembers whether a manager last worked in the store or in
+// management, so the app opens there next time.
+function modeKey() { return `dk_mode:${role.rep || ""}`; }
+function modeKeep(m) { try { localStorage.setItem(modeKey(), m); } catch {} }
+function modeLast() { try { return localStorage.getItem(modeKey()) || ""; } catch { return ""; } }
+
+// «تنظیمات»: who you are here, the wallet, and the ways to everything that
+// is not on the bar.
+function setView() {
+  const u = state.user || {}, name = u.first_name || "";
+  const tu = (tg && tg.initDataUnsafe && tg.initDataUnsafe.user) || {};
+  const uname = u.username || tu.username || "", id = u.id || tu.id || 0;
+  const row = (ic, tone, title, sub, fn, tag) => h("button", { class: "srow2", onclick: () => { tap(); fn(); } },
+    h("i", { class: `srow2-ic ${tone}` }, icon(ic)), h("span", { class: "srow2-t" }, h("b", {}, title), sub ? h("small", {}, sub) : null),
+    tag ? h("em", { class: "srow2-tag" }, tag) : null, h("span", { class: "srow2-go", "aria-hidden": "true" }, "‹"));
+  const sig = curLook().theme === "signature", um = userScheme();
+  const ps = panelSale && panelSale.on ? panelSale : null;
+  const rows = [
+    row(IC.wallet, "blue", "کیف پول و تراکنش‌ها", state.wallet > 0 ? `استارز: ${num(state.wallet)}⭐` : "", () => setTab("wallet")),
+    role.manage ? row(IC_SWAP, "red", "حالت فروش", "کانفیگ‌ها، رسیدها و ربات خودت", () => setTab("manage")) : null,
+    ps ? row(IC.users, "gold", role.manage ? "پنل نمایندگی" : "نمایندگی", role.manage ? "خرید و شارژ پنل" : "بفروش و درآمد داشته باش؛ پنل و ربات خودت", () => setTab("panel"),
+      ps.promo && ps.promo.percent ? `${num(ps.promo.percent)}٪` : ps.trial ? "تست رایگان" : "") : null,
+    state.referral ? row(IC.gift || IC.users, "pink", "دعوت از دوستان", `${num(state.referral.invited)} دعوت`, () => setTab("wallet")) : null,
+    barTabs().includes("guide") ? null : row(TAB_GUIDE, "teal", "راهنمای اتصال", "برنامه‌ها و قدم‌به‌قدم", () => setTab("guide")),
+    row("M3 12h4l3-8 4 16 3-8h4", "green", "وضعیت سرورها", "", () => setTab("status")),
+    row(IC_MOON, "violet", "ظاهر", sig ? (liveBg.lite() ? "حالت سبک" : "حرکت روشن") : um === "dark" ? "تیره" : um === "light" ? "روشن" : "خودکار (مثل تلگرام)", () => lookSheet()),
+    row(IC_HEAD, "teal", "پشتیبانی", "", () => support()),
+  ].filter(Boolean);
+  const av = h("div", { class: "set-av" }, hubStore() && sig && !(state.logo && /^data:image\//.test(state.logo)) ? eclipse("big") : h("i", { class: "set-halo", "aria-hidden": "true" }),
+    h("span", { class: "av-ring big" }, avatar(u, (name || "D").slice(0, 1))));
+  return [
+    h("section", { class: "set-top" }, av, h("h2", {}, name || "دوست من"), uname ? h("p", { class: "ltr muted" }, "@" + uname) : null,
+      id ? h("button", { class: "set-id ltr", onclick: () => copy(String(id)) }, icon(IC.copy), `ID ${id}`) : null),
+    h("div", { class: "set-wallet" }, h("div", {}, h("small", {}, "موجودی کیف پول"), h("b", {}, toman(state.toman || 0), h("span", {}, " تومان"))),
+      h("button", { onclick: () => { tap(); setTab("wallet"); } }, "افزایش موجودی")),
+    h("div", { class: "card set-rows" }, rows),
+  ];
 }
 
 function shop() {
@@ -1613,10 +1706,6 @@ function liveCard() {
 // was, and coming back to the page later shows it finished.
 const CR = { t0: 0, ms: 0, sig: "", pill: null, nodes: null, links: null, today: null, ping: null };
 function crOn() { return signature() && tab === "services" && !!state && state.services.length > 0; }
-function crTop() {
-  CR.pill = h("button", { class: "cr-pill", "aria-label": "وضعیت سرورها", onclick: () => { tap(); setTab("status"); } });
-  return h("header", { class: "cr-top" }, h("div", { class: "cr-wm", "aria-label": "Dark" }, "D", h("i", {}, "A"), "RK"), CR.pill);
-}
 function crDraw() {
   if (!CR.nodes || !CR.nodes.isConnected) return;
   const d = HS.data || {}, list = d.servers || [];
@@ -1700,7 +1789,9 @@ function controlRoom() {
   let hasDays = false;
   for (const sv of list) if (sv.days && sv.days.length) { hasDays = true; sv.days.slice(-7).forEach((x, i) => { week[i] += x; }); }
   const used7 = week.reduce((a, b) => a + b, 0), top = Math.max(1, ...week);
-  const out = [core, ...crActions(first), read];
+  CR.pill = h("button", { class: "cr-pill", "aria-label": "وضعیت سرورها", onclick: () => { tap(); setTab("status"); } });
+  const acts = crActions(first);
+  const out = [h("div", { class: "cr-card" }, h("div", { class: "cr-card-h" }, CR.pill, h("span", { class: "cr-chip ltr" }, first.email)), core, acts[0]), acts[1], read];
   if (hasDays) out.push(h("div", { class: "cr-week" },
     h("div", { class: "cr-week-h" }, h("span", {}, `مصرف ۷ روز · ${size(used7)}`), h("em", {}, h("i", {}), "زنده")),
     h("div", { class: "cr-bars", "aria-hidden": "true" }, week.map((x, i) => h("i", { class: i === 6 ? "now" : "", style: `--h:${Math.max(7, Math.round((x / top) * 100))}%;--d:${400 + i * 45 - age}ms` })))));
@@ -1714,7 +1805,7 @@ function crActions(first) {
   const open = (url) => { try { tg.openLink(url); } catch { location.href = url; } };
   const act = (label, ic, fn) => h("button", { class: "cr-act", onclick: () => { tap(); fn(); } }, icon(IC[ic]), h("span", {}, label));
   return [
-    h("button", { class: "cr-go", onclick: () => { tap(); connect(first); } }, h("span", {}, icon(IC.qr), "اتصال و QR"), h("small", { class: "ltr" }, first.email)),
+    h("button", { class: "cr-go", onclick: () => { tap(); connect(first); } }, h("span", {}, icon(IC.qr), "اتصال و QR")),
     h("div", { class: "cr-acts" },
       state.products.length ? act("تمدید", "renew", () => renew(first)) : null,
       act("کپی لینک", "copy", () => copy(first.sub_url)),
@@ -1737,7 +1828,8 @@ function applyLook(L) {
   for (const c of [...root.classList]) if (c.startsWith("th-")) root.classList.remove(c);
   if (L.theme) root.classList.add("th-" + L.theme);
   // The hub's own living theme is always dark.
-  root.classList.toggle("light", L.theme !== "signature" && (L.mode === "light" || (L.mode !== "dark" && !!tg && tg.colorScheme === "light")));
+  const um = lookPreview ? "" : userScheme(), mode = um || L.mode;
+  root.classList.toggle("light", L.theme !== "signature" && (mode === "light" || (mode !== "dark" && !!tg && tg.colorScheme === "light")));
   liveBg.col = ""; liveBg.sync(L.theme === "signature" && !crOn());
   const st = root.style;
   for (const p of ["--ion", "--ion-2", "--on-ion"]) st.removeProperty(p);
@@ -1785,18 +1877,10 @@ function render() {
     tabs.hidden = true;
     return;
   }
-  const u = state.user || {};
-  const name = u.first_name || "";
-  const initials = (name || "D").slice(0, 1);
   // The store wears its look: theme, light or dark, colour (and its logo below).
   applyLook(curLook());
-  const cr = crOn();
-  const head = cr ? crTop() : h("header", { class: "hello" },
-    avatar(u, initials),
-    h("div", { class: "hello-t" }, h("p", {}, name ? `سلام ${name} 👋` : "سلام 👋"),
-      h("h1", {}, state.logo && /^data:image\//.test(state.logo) ? h("img", { class: "brand-logo", src: state.logo, alt: "" }) : null, state.title || (state.reseller ? "فروشگاه" : "Dark VPN"))),
-    h("button", { class: "wallet-chip", onclick: () => { tap(); setTab("wallet"); } }, icon(IC.wallet), h("span", {}, `${toman(state.toman || 0)}`)));
-  const body = tab === "manage" && role.manage && typeof manageView === "function" ? manageView() : ({ services, shop, wallet, panel: panelView, guide: guideView, status: statusView }[tab] || services)();
+  const head = tab === "set" ? "" : helloHead();
+  const body = tab === "manage" && role.manage && typeof manageView === "function" ? manageView() : ({ services, svcs: svcsView, shop, wheel: wheelPage, set: setView, wallet, panel: panelView, guide: guideView, status: statusView }[tab] || services)();
   const enter = render.last !== tab; render.last = tab; // a new tab slides in; a refresh of the same tab does not
   // A refresh of the same tab (data arriving in the background) keeps the
   // page where it is: same scroll, no entrance animations played again.
@@ -1809,11 +1893,15 @@ function render() {
   // The support chat has its own bar at the bottom (desk.js).
   document.documentElement.classList.toggle("desk-chat", tab === "manage" && typeof M === "object" && M.view === "ticket");
   const mv = typeof M === "object" ? M.view : "";
-  const cur = (id) => (id.startsWith("m:") ? tab === "manage" && (id === "m:" + mv || (id === "m:more" && !["dash", "users", "inbox"].includes(mv))) : id === tab);
+  const cur = (id) => (id.startsWith("m:") ? tab === "manage" && (id === "m:" + mv || (id === "m:more" && !["dash", "users", "inbox"].includes(mv))) : id === (onBar(tab) ? tab : "set"));
   for (const b of tabs.querySelectorAll("button")) b.setAttribute("aria-current", cur(b.dataset.tab) ? "page" : "false");
 }
 
-function setTab(t) { tab = t; render(); window.scrollTo({ top: 0 }); syncBack(); if (t === "manage") setTimeout(() => tour("manage"), 400); }
+function setTab(t) {
+  if (!onBar(t) && onBar(tab) && tab !== "manage") setTab.from = tab; // a page off the bar goes back to where it was opened
+  if (role.manage && state) modeKeep(t === "manage" ? "sell" : "use");
+  tab = t; render(); window.scrollTo({ top: 0 }); syncBack(); if (t === "manage") setTimeout(() => tour("manage"), 400);
+}
 tabs.addEventListener("click", (e) => {
   const b = e.target.closest("button[data-tab]"); if (!b) return;
   try { tg.HapticFeedback.selectionChanged(); } catch {}
@@ -1837,7 +1925,7 @@ async function load(first = true) {
     try { role = await api("GET", "role"); } catch { role = { manage: false, store: true }; }
     if (role.manage) {
       await loadManage();
-      if (new URLSearchParams(location.search).get("m") === "1" || !role.store) tab = "manage";
+      if (new URLSearchParams(location.search).get("m") === "1" || !role.store || modeLast() === "sell") tab = "manage";
       if (new URLSearchParams(location.search).get("v") === "setup" && typeof M === "object") { tab = "manage"; M.view = "setup"; }
       const qv = new URLSearchParams(location.search);
       if (qv.get("v") === "tickets" && typeof M === "object") { tab = "manage"; M.view = "tickets"; }

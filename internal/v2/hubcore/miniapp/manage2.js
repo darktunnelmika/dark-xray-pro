@@ -1372,6 +1372,9 @@ const LOOK_THEMES = [
   ["blossom", "دخترونه", "صورتی و یاسی با قلب"],
   ["ocean", "اقیانوس", "آبی و فیروزه‌ای، آرام"],
 ];
+// Home sections that moved to the bottom bar and «تنظیمات»: kept in what is
+// saved, last and out of sight in the editor.
+const HOME_GONE = ["services", "wheel", "guide"];
 // How the bot's menu draws a service (applook.go BotLayout).
 const BOT_LAYOUTS = [["", "قاب‌دار"], ["card", "کارتی"], ["compact", "فشرده"]];
 const LOOK_MODES = [["auto", "مثل تلگرام مشتری"], ["dark", "همیشه تیره"], ["light", "همیشه روشن"]];
@@ -1392,7 +1395,7 @@ function lookDraftOf(d) {
   const on = auto ? lookAutoTabs(d) : lk.tabs.slice();
   return { theme, bot_layout: lk.bot_layout || "", mode: lk.mode || "auto", accent, brand: d.brand_accent || "", auto, mid: auto ? "shop" : lk.mid || "",
     tabRows: [...on.map((id) => ({ id, on: true })), ...Object.keys(LOOK_TABS).filter((id) => !on.includes(id)).map((id) => ({ id, on: false }))],
-    home: (lk.home && lk.home.length ? lk.home : HOME_DEFAULT).map((x) => ({ ...x })), links: (lk.links || []).map((x) => ({ ...x })) };
+    home: (lk.home && lk.home.length ? lk.home : HOME_DEFAULT).map((x) => ({ ...x })).sort((a, b) => HOME_GONE.includes(a.id) - HOME_GONE.includes(b.id)), links: (lk.links || []).map((x) => ({ ...x })) };
 }
 // tabs/home as app.js reads them (curLook while this page is open).
 function lookLive(D) { return Object.assign(D, { tabs: D.auto ? null : D.tabRows.filter((x) => x.on).map((x) => x.id) }); }
@@ -1511,15 +1514,15 @@ function lookView() {
         touched(); x.on = !x.on; if (!x.on && D.mid === x.id) D.mid = ""; tap(); redo();
       }, LOOK_TABS[x.id][0]));
   }, () => { touched(); redo(); });
-  out.push(h("div", { class: "section-title" }, "نوار پایین"),
-    h("div", { class: "card" }, bar,
-      h("p", { class: "muted small" }, D.auto ? "الان خودکار است. با جابه‌جا کردن یا روشن و خاموش کردن، چیدمان خودتان ذخیره می‌شود." : "★ = دکمهٔ بزرگ و رنگی (وسط نوار قشنگ‌تر است). حداکثر ۵ دکمه؛ «سرویس من» و «خرید» همیشه هستند."),
-      tabList));
+  // The bottom bar is the same in every store now (app.js layoutTabs): the
+  // chooser rests; what was saved stays saved.
+  void bar; void tabList;
 
   // The home page.
   out.push(h("div", { class: "section-title" }, "صفحهٔ اول"),
-    h("div", { class: "card" }, h("p", { class: "muted small" }, "ترتیب بخش‌های صفحهٔ «سرویس من». پرداخت در انتظار همیشه بالا می‌ماند."),
+    h("div", { class: "card" }, h("p", { class: "muted small" }, "ترتیب بخش‌های صفحهٔ «خانه». پرداخت در انتظار همیشه بالا می‌ماند."),
       sortable(D.home, (x, i, move) => {
+        if (HOME_GONE.includes(x.id)) return h("div", { class: "ro", hidden: true }); // on the bar now, not a home section
         const [name, note] = LOOK_HOME[x.id] || [x.id, ""];
         return h("div", { class: `ro ${x.on ? "" : "off"}` }, roGrip(),
           h("span", { class: "ro-t" }, h("b", {}, name), note ? h("small", { class: "muted" }, note) : null),

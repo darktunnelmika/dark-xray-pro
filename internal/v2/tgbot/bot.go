@@ -702,7 +702,24 @@ func (b *Bot) miniURL(ctx context.Context) string {
 	if b.Seller != "" {
 		return b.Store.RepMiniAppURL(ctx, b.Seller, b.SubBase)
 	}
-	return b.Store.MiniAppURL(ctx, b.SubBase)
+	return hubMark(b.Store.MiniAppURL(ctx, b.SubBase))
+}
+
+// hubMark marks an address as opened by the hub's own bot (h=1), so the
+// Mini App shows the hub's opening screen there and nowhere else: a
+// reseller's bot opens the same app without it (miniapp/splash.js).
+func hubMark(u string) string {
+	if u == "" || strings.Contains(u, "h=1") {
+		return u
+	}
+	frag := ""
+	if i := strings.IndexByte(u, '#'); i >= 0 {
+		u, frag = u[:i], u[i:]
+	}
+	if strings.Contains(u, "?") {
+		return u + "&h=1" + frag
+	}
+	return u + "?h=1" + frag
 }
 
 func (b *Bot) syncMenuButton(ctx context.Context) {

@@ -1,60 +1,49 @@
-// Opening screen of the Mini App: the same honeycomb pulse as the panel, in
-// the colours of the user's Telegram theme. Shown once per session, for about
-// a second, until the account has loaded; a tap skips it.
+// Opening screen of the Mini App, for the hub's own store only: its mark, an
+// eclipse closing to a ring with one bright point, and the name under it. The
+// hub's bot opens the app with ?h=1 (tgbot miniURL); a reseller's bot does
+// not, so a reseller's store opens straight to its own page. Shown once per
+// session until the account has loaded; a tap skips it.
 (function () {
   var c = document.getElementById("splash");
   if (!c) return;
-  var seen = false;
+  var hub = /[?&]h=1(&|$)/.test(location.search), seen = false;
   try { seen = sessionStorage.getItem("splash") === "1"; sessionStorage.setItem("splash", "1"); } catch (e) {}
-  if (seen || !c.getContext || matchMedia("(prefers-reduced-motion: reduce)").matches) { c.remove(); return; }
-  var light = false;
-  try { light = window.Telegram.WebApp.colorScheme === "light"; } catch (e) {}
-  var BG = light ? "#f2f3f7" : "#05070b", ION = light ? "4,135,95" : "40,247,160", SKY = light ? "31,111,209" : "75,185,255";
-  c.style.background = BG;
-  var x = c.getContext("2d"), TAU = Math.PI * 2, W, H, D, s, cells, done = false, t0 = performance.now();
-  function glow(cx, cy, r, col, a) {
-    var g = x.createRadialGradient(cx, cy, 0, cx, cy, r);
-    g.addColorStop(0, "rgba(" + col + "," + a + ")"); g.addColorStop(1, "rgba(" + col + ",0)");
-    x.fillStyle = g; x.fillRect(cx - r, cy - r, 2 * r, 2 * r);
-  }
-  function resize() {
-    D = Math.min(window.devicePixelRatio || 1, 2); W = innerWidth; H = innerHeight;
-    c.width = W * D; c.height = H * D; x.setTransform(D, 0, 0, D, 0, 0);
-    s = Math.max(17, Math.min(26, Math.min(W, H) / 22));
-    var hx = s * 1.5, hy = s * Math.sqrt(3); cells = [];
-    for (var i = -1; i < W / hx + 1; i++) for (var j = -1; j < H / hy + 1; j++) {
-      var cx = i * hx, cy = j * hy + (i % 2 ? hy / 2 : 0);
-      cells.push([cx, cy, Math.hypot(cx - W / 2, cy - H / 2)]);
+  var cv = document.createElement("canvas"), x = cv.getContext && cv.getContext("2d");
+  if (!hub || seen || !x || matchMedia("(prefers-reduced-motion: reduce)").matches) { c.remove(); return; }
+  var name = document.createElement("b"); name.innerHTML = "D<i>A</i>RK";
+  c.append(cv, name);
+  var S = 210, D = Math.min(window.devicePixelRatio || 1, 2), TAU = Math.PI * 2, done = false, t0 = performance.now();
+  cv.width = cv.height = S * D;
+  function clamp(v) { return Math.max(0, Math.min(1, v)); }
+  function draw(ms) {
+    var k = clamp(ms / 1100), e = 1 - Math.pow(1 - k, 3), dx = 40 - 38.5 * e, fl = clamp((ms - 950) / 400);
+    x.setTransform(D * S / 100, 0, 0, D * S / 100, 0, 0); x.clearRect(0, 0, 100, 100);
+    var g = x.createRadialGradient(50, 50, 0, 50, 50, 50);
+    g.addColorStop(0.45, "rgba(255,43,68," + 0.55 * e + ")"); g.addColorStop(1, "rgba(255,43,68,0)");
+    x.fillStyle = g; x.fillRect(0, 0, 100, 100);
+    var sun = x.createLinearGradient(20, 80, 80, 20);
+    sun.addColorStop(0, "#ff2b44"); sun.addColorStop(0.6, "#ff7a3c"); sun.addColorStop(1, "#ffd9a0");
+    x.globalAlpha = 0.25 + 0.75 * e; x.fillStyle = sun; x.beginPath(); x.arc(50, 50, 30, 0, TAU); x.fill();
+    x.globalAlpha = 1; x.fillStyle = "#0b0609"; x.beginPath(); x.arc(50 + dx, 50 - dx, 27.5, 0, TAU); x.fill();
+    if (fl > 0) {
+      x.save(); x.translate(29.5, 70.5); x.scale(fl, fl);
+      x.globalAlpha = 0.35 * fl; x.fillStyle = "#ffb36b"; x.beginPath(); x.arc(0, 0, 9, 0, TAU); x.fill();
+      x.globalAlpha = fl; x.fillStyle = "#fff3dc"; x.beginPath();
+      x.moveTo(0, -17); x.lineTo(1.8, -1.8); x.lineTo(17, 0); x.lineTo(1.8, 1.8); x.lineTo(0, 17); x.lineTo(-1.8, 1.8); x.lineTo(-17, 0); x.lineTo(-1.8, -1.8); x.closePath(); x.fill();
+      x.restore(); x.globalAlpha = 1;
     }
-  }
-  function draw(u) {
-    x.globalCompositeOperation = "source-over"; x.fillStyle = BG; x.fillRect(0, 0, W, H);
-    if (!light) x.globalCompositeOperation = "lighter";
-    glow(W / 2, H / 2, Math.max(W, H) * 0.6, ION, 0.07);
-    var k = s / 17;
-    for (var n = 0; n < cells.length; n++) {
-      var p = cells[n], d = p[2] / k;
-      var w = Math.pow(0.5 + 0.5 * Math.cos(d / 38 - u * TAU * 2), 6), w2 = Math.pow(0.5 + 0.5 * Math.cos(d / 90 + u * TAU), 3);
-      x.strokeStyle = "rgba(" + (w > 0.5 ? ION : SKY) + "," + (0.07 + 0.8 * w + 0.12 * w2) + ")"; x.lineWidth = 0.8 + w * 1.2;
-      x.beginPath();
-      for (var q = 0; q <= 6; q++) { var an = q * TAU / 6, px = p[0] + Math.cos(an) * (s - 2), py = p[1] + Math.sin(an) * (s - 2); q ? x.lineTo(px, py) : x.moveTo(px, py); }
-      x.stroke();
-      if (w > 0.75) { x.fillStyle = "rgba(" + ION + "," + (w - 0.75) * 1.1 + ")"; x.fill(); }
-    }
-    glow(W / 2, H / 2, 46 * k, light ? ION : "255,255,255", light ? 0.3 : 0.55);
   }
   function finish() {
     if (done) return;
     done = true; c.classList.add("out");
-    setTimeout(function () { c.remove(); removeEventListener("resize", resize); }, 350);
+    setTimeout(function () { c.remove(); }, 350);
   }
-  // Leave once the account is on screen and the pulse has been seen (1 s),
-  // or after 4 s whatever happens.
+  // Leave once the account is on screen and the mark has closed (1.7 s), or
+  // after 4 s whatever happens.
   var app = document.getElementById("app"), ready = false;
-  function check() { if (ready && performance.now() - t0 >= 1000) finish(); }
+  function check() { if (ready && performance.now() - t0 >= 1700) finish(); }
   if (app) new MutationObserver(function () { if (!app.querySelector(".boot")) { ready = true; check(); } }).observe(app, { childList: true, subtree: true });
   setTimeout(finish, 4000);
   c.addEventListener("pointerdown", finish);
-  addEventListener("resize", resize); resize();
-  (function loop(t) { if (c.isConnected) { draw((t / 4000) % 1); if (!done) check(); requestAnimationFrame(loop); } })(0);
+  (function loop(t) { if (c.isConnected) { draw(performance.now() - t0); if (!done) check(); requestAnimationFrame(loop); } })(0);
 })();

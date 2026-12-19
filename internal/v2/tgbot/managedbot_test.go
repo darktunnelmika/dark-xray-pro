@@ -170,3 +170,20 @@ func TestSuggestBotUsername(t *testing.T) {
 		}
 	}
 }
+
+// The hub's own bot marks its Mini App address, so only it shows the hub's
+// opening screen.
+func TestHubMark(t *testing.T) {
+	for in, want := range map[string]string{
+		"":                               "",
+		"https://x.io/app/":              "https://x.io/app/?h=1",
+		"https://x.io/app/?m=1":          "https://x.io/app/?m=1&h=1",
+		"https://x.io/app/#a":            "https://x.io/app/?h=1#a",
+		"https://x.io/app/?h=1":          "https://x.io/app/?h=1",
+		"https://x.io/app/?v=status&h=1": "https://x.io/app/?v=status&h=1",
+	} {
+		if got := hubMark(in); got != want {
+			t.Fatalf("hubMark(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

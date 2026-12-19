@@ -10,6 +10,9 @@ func (b *Bot) panelAppURL() string {
 	if !strings.HasPrefix(base, "https://") {
 		return ""
 	}
+	if b.Seller == "" {
+		return base + "/app/?m=1&h=1"
+	}
 	return base + "/app/?m=1"
 }
 
