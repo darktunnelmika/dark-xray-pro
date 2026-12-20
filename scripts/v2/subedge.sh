@@ -16,6 +16,8 @@
 #   TOKEN=...                     from the panel: GET /api/v2/admin/subedge/token
 #   TEMPLATE=sub-darkvpn          the nginx site to copy (its domain is replaced)
 #   PORT=2087
+#   EDGE_IP=213.176.127.129       this server's public address, where resellers point
+#                                 their A record (its own way out may show another)
 set -u
 exec 9>/run/dark-subedge.lock
 flock -n 9 || exit 0
@@ -35,18 +37,27 @@ report() { # domain ok error cert_until removed
   echo "$2|$3" > "$STATE/$1.last"; date +%s > "$STATE/$1.sent"
 }
 
-MYIP=$(cat "$STATE/ip" 2>/dev/null)
-if [ -z "$MYIP" ] || [ $(( $(date +%s) - $(stat -c %Y "$STATE/ip" 2>/dev/null || echo 0) )) -gt 3600 ]; then
-  ip=$(curl -s -4 --max-time 8 https://api.ipify.org || curl -s -4 --max-time 8 https://ifconfig.me)
-  [[ "$ip" =~ ^[0-9]+(\.[0-9]+){3}$ ]] && { MYIP=$ip; echo "$ip" > "$STATE/ip"; }
-fi
+MYIP=${EDGE_IP:-}
+[[ "$MYIP" =~ ^[0-9]+(\.[0-9]+){3}$ ]] || { log "EDGE_IP is not set in /etc/dark-subedge.env"; exit 1; }
 
-# dns_ok domain: empty when the domain points here, else why not
+# doh name type: the answers the world sees (DNS over HTTPS: resolvers in
+# Iran answer filtered names with internal addresses)
+doh() {
+  local t=$([ "$2" = AAAA ] && echo 28 || echo 1) out
+  for u in "https://cloudflare-dns.com/dns-query?name=$1&type=$2" "https://dns.google/resolve?name=$1&type=$2"; do
+    out=$(curl -s --max-time 8 -H 'accept: application/dns-json' "$u") || continue
+    echo "$out" | jq -e '.Status' >/dev/null 2>&1 || continue
+    echo "$out" | jq -r --argjson t "$t" '.Answer[]? | select(.type==$t) | .data' | sort -u
+    return 0
+  done
+  return 1
+}
+
+# dns_err domain: empty when the domain points here, else why not
 dns_err() {
   local a aaaa
-  a=$(dig +short +time=4 +tries=2 A "$1" | grep -E '^[0-9.]+$' | sort -u)
-  [ -z "$a" ] && a=$(dig +short +time=4 +tries=2 A "$1" @8.8.8.8 | grep -E '^[0-9.]+$' | sort -u)
-  aaaa=$(dig +short +time=4 +tries=2 AAAA "$1" | grep ':' | head -1)
+  a=$(doh "$1" A) || { echo "DNS: could not look $1 up just now (will try again)"; return; }
+  aaaa=$(doh "$1" AAAA | head -1)
   if [ -z "$a" ]; then echo "DNS: $1 has no A record yet (it must point to $MYIP)"; return; fi
   if [ "$a" != "$MYIP" ]; then echo "DNS: $1 points to $(echo $a | tr '\n' ' ')- it must point only to $MYIP (on Cloudflare: proxy off, DNS only)"; return; fi
   if [ -n "$aaaa" ]; then echo "DNS: remove the AAAA (IPv6) record of $1"; return; fi
@@ -60,7 +71,9 @@ site_err() { # the site answers with a valid certificate
 
 setup() {
   local d=$1 e site=/etc/nginx/sites-available/rd-$1
-  e=$(dns_err "$d"); [ -n "$e" ] && { report "$d" false "$e"; log "$d: $e"; return; }
+  e=$(dns_err "$d")
+  case "$e" in "DNS: could not look"*) log "$d: $e"; return;; esac # stays pending, next run tries again
+  [ -n "$e" ] && { report "$d" false "$e"; log "$d: $e"; return; }
   if [ ! -f "/etc/letsencrypt/live/$d/fullchain.pem" ]; then
     if ! out=$(certbot certonly --standalone --non-interactive --agree-tos --register-unsafely-without-email --preferred-challenges http \
         --cert-name "$d" -d "$d" 2>&1); then
@@ -87,7 +100,9 @@ setup() {
 check() {
   local d=$1 e
   [ -f "/etc/nginx/sites-enabled/rd-$d" ] || { setup "$d"; return; }
-  e=$(dns_err "$d"); [ -z "$e" ] && e=$(site_err "$d")
+  e=$(dns_err "$d")
+  case "$e" in "DNS: could not look"*) return;; esac # a lookup that failed is not the domain's fault
+  [ -z "$e" ] && e=$(site_err "$d")
   local now="true|" ; [ -n "$e" ] && now="false|$e"
   local last sent; last=$(cat "$STATE/$d.last" 2>/dev/null); sent=$(cat "$STATE/$d.sent" 2>/dev/null || echo 0)
   if [ "$now" != "$last" ] || [ $(( $(date +%s) - sent )) -gt 21600 ]; then
