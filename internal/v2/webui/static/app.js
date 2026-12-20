@@ -8316,52 +8316,137 @@ async function usageChart(c) {
     h("div", { class: "row small" }, h("strong", {}, t("totalLast30", { v: bytes(sum) })), legend()), barsSvg(days)));
 }
 
-// A reseller's own domain for its customers' links (repdomain.go): the
-// reseller points an A record at the subscription server and enters the
-// domain; the server checks it, gets a certificate, and only then do the
-// links use it. path is the brand card's, with /domain in place of /brand.
+// What the subscription server reported, in the reader's words, with the
+// fix (the agent, scripts/v2/subedge.sh, reports in English).
+const CF_NETS = [[104, 16, 31], [172, 64, 71], [162, 158, 159], [188, 114, 114], [141, 101, 101], [108, 162, 162], [190, 93, 93], [198, 41, 41], [197, 234, 234], [103, 21, 31], [131, 0, 0], [173, 245, 245]];
+const isCloudflare = (ip) => { const [a, b] = ip.split(".").map(Number); return CF_NETS.some(([x, lo, hi]) => a === x && b >= lo && b <= hi); };
+function repDomainError(e, ip) {
+  const fa = lang === "fa";
+  const T = (a, b) => (fa ? a : b);
+  if (!e) return null;
+  let m;
+  if ((m = e.match(/points to ([\d. ]+?)\s*- it must/))) {
+    const ips = m[1].trim().split(/\s+/);
+    const cf = ips.some(isCloudflare);
+    return { step: 1, title: T("دامنه به آی‌پی دیگری اشاره می‌کند", "The domain points somewhere else"),
+      fix: cf ? T(`الان به ${ips.join("، ")} اشاره می‌کند که آی‌پی Cloudflare است. در Cloudflare روی رکورد، ابر نارنجی را خاموش کنید (DNS only).`, `It points to ${ips.join(", ")}, Cloudflare's address. In Cloudflare turn the record's orange cloud off (DNS only).`)
+        : T(`الان به ${ips.join("، ")} اشاره می‌کند. مقدار رکورد A را ${ip} بگذارید و رکوردهای A دیگرِ همین نام را پاک کنید.`, `It points to ${ips.join(", ")}. Set the A record to ${ip} and delete any other A record of that name.`) };
+  }
+  if (/has no A record/.test(e)) return { step: 1, title: T("رکورد A پیدا نشد", "No A record found"), fix: T("اگر تازه ساخته‌اید، چند دقیقه طول می‌کشد تا همه‌جا دیده شود؛ بعد «بررسی دوباره» را بزنید.", "If you just made it, it can take a few minutes to spread; then press Check again.") };
+  if (/AAAA/.test(e)) return { step: 1, title: T("رکورد AAAA (IPv6) دارد", "It has an AAAA (IPv6) record"), fix: T("رکورد AAAA همین نام را پاک کنید؛ گواهی SSL با آن گرفته نمی‌شود.", "Delete that name's AAAA record; the SSL certificate cannot be issued with it.") };
+  if (/^certificate/.test(e)) return { step: 2, title: T("گواهی SSL گرفته نشد", "No SSL certificate"), fix: /too many/i.test(e) ? T("برای این دامنه زیاد درخواست شده؛ چند ساعت بعد دوباره امتحان کنید.", "Too many requests for this domain; try again in a few hours.") : T("معمولاً یعنی DNS هنوز کامل پخش نشده؛ چند دقیقه بعد «بررسی دوباره» را بزنید.", "Usually the DNS has not spread everywhere yet; press Check again in a few minutes."), raw: e };
+  if (/already used/.test(e)) return { step: 2, title: T("این دامنه روی سرور ساب استفاده شده", "Already used on the subscription server"), fix: T("دامنهٔ دیگری انتخاب کنید یا به پشتیبانی پنل بگویید.", "Pick another domain or tell the panel's support.") };
+  if (/does not answer|nginx/.test(e)) return { step: 3, title: T("سایت روی این دامنه جواب نداد", "The site did not answer on this domain"), fix: T("چند دقیقه بعد «بررسی دوباره» را بزنید؛ اگر ماند، به پشتیبانی پنل بگویید.", "Press Check again in a few minutes; if it stays, tell the panel's support."), raw: e };
+  return { step: 3, title: T("فعال نشد", "Not working"), fix: e };
+}
+
+// A reseller's own domain for its customers' links (repdomain.go): a DNS
+// record card, the steps and where it stands, and the reason when it is not
+// working. path is the brand card's, with /domain in place of /brand.
 function repDomainBox(path) {
   const fa = lang === "fa";
   const T = (a, b) => (fa ? a : b);
-  const box = h("div", { class: "card rd-box" }, h("p", { class: "small muted" }, "…"));
+  const box = h("section", { class: "rd-box" }, h("p", { class: "small muted" }, "…"));
   let timer = 0;
-  const when = (u) => new Intl.DateTimeFormat(fa ? "fa-IR-u-ca-persian" : "en-GB", { dateStyle: "medium" }).format(new Date(u * 1000));
+  const date = (u) => new Intl.DateTimeFormat(fa ? "fa-IR-u-ca-persian" : "en-GB", { dateStyle: "medium" }).format(new Date(u * 1000));
+  const DOM = /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+  const clean = (v) => v.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/[/:].*$/, "").replace(/\.$/, "");
+  const recName = (d) => { const p = d.split("."); return p.length <= 2 ? "@" : p.slice(0, -2).join("."); };
+  const copyBtn = (text) => h("button", { type: "button", class: "rd-copy", title: T("کپی", "Copy"), "aria-label": T("کپی", "Copy"), onclick: () => copy(text) }, "⧉");
+  const record = (name, ip) => h("div", { class: "rd-rec", role: "table", "aria-label": T("رکورد DNS", "DNS record") },
+    h("div", { class: "rd-rec-h", role: "row" }, [T("نوع", "Type"), T("نام", "Name"), T("مقدار", "Value"), T("پروکسی", "Proxy")].map((x) => h("span", { role: "columnheader" }, x))),
+    h("div", { class: "rd-rec-r", role: "row" },
+      h("span", { role: "cell" }, h("b", {}, "A")),
+      h("span", { role: "cell", dir: "ltr", class: "rd-name" }, name),
+      h("span", { role: "cell", dir: "ltr" }, h("code", {}, ip), copyBtn(ip)),
+      h("span", { role: "cell" }, h("span", { class: "rd-off" }, T("خاموش", "Off"), " · DNS only"))));
+  const stepper = (cur, bad) => {
+    const names = [T("رکورد DNS", "DNS record"), T("بررسی DNS", "DNS check"), T("گواهی SSL", "SSL certificate"), T("فعال", "Live")];
+    return h("ol", { class: "rd-steps" }, names.map((n, i) => h("li", { class: i < cur ? "done" : i === cur ? (bad ? "bad" : "now") : "" },
+      h("i", { "aria-hidden": "true" }, i < cur ? "✓" : i === cur && bad ? "!" : fmtNum(i + 1)), h("span", {}, n))));
+  };
   const draw = (d) => {
     clearTimeout(timer);
+    const ip = d.edge_ip || "—";
     const err = h("div", { class: "error", role: "alert" });
-    const put = async (domain) => {
+    const put = async (domain, btn) => {
       err.textContent = "";
-      try { draw(await api("PUT", path, { domain })); } catch (x) { err.textContent = x.message; }
+      if (btn) btn.disabled = true;
+      try { draw(await api("PUT", path, { domain })); } catch (x) { err.textContent = x.message; if (btn) btn.disabled = false; }
     };
-    const ip = d.edge_ip || T("(آی‌پی سرور ساب)", "(the subscription server's IP)");
-    const steps = h("ol", { class: "small rd-steps" },
-      h("li", {}, T("در DNS دامنه‌تان یک رکورد ", "In your domain's DNS, add an "), h("b", {}, "A"), T(" بسازید، مثلاً با نام ", " record, e.g. named "), h("code", { dir: "ltr" }, "sub"),
-        T(" که به این آی‌پی اشاره کند: ", " pointing to: "), h("code", { dir: "ltr", class: "rd-ip" }, ip)),
-      h("li", {}, T("اگر Cloudflare دارید، ابر نارنجی (Proxy) را خاموش کنید (DNS only). رکورد AAAA هم نگذارید.", "On Cloudflare, turn the orange cloud (proxy) off (DNS only). Add no AAAA record.")),
-      h("li", {}, T("دامنه را اینجا ثبت کنید. ظرف چند دقیقه بررسی می‌شود، گواهی SSL می‌گیرد و لینک‌های مشتری‌هایتان با آن ساخته می‌شود.", "Enter the domain here. Within a few minutes it is checked, gets an SSL certificate, and your customers' links use it.")));
-    const remove = h("button", { class: "ghost", type: "button", onclick: async () => {
-      if (await confirmAction(T(`دامنهٔ ${d.domain} حذف شود؟ لینک‌ها به آدرس پنل برمی‌گردند و لینک‌های قبلی هم کار می‌کنند.`, `Remove ${d.domain}? Links go back to the panel's address; old links keep working.`))) put("");
-    } }, T("حذف دامنه", "Remove domain"));
-    const head = h("h3", {}, "🌐 ", T("دامنهٔ اختصاصی لینک ساب", "Own domain for subscription links"));
+    const head = (badge) => h("div", { class: "rd-head" }, h("h3", {}, "🌐 ", T("دامنهٔ اختصاصی لینک ساب", "Own domain for subscription links")), badge || null);
+    const badge = (cls, text) => h("span", { class: `badge ${cls}` }, text);
+
     if (!d.state) {
-      const inp = h("input", { dir: "ltr", placeholder: "sub.myshop.com", autocomplete: "off" });
-      fill(box, head, steps, h("div", { class: "row" }, inp, h("button", { class: "primary", type: "button", onclick: () => inp.value.trim() && put(inp.value) }, T("ثبت و بررسی", "Add and check"))), err);
+      const inp = h("input", { dir: "ltr", placeholder: "sub.myshop.com", autocomplete: "off", spellcheck: "false", "aria-label": T("دامنه", "Domain") });
+      const name = h("span", {});
+      const hint = h("small", { class: "rd-hint" });
+      const rec = h("div", {});
+      const go = h("button", { class: "primary", type: "button", disabled: true }, T("ثبت و بررسی", "Add and check"));
+      const upd = () => {
+        const v = clean(inp.value);
+        const ok = DOM.test(v) && !/^\d+(\.\d+){3}$/.test(v);
+        go.disabled = !ok;
+        hint.textContent = !inp.value.trim() ? T("مثلاً sub.myshop.com — یک ساب‌دامنه از دامنهٔ خودتان", "e.g. sub.myshop.com — a subdomain of your own domain")
+          : ok ? (v !== inp.value.trim().toLowerCase() ? T(`ثبت می‌شود: ${v}`, `Will be saved as: ${v}`) : "") : T("شبیه یک دامنه نیست؛ مثل sub.myshop.com بنویسید.", "That does not look like a domain; write it like sub.myshop.com.");
+        hint.classList.toggle("bad", !!inp.value.trim() && !ok);
+        rec.replaceChildren(record(ok ? recName(v) : "sub", ip));
+      };
+      inp.addEventListener("input", upd);
+      inp.addEventListener("keydown", (e) => { if (e.key === "Enter" && !go.disabled) put(clean(inp.value), go); });
+      go.addEventListener("click", () => put(clean(inp.value), go));
+      upd();
+      fill(box, head(),
+        h("p", { class: "small muted" }, T("لینک ساب و QR مشتری‌هایتان با دامنهٔ خودتان ساخته می‌شود. لینک‌هایی که قبلاً داده‌اید هم کار می‌کنند.", "Your customers' subscription links and QR codes use your own domain. Links you gave before keep working.")),
+        stepper(0, false),
+        h("div", { class: "rd-how" }, h("b", {}, T("۱. در DNS دامنه‌تان این رکورد را بسازید:", "1. Add this record in your domain's DNS:")), rec,
+          h("small", { class: "muted" }, T("در Cloudflare ابر نارنجی را خاموش کنید و برای همین نام رکورد AAAA نگذارید.", "On Cloudflare keep the orange cloud off, and add no AAAA record for that name."))),
+        h("div", { class: "rd-how" }, h("b", {}, T("۲. دامنه را اینجا ثبت کنید:", "2. Enter the domain here:")),
+          h("div", { class: "rd-add" }, inp, go), hint),
+        err);
+      setTimeout(() => inp.focus({ preventScroll: true }), 0);
       return;
     }
-    const dom = h("code", { dir: "ltr" }, d.domain);
-    const S = {
-      pending: ["", T("در حال بررسی…", "Checking…"), T("سرور ساب DNS را بررسی می‌کند و گواهی می‌گیرد؛ معمولاً کمتر از ۵ دقیقه. تا آن موقع لینک‌ها با آدرس قبلی ساخته می‌شوند.", "The subscription server checks the DNS and gets a certificate, usually within 5 minutes. Until then links keep the previous address.")],
-      active: ["good", T("فعال", "Active"), d.cert_until ? T(`لینک‌های مشتری‌ها با ${d.url} ساخته می‌شوند. گواهی تا ${when(d.cert_until)} و خودکار تمدید می‌شود.`, `Customers' links use ${d.url}. Certificate until ${when(d.cert_until)}, renewed automatically.`) : ""],
-      failed: ["bad", T("فعال نشد", "Not working"), T("لینک‌ها با آدرس پنل ساخته می‌شوند. مشکل را درست کنید و دوباره بررسی کنید.", "Links use the panel's address. Fix the problem and check again.")],
-      removing: ["", T("در حال حذف…", "Removing…"), ""],
-    }[d.state] || ["", d.state, ""];
-    fill(box, head,
-      h("div", { class: "row" }, dom, h("span", { class: `badge ${S[0]}` }, S[1]), h("span", { class: "spacer" }),
-        d.state === "failed" ? h("button", { class: "primary", type: "button", onclick: () => put(d.domain) }, T("بررسی دوباره", "Check again")) : null,
-        d.state !== "removing" ? remove : null),
-      d.error ? h("p", { class: "error" }, d.error) : null,
-      S[2] ? h("p", { class: "small muted" }, S[2]) : null,
-      d.state === "failed" || d.state === "pending" ? steps : null, err);
+
+    const remove = h("button", { class: "ghost danger-text", type: "button", onclick: async () => {
+      if (await confirmAction(T(`دامنهٔ ${d.domain} حذف شود؟ لینک‌های جدید با آدرس پنل ساخته می‌شوند و لینک‌هایی که قبلاً داده‌اید هم کار می‌کنند.`, `Remove ${d.domain}? New links use the panel's address; links you gave before keep working.`))) put("", remove);
+    } }, T("حذف دامنه", "Remove domain"));
+    const dom = h("div", { class: "rd-dom" }, h("code", { dir: "ltr" }, d.domain), copyBtn(d.domain));
+    const checked = d.checked ? h("small", { class: "muted" }, T(`آخرین بررسی: ${relTime(d.checked, { never: "—", now: "همین الان", ago: "{t} پیش" })}`, `Last checked ${relTime(d.checked, { never: "—", now: "just now", ago: "{t} ago" })}`)) : null;
+
+    if (d.state === "active") {
+      const left = d.cert_until ? Math.max(0, Math.round((d.cert_until - Date.now() / 1000) / 86400)) : 0;
+      const bar = h("i", {}); bar.style.inlineSize = `${Math.min(100, (left / 90) * 100)}%`;
+      const sample = `${d.url}/sub/…`;
+      fill(box, head(badge("good", T("● فعال", "● Live"))), stepper(4, false),
+        h("div", { class: "rd-live" },
+          h("div", { class: "rd-live-row" }, h("span", { class: "muted" }, T("آدرس لینک‌ها", "Link address")), h("div", { class: "rd-dom" }, h("code", { dir: "ltr" }, d.url), copyBtn(d.url))),
+          h("div", { class: "rd-live-row" }, h("span", { class: "muted" }, T("لینک مشتری‌ها", "Customers' links")), h("code", { dir: "ltr", class: "rd-sample" }, sample)),
+          d.cert_until ? h("div", { class: "rd-live-row" }, h("span", { class: "muted" }, T("گواهی SSL", "SSL certificate")),
+            h("div", { class: "rd-cert" }, h("div", { class: `rd-certbar ${left < 15 ? "low" : ""}` }, bar),
+              h("small", {}, T(`${fmtNum(left)} روز مانده (تا ${date(d.cert_until)}) · تمدید خودکار`, `${fmtNum(left)} days left (until ${date(d.cert_until)}) · renews itself`)))) : null),
+        h("div", { class: "row" }, checked, h("span", { class: "spacer" }), remove), err);
+      return;
+    }
+    if (d.state === "removing") {
+      fill(box, head(badge("", T("در حال حذف…", "Removing…"))), dom,
+        h("p", { class: "small muted" }, h("span", { class: "rd-spin", "aria-hidden": "true" }), T("سایت و گواهی این دامنه از سرور ساب برداشته می‌شود؛ چند دقیقه طول می‌کشد.", "The site and certificate come off the subscription server; it takes a few minutes.")));
+    } else if (d.state === "pending") {
+      fill(box, head(badge("warn", T("در حال بررسی", "Checking"))), dom, stepper(1, false),
+        h("p", { class: "small rd-wait" }, h("span", { class: "rd-spin", "aria-hidden": "true" }),
+          T("سرور ساب DNS را بررسی می‌کند و گواهی SSL می‌گیرد؛ معمولاً کمتر از ۲ دقیقه. تا آن موقع لینک‌ها با آدرس قبلی ساخته می‌شوند.", "The subscription server checks the DNS and gets an SSL certificate, usually within 2 minutes. Until then links keep the previous address.")),
+        h("details", { class: "rd-again" }, h("summary", {}, T("رکوردی که باید ساخته باشید", "The record you should have")), record(recName(d.domain), ip)),
+        h("div", { class: "row" }, h("span", { class: "spacer" }), remove), err);
+    } else { // failed
+      const x = repDomainError(d.error, ip) || { step: 3, title: T("فعال نشد", "Not working"), fix: "" };
+      const again = h("button", { class: "primary", type: "button" }, T("بررسی دوباره", "Check again"));
+      again.addEventListener("click", () => put(d.domain, again));
+      fill(box, head(badge("bad", T("فعال نشد", "Not working"))), dom, stepper(x.step, true),
+        h("div", { class: "rd-err" }, h("b", {}, x.title), x.fix ? h("p", {}, x.fix) : null, x.raw ? h("details", {}, h("summary", {}, T("جزئیات", "Details")), h("code", { dir: "ltr" }, x.raw)) : null),
+        h("p", { class: "small muted" }, T("تا درست شود، لینک‌های مشتری‌ها با آدرس پنل ساخته می‌شوند و کسی قطع نمی‌شود.", "Until it is fixed, customers' links use the panel's address and nobody is cut off.")),
+        x.step === 1 ? record(recName(d.domain), ip) : null,
+        h("div", { class: "row" }, again, checked, h("span", { class: "spacer" }), remove), err);
+    }
     if (d.state === "pending" || d.state === "removing") {
       timer = setTimeout(() => { if (box.isConnected) api("GET", path).then(draw).catch(() => {}); }, 15000);
     }
@@ -8421,9 +8506,10 @@ function repBrandCard(path, repName) {
       h("div", { class: "row" }, h("label", { class: "check" }, accentOn, h("span", {}, fa ? "رنگ برند" : "Brand colour")), accent),
       h("div", { class: "row" }, logoPrev, h("label", {}, h("span", {}, fa ? "لوگو (زیر ۱۵۰ کیلوبایت)" : "Logo (under 150 KB)"), logoIn),
         h("button", { type: "button", class: "ghost", onclick: () => { logo = ""; logoPrev.hidden = true; logoIn.value = ""; } }, fa ? "حذف لوگو" : "Remove logo")),
-      repDomainBox(path.replace(/\/brand$/, "/domain")),
-      lab(fa ? "آدرس دستی لینک‌ها (پیشرفته، اختیاری)" : "Manual link address (advanced, optional)", base,
-        fa ? "دامنهٔ خودتان را (مثلاً از طریق Cloudflare) به آدرس اشتراک هاب وصل کنید؛ لینک‌های مشتری‌ها با این آدرس ساخته می‌شوند و نام پنل اصلی دیده نمی‌شود." : "Point your own domain (e.g. through Cloudflare) at the HUB's subscription address; customers' links use it and the main panel's name never shows."),
+      /\/(rep|admin\/reps\/[^/]+)\/brand$/.test(path) ? repDomainBox(path.replace(/\/brand$/, "/domain")) : null,
+      h("details", { class: "rd-manual", open: !!v.base_url || null }, h("summary", {}, fa ? "پیشرفته: آدرس دستی (مثلاً از طریق Cloudflare)" : "Advanced: manual address (e.g. through Cloudflare)"),
+      lab(fa ? "آدرس دستی لینک‌ها (اختیاری)" : "Manual link address (optional)", base,
+        fa ? "دامنهٔ خودتان را (مثلاً از طریق Cloudflare) به آدرس اشتراک هاب وصل کنید؛ لینک‌های مشتری‌ها با این آدرس ساخته می‌شوند و نام پنل اصلی دیده نمی‌شود." : "Point your own domain (e.g. through Cloudflare) at the HUB's subscription address; customers' links use it and the main panel's name never shows.")),
       err, h("div", { class: "row" }, save));
   }).catch((x) => fill(card, h("p", { class: "error" }, x.message)));
   return card;
@@ -8436,22 +8522,41 @@ function repBrandCard(path, repName) {
 function repDomainsList() {
   const fa = lang === "fa";
   const T = (a, b) => (fa ? a : b);
-  const box = h("div", {});
-  api("GET", "/api/v2/admin/rep-domains").then((list) => {
-    if (!list.length) return;
-    const st = { pending: ["", T("در حال بررسی", "checking")], active: ["good", T("فعال", "active")], failed: ["bad", T("فعال نشد", "not working")], removing: ["", T("در حال حذف", "removing")] };
-    fill(box, h("h3", {}, T("دامنه‌های اختصاصی نماینده‌ها", "Resellers' own domains")),
-      h("p", { class: "small muted" }, T(`رکورد A این دامنه‌ها باید به ${list[0].edge_ip || "سرور ساب"} اشاره کند.`, `These domains' A records must point to ${list[0].edge_ip || "the subscription server"}.`)),
-      h("div", { class: "table-wrap" }, h("table", { class: "table" },
-        h("thead", {}, h("tr", {}, [T("نماینده", "Reseller"), T("دامنه", "Domain"), T("وضعیت", "State"), ""].map((x) => h("th", {}, x)))),
-        h("tbody", {}, list.map((d) => h("tr", {},
-          h("td", {}, h("a", { href: `#/repview?rep=${encodeURIComponent(d.rep)}` }, d.rep)),
+  const box = h("div", { class: "rd-list" });
+  const st = { pending: ["warn", T("در حال بررسی", "Checking")], active: ["good", T("فعال", "Live")], failed: ["bad", T("فعال نشد", "Not working")], removing: ["", T("در حال حذف", "Removing")] };
+  const load = () => api("GET", "/api/v2/admin/rep-domains").then((list) => {
+    if (!list.length) { box.replaceChildren(); return; }
+    const q = h("input", { type: "search", placeholder: T("جست‌وجوی نماینده یا دامنه", "Search reseller or domain"), "aria-label": T("جست‌وجو", "Search") });
+    const body = h("tbody", {});
+    const counts = list.reduce((a, d) => ((a[d.state] = (a[d.state] || 0) + 1), a), {});
+    const rows = () => {
+      const k = q.value.trim().toLowerCase();
+      body.replaceChildren(...list.filter((d) => !k || d.rep.toLowerCase().includes(k) || d.domain.includes(k)).map((d) => {
+        const x = d.state === "failed" ? repDomainError(d.error, d.edge_ip) : null;
+        const left = d.state === "active" && d.cert_until ? Math.round((d.cert_until - Date.now() / 1000) / 86400) : null;
+        return h("tr", {},
+          h("td", {}, h("a", { class: "name", href: `#/repview?rep=${encodeURIComponent(d.rep)}` }, d.rep)),
           h("td", { dir: "ltr" }, h("code", {}, d.domain)),
-          h("td", {}, h("span", { class: `badge ${(st[d.state] || [""])[0]}` }, (st[d.state] || ["", d.state])[1]), d.error ? h("div", { class: "small error" }, d.error) : null),
-          h("td", {}, d.state === "failed" ? h("button", { class: "ghost", type: "button", onclick: async () => {
-            await guarded(() => api("PUT", `/api/v2/admin/reps/${encodeURIComponent(d.rep)}/domain`, { domain: d.domain })); toast(T("دوباره بررسی می‌شود", "Checking again"));
-          } }, T("بررسی دوباره", "Check again")) : null)))))));
+          h("td", {}, h("span", { class: `badge ${(st[d.state] || [""])[0]}` }, (st[d.state] || ["", d.state])[1]),
+            x ? h("div", { class: "small rd-why" }, x.title) : null),
+          h("td", {}, left != null ? h("span", { class: left < 15 ? "rd-low" : "muted" }, T(`${fmtNum(left)} روز`, `${left} d`)) : "—"),
+          h("td", {}, d.state === "failed" ? h("button", { class: "ghost", type: "button", onclick: async (e) => {
+            e.target.disabled = true;
+            await guarded(() => api("PUT", `/api/v2/admin/reps/${encodeURIComponent(d.rep)}/domain`, { domain: d.domain }));
+            toast(T("دوباره بررسی می‌شود", "Checking again")); load();
+          } }, T("بررسی دوباره", "Check again")) : null));
+      }));
+    };
+    q.addEventListener("input", rows);
+    rows();
+    fill(box, h("div", { class: "row" }, h("h3", {}, T("دامنه‌های اختصاصی نماینده‌ها", "Resellers' own domains")), h("span", { class: "spacer" }),
+        ...Object.entries(counts).map(([k, n]) => h("span", { class: `badge ${(st[k] || [""])[0]}` }, `${(st[k] || ["", k])[1]}: ${fmtNum(n)}`))),
+      h("p", { class: "small muted" }, T(`رکورد A این دامنه‌ها به ${list[0].edge_ip || "سرور ساب"} اشاره می‌کند؛ گواهی‌ها خودکار گرفته و تمدید می‌شوند.`, `Their A records point to ${list[0].edge_ip || "the subscription server"}; certificates are issued and renewed by themselves.`)),
+      list.length > 6 ? q : null,
+      h("div", { class: "table-wrap" }, h("table", { class: "table" },
+        h("thead", {}, h("tr", {}, [T("نماینده", "Reseller"), T("دامنه", "Domain"), T("وضعیت", "State"), T("گواهی", "Certificate"), ""].map((x) => h("th", {}, x)))), body)));
   }).catch(() => {});
+  load();
   return box;
 }
 
