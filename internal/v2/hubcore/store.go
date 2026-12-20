@@ -169,6 +169,7 @@ func Open(path string) (*Store, error) {
 	}
 	ro.SetMaxOpenConns(4)
 	st := &Store{db: db, ro: ro, now: time.Now, path: path}
+	st.removeBackupLeftovers()
 	if err := st.ensureInboundLimitColumns(); err != nil {
 		st.Close()
 		return nil, err

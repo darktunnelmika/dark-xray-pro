@@ -148,3 +148,35 @@ func RestoreBackup(backupPath, dbPath string) error {
 	os.Remove(tmp + "-shm")
 	return os.Rename(tmp, dbPath)
 }
+
+// removeBackupLeftovers deletes what backups that were cut off left behind
+// (the HUB stopped or killed mid-way): snapshots next to the database and in
+// backups/, half-written .partial files and backup-drill folders. Only those
+// untouched for an hour: a command run next to the HUB must not take away a
+// backup the HUB is writing.
+func (s *Store) removeBackupLeftovers() {
+	cut := time.Now().Add(-time.Hour)
+	for _, dir := range []string{s.tmpDir(), filepath.Join(s.tmpDir(), "backups")} {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
+		for _, e := range entries {
+			n := e.Name()
+			old := false
+			if fi, err := e.Info(); err == nil {
+				old = fi.ModTime().Before(cut)
+			}
+			if !old {
+				continue
+			}
+			switch {
+			case !e.IsDir() && strings.HasPrefix(n, "snapshot-") && strings.Contains(n, ".sqlite"),
+				!e.IsDir() && strings.HasSuffix(n, ".partial"):
+				os.Remove(filepath.Join(dir, n))
+			case e.IsDir() && strings.HasPrefix(n, "drill-") && dir == s.tmpDir():
+				os.RemoveAll(filepath.Join(dir, n))
+			}
+		}
+	}
+}

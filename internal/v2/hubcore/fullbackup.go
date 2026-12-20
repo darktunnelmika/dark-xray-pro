@@ -79,11 +79,22 @@ func (s *Store) FullBackup(ctx context.Context, pass string) ([]byte, error) {
 	if have == 0 {
 		return nil, fmt.Errorf("%w: none of the HUB files could be read in %s", ErrInvalid, hubFiles.dir)
 	}
-	db, err := os.ReadFile(snap)
+	// The database goes into the archive straight from the snapshot file:
+	// read whole, it held a second copy of the database in memory, and on a
+	// small HUB that got the HUB killed (OOM) mid-backup.
+	src, err := os.Open(snap)
 	if err != nil {
 		return nil, err
 	}
-	if err := add("v2.sqlite", db, 0o600); err != nil {
+	defer src.Close()
+	fi, err := src.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if err := tw.WriteHeader(&tar.Header{Name: "v2.sqlite", Mode: 0o600, Size: fi.Size(), ModTime: time.Now()}); err != nil {
+		return nil, err
+	}
+	if _, err := io.Copy(tw, src); err != nil {
 		return nil, err
 	}
 	if err := tw.Close(); err != nil {

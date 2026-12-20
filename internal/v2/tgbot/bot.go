@@ -1682,6 +1682,10 @@ func (b *Bot) scheduledBackup(ctx context.Context) {
 	if b.now().Unix()-last < int64(hrs)*3600 {
 		return
 	}
+	// Mark the attempt first: when the HUB is stopped mid-backup (once, killed
+	// for memory), a mark set only afterwards made every restart start the
+	// backup again, and the HUB went down again and again.
+	_ = b.Store.SetSetting(ctx, "tg_backup_last", strconv.FormatInt(b.now().Unix(), 10))
 	_ = b.BackupNow(ctx)
 }
 

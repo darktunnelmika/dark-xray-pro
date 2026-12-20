@@ -838,7 +838,46 @@ func (b *Bot) backupToGroup(ctx context.Context) bool {
 	}
 	name := "dark-v2-" + b.now().UTC().Format("20060102-1504") + ".dkb"
 	caption := fmt.Sprintf("📦 بکاپ کامل و رمزگذاری‌شدهٔ هاب (%s)\nبازیابی: پنل ← تنظیمات ← بازگردانی بکاپ", gb(int64(len(data))))
-	return b.notifyDoc(ctx, "backups", name, data, caption)
+	for _, p := range backupParts(name, data, caption) {
+		if !b.notifyDoc(ctx, "backups", p.name, p.data, p.caption) {
+			return false
+		}
+	}
+	return true
+}
+
+// tgDocMax is what one backup file sent to Telegram may weigh: bots may
+// send files up to 50 MB.
+const tgDocMax = 45 << 20
+
+type backupPart struct {
+	name, caption string
+	data          []byte
+}
+
+// backupParts cuts a backup too big for Telegram into numbered parts; the
+// first carries the caption and how to join them before restoring.
+func backupParts(name string, data []byte, caption string) []backupPart {
+	if len(data) <= tgDocMax {
+		return []backupPart{{name, caption, data}}
+	}
+	n := (len(data) + tgDocMax - 1) / tgDocMax
+	out := make([]backupPart, 0, n)
+	plus := make([]string, 0, n)
+	for i := 0; i < n; i++ {
+		plus = append(plus, fmt.Sprintf("%s.part%02d", name, i+1))
+	}
+	join := fmt.Sprintf("\n\n✂️ بیشتر از حد تلگرام بود و در %d تکه آمد. قبل از بازگردانی سرهمشان کنید:\nلینوکس/مک: <code>cat %s.part* &gt; %s</code>\nویندوز: <code>copy /b %s %s</code>",
+		n, name, name, strings.Join(plus, "+"), name)
+	for i := 0; i < n; i++ {
+		end := min((i+1)*tgDocMax, len(data))
+		c := fmt.Sprintf("📦 تکهٔ %d از %d", i+1, n)
+		if i == 0 {
+			c = caption + join
+		}
+		out = append(out, backupPart{plus[i], c, data[i*tgDocMax : end]})
+	}
+	return out
 }
 
 // sendBackup sends an encrypted snapshot to one owner chat.
@@ -861,9 +900,11 @@ func (b *Bot) sendBackup(ctx context.Context, chat int64) error {
 	}
 	name := "dark-v2-" + b.now().UTC().Format("20060102-1504") + ".dkb"
 	caption := fmt.Sprintf("📦 بکاپ کامل و رمزگذاری‌شدهٔ هاب (%s)\nبازیابی روی همین سرور: پنل ← تنظیمات ← بازگردانی بکاپ\nروی سرور جدید: <code>dark-hub2 restore -file %s -new-ip IP_جدید</code> (رمز را می‌پرسد؛ نودها خودشان وصل می‌شوند)", gb(int64(len(data))), name)
-	if err := b.API.SendDocument(ctx, chat, name, data, caption); err != nil {
-		b.logf("tgbot backup: %v", err)
-		return err
+	for _, p := range backupParts(name, data, caption) {
+		if err := b.API.SendDocument(ctx, chat, p.name, p.data, p.caption); err != nil {
+			b.logf("tgbot backup: %v", err)
+			return err
+		}
 	}
 	return nil
 }
