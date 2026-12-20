@@ -59,10 +59,10 @@ type RepDomain struct {
 	Rep       string `json:"rep,omitempty"`     // in the owner's list
 }
 
-var hostRE = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$`)
+var repHostRE = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$`)
 
 // cleanDomain accepts sub.shop.com, https://sub.shop.com/ or sub.shop.com:2087.
-func cleanDomain(v string) string {
+func repCleanDomain(v string) string {
 	v = strings.ToLower(strings.TrimSpace(v))
 	if u, err := url.Parse(v); err == nil && u.Host != "" {
 		v = u.Host
@@ -106,14 +106,14 @@ func (s *Store) SetRepDomain(ctx context.Context, rep, domain string) (RepDomain
 	if _, err := s.repExists(ctx, rep); err != nil {
 		return RepDomain{}, err
 	}
-	domain = cleanDomain(domain)
+	domain = repCleanDomain(domain)
 	now := s.now().Unix()
 	if domain == "" {
 		// The edge removes the site and certificate, then the row goes.
 		_, err := s.db.ExecContext(ctx, `UPDATE rep_domains SET state='removing', error='' WHERE rep=?`, rep)
 		return s.RepDomainOf(ctx, rep), err
 	}
-	if len(domain) > 253 || !hostRE.MatchString(domain) || net.ParseIP(domain) != nil {
+	if len(domain) > 253 || !repHostRE.MatchString(domain) || net.ParseIP(domain) != nil {
 		return RepDomain{}, fmt.Errorf("%w: the domain looks like sub.myshop.com", ErrInvalid)
 	}
 	for _, d := range s.SubDomains(ctx) {
@@ -220,7 +220,7 @@ type EdgeReport struct {
 // working one is active, a broken one failed (its links fall back on their
 // own, since only an active domain is used).
 func (s *Store) EdgeReportIn(ctx context.Context, r EdgeReport) error {
-	r.Domain = cleanDomain(r.Domain)
+	r.Domain = repCleanDomain(r.Domain)
 	now := s.now().Unix()
 	if len(r.Error) > 300 {
 		r.Error = r.Error[:300]
