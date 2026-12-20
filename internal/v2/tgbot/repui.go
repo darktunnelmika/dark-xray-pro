@@ -185,6 +185,10 @@ func (b *Bot) repHome(ctx context.Context, chat int64, rep, role string) {
 	if btn, ok := b.repSaleButton(ctx, chat); ok {
 		kb.Rows = append(kb.Rows, []Button{btn})
 	}
+	if mk := b.mkButtons(ctx, chat); mk != nil {
+		// A special reseller makes and charges its own resellers here (repmake.go).
+		kb.Rows = append(kb.Rows, mk)
+	}
 	if role == "owner" && b.Store.ResaleOf(ctx, rep).Allowed && !b.Store.IsSubSeller(ctx, rep) {
 		kb.Rows = append(kb.Rows, []Button{cbBtn("💼 کیف پول و فاکتورها", "P:w")})
 	}

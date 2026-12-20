@@ -513,6 +513,12 @@ func (s *Store) NewTgLinkCode(ctx context.Context, repID string) (string, error)
 	return s.newTgLinkCode(ctx, repID, 900)
 }
 
+// NewPanelLinkCode returns a code valid for a week: for the buyer of a panel
+// its seller made by hand, who takes the panel in Telegram with it.
+func (s *Store) NewPanelLinkCode(ctx context.Context, repID string) (string, error) {
+	return s.newTgLinkCode(ctx, repID, 7*86400)
+}
+
 func (s *Store) newTgLinkCode(ctx context.Context, repID string, ttl int64) (string, error) {
 	code := randomHex(8)
 	exp := s.now().Unix() + ttl

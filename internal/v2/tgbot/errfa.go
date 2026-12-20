@@ -23,6 +23,7 @@ var faErrs = []struct {
 	{regexp.MustCompile(`changing client settings is not allowed`), "تغییر تنظیمات کاربر برای شما مجاز نیست."},
 	{regexp.MustCompile(`deleting clients is not allowed`), "حذف کاربر برای شما مجاز نیست."},
 	{regexp.MustCompile(`this username is taken or not valid`), "این نام کاربری گرفته شده یا معتبر نیست."},
+	{regexp.MustCompile(`custom volume is (\d+) GB or more`), "حجم دلخواه روی این بسته باید دست‌کم ${1} گیگ باشد."},
 	{regexp.MustCompile(`this Telegram account already has a panel`), "این حساب تلگرام از قبل پنل دارد."},
 	{regexp.MustCompile(`client already exists`), "کاربری با این نام از قبل هست."},
 	{regexp.MustCompile(`already decided`), "این مورد قبلاً بررسی شده است."},

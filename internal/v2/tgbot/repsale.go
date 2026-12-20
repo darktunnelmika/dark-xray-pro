@@ -164,6 +164,8 @@ func (b *Bot) repSaleCallback(ctx context.Context, q *CallbackQuery) bool {
 	case "cfg":
 		b.takeAwait(chat)
 		b.repSaleConfig(ctx, chat, parts[1:])
+	case "mk", "mp", "mc", "mcp", "ml", "mt", "mtp", "mtc", "mgo":
+		b.repMake(ctx, chat, parts) // a special reseller's own panels (repmake.go)
 	case "w":
 		b.takeAwait(chat)
 		b.repWallet(ctx, chat)
@@ -377,6 +379,9 @@ func (b *Bot) repSaleCard(ctx context.Context, o hubcore.RepOrder) (string, *Key
 // it used the text.
 func (b *Bot) repSaleInput(ctx context.Context, m *Message, what, text string) bool {
 	chat := m.Chat.ID
+	if b.mkInput(ctx, chat, what, text) {
+		return true
+	}
 	rest := strings.TrimPrefix(what, "P:")
 	switch {
 	case strings.HasPrefix(rest, "name:"):

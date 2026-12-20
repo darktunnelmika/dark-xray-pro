@@ -40,6 +40,7 @@ type Bot struct {
 	mu         sync.Mutex
 	awaiting   map[int64]string           // chat -> expected input: "support" | "link" | owner prompts
 	rdraft     map[int64]*repDraft        // reseller chat -> client being created or renewed
+	mk         map[int64]*mkDraft         // special reseller chat -> panel being made or charged (repmake.go)
 	refs       map[string]string          // short reference -> client name (reseller buttons)
 	pdraft     map[int64]*hubcore.Product // chat -> product being made with buttons
 	draft      map[int64]*bcDraft         // owner chat -> broadcast being prepared
