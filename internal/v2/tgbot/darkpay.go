@@ -160,6 +160,9 @@ func (b *Bot) darkpayApply(ctx context.Context, i hubcore.DarkPayInvoice) (bool,
 		b.debtPayDecided(ctx, 0, d, true)
 		return true, "delivered"
 	case "p":
+		if err := b.Store.RepOrderPaidOnline(ctx, id); err != nil {
+			return b.darkpayFailed(ctx, i, err)
+		}
 		if b.repSaleDecide(ctx, 0, id, true) {
 			return true, "delivered"
 		}

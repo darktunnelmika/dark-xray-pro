@@ -312,6 +312,14 @@ func (s *Store) AttachRepReceipt(ctx context.Context, id, chat int64, fileID str
 	return s.RepOrderByID(ctx, id)
 }
 
+// RepOrderPaidOnline: a panel order paid through DarkPay has no receipt
+// photo; the payment stands for it, so the order waits for delivery like one
+// with a receipt. An order already past that is left alone.
+func (s *Store) RepOrderPaidOnline(ctx context.Context, id int64) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE rep_orders SET status='pending' WHERE id=? AND status='await_receipt'`, id)
+	return err
+}
+
 // RepOrderResult is what an approval produced. Password is set only for a
 // new panel and is shown once.
 type RepOrderResult struct {
