@@ -74,7 +74,7 @@ function moreView() {
       c.tickets ? tile("tickets", "تیکت‌ها", "chat", "پشتیبانی مشتری", d.tickets) : null,
       c.cards ? tile("cards", "کارت‌های پرداخت", "card", "چند کارت، سقف روزانه") : null,
       c.reports ? tile("report", "گزارش فروش", "chart", "نمودار و اکسل") : null,
-      d.resale ? tile("resale", "فروش پنل نمایندگی", "shop", d.owner ? "بسته‌ها و سفارش‌ها" : "پنل بفروش، سود ببر", (d.pending || {}).panels) : null,
+      d.resale ? tile("resale", d.owner ? "فروش پنل نمایندگی" : "نماینده‌های من", "shop", d.owner ? "بسته‌ها و سفارش‌ها" : "ساخت نماینده، شارژ، فروش در ربات", (d.pending || {}).panels) : null,
       c.settings && !d.sub_seller ? tile("discounts", "کد تخفیف", "tag", "درصد یا مبلغ، با سقف") : null,
       c.settings ? tile("broadcast", "پیام همگانی", "send", "به همه یا یک گروه") : null,
       c.settings && !d.sub_seller ? tile("wheel", "گردونهٔ شانس", "gift", "جایزهٔ روزانه برای مشتری") : null,
@@ -632,10 +632,25 @@ function spin() { return h("div", { class: "boot" }, h("span", { class: "spinner
 // panels sold, the wallet); prices and the rest folded under settings.
 function resaleView() {
   const d = M2.resale;
-  if (!d) return [backHead("فروش پنل نمایندگی"), spin()];
+  if (!d) return [backHead(M.home && M.home.owner ? "فروش پنل نمایندگی" : "نماینده‌های من"), spin()];
   if (d.owner) return ownerSaleView(d);
   if (!d.allowed) return [backHead("فروش پنل نمایندگی"), h("div", { class: "card" }, h("p", {}, "فروش پنل برای شما فعال نیست. اگر می‌خواهید نمایندهٔ ویژه شوید و پنل بفروشید، از مدیر پنل بخواهید."))];
-  const v = d.view, st = d.stats || {}, out = [backHead("فروش پنل نمایندگی")];
+  const v = d.view, st = d.stats || {}, out = [backHead("نماینده‌های من")];
+  // Does its bot offer panels to customers, and if not, why (ResaleWhyOff).
+  const WHY = {
+    self_off: ["خودتان خاموشش کرده‌اید. از «تنظیمات فروش پنل» در پایین همین صفحه روشنش کنید."],
+    no_price: ["مدیر پنل هنوز قیمت عمده برای شما نگذاشته است. از مدیر پنل بخواهید."],
+    no_packages: ["مدیر پنل هنوز بسته‌ای برای فروش تعریف نکرده است."],
+    no_card: ["کارتی برای واریز مشتری‌ها ثبت نکرده‌اید.", "ثبت کارت", "cards"],
+    panel_off: ["پنل شما خاموش است."],
+  };
+  if (v.on) out.push(h("div", { class: "card rstate on" }, h("b", {}, "✅ فروش پنل در ربات شما روشن است"),
+    h("p", { class: "muted small" }, "مشتری‌ها دکمهٔ «🤝 پنل نمایندگی» را در منوی ربات می‌بینند. خود شما و ادمین‌های ربات این دکمه را نمی‌بینید.")));
+  else if (WHY[v.why]) out.push(h("div", { class: "card rstate off" }, h("b", {}, "⚠️ فروش پنل در ربات شما خاموش است"),
+    h("p", { class: "small" }, WHY[v.why][0]),
+    WHY[v.why][1] ? btn(WHY[v.why][1], "block", () => mSet(WHY[v.why][2])) : null));
+  // «ساخت نماینده» on the home lands here and opens the sheet.
+  if (M2.sellNew) { M2.sellNew = false; if (!v.locked && (v.packages || []).length) setTimeout(() => sellPanelSheet(), 0); }
   if (v.locked) out.push(h("div", { class: "card alert bad" }, "⛔️ یک صورتحساب از مهلتش گذشته؛ تا پرداخت آن، فروش پنل و ساخت کانفیگ قفل است."));
   // One card: the wallet the sales are paid from, and how it went this month.
   const bills = (v.bills || []).filter((b) => b.status === "open");
@@ -644,18 +659,18 @@ function resaleView() {
       h("div", {}, h("div", { class: "muted small" }, "کیف پول نزد مدیر پنل"), h("b", { class: "big" }, `${toman(v.wallet || 0)} تومان`)),
       btn("شارژ", "primary", resaleWalletSheet, "wallet")),
     h("div", { class: "salestats" },
-      h("div", {}, h("b", {}, num(st.panels || 0)), h("small", {}, "پنل فروخته")),
+      h("div", {}, h("b", {}, num(st.panels || 0)), h("small", {}, "نماینده")),
       h("div", {}, h("b", {}, num(st.month_sales || 0)), h("small", {}, "فروش این ماه")),
       h("div", {}, h("b", {}, toman((st.month_paid || 0) - (st.month_cost || 0))), h("small", {}, "سود ماه (تومان)"))),
-    h("p", { class: "muted small" }, `هر فروش، قیمت عمده (هر ترابایت ${toman(v.wholesale_tb || 0)} تومان) را از این کیف پول کم می‌کند.`),
+    h("p", { class: "muted small" }, `هر ساخت یا شارژ، قیمت عمده (هر ترابایت ${toman(v.wholesale_tb || 0)} تومان) را از این کیف پول کم می‌کند.`),
     bills.map((b) => h("div", { class: "lrow" }, h("div", {}, h("b", {}, `صورتحساب #${num(b.id)}`), h("div", { class: `small ${b.overdue ? "bad" : "muted"}` }, b.overdue ? "سررسید گذشته" : `مهلت: ${date(b.due_unix)}`)),
       h("div", { class: "end" }, h("b", {}, `${toman(b.amount)} تومان`), btn("پرداخت", "", async () => {
         try { await api("POST", "m/resale/bill", { id: b.id }); toast("پرداخت شد"); m2Reload(); } catch (e) { toast(e.message); }
       }))))));
-  out.push(btn("فروش پنل به یک نفر", "primary block big", () => sellPanelSheet(), "plus"),
+  out.push(btn("ساخت نماینده", "primary block big", () => sellPanelSheet(), "plus"),
     h("p", { class: "muted small center" }, "مشتری‌ها از ربات شما هم خودشان پنل می‌خرند؛ سفارش‌هایشان در صندوق می‌آید."));
-  out.push(h("div", { class: "section-title" }, "پنل‌های فروخته"));
-  if (!d.panels.length) out.push(h("div", { class: "card empty" }, h("p", {}, "هنوز پنلی نفروخته‌اید.")));
+  out.push(h("div", { class: "section-title" }, "فهرست نماینده‌ها"));
+  if (!d.panels.length) out.push(h("div", { class: "card empty" }, h("p", {}, "هنوز نماینده‌ای نساخته‌اید. با «ساخت نماینده» اولین پنل را بسازید.")));
   out.push(h("div", { class: "ulist" }, d.panels.map((x) => h("button", { class: `urow ${x.enabled ? "" : "off"}`, onclick: () => soldPanelSheet(x) },
     h("div", { class: "u-main" },
       h("div", { class: "u-top" }, h("b", { class: "ltr" }, x.login || x.id), x.enabled ? null : h("span", { class: "pill" }, "خاموش")),
@@ -699,7 +714,7 @@ function sellPanelSheet(target) {
   const name = h("input", { class: "ltr", placeholder: "مثلاً reza-shop", autocapitalize: "off", autocomplete: "off", spellcheck: "false" });
   const buyer = h("input", { placeholder: "اسم خریدار (اختیاری)" });
   const bill = target ? null : billingPick();
-  const go = btn(target ? "شارژ پنل" : "بفروش", "primary block big", async () => {
+  const go = btn(target ? "شارژ پنل" : "بساز", "primary block big", async () => {
     go.disabled = true;
     try {
       const r = await api("POST", "m/resale/sell", { target: target || "", name: name.value.trim().toLowerCase(), buyer: buyer.value, package: pk.value, billing: bill && bill.get() === "usage" ? "usage" : "" });
@@ -717,7 +732,7 @@ function sellPanelSheet(target) {
       m2Reload();
     } catch (e) { go.disabled = false; haptic("error"); toast(e.message); }
   }, "check");
-  const close = sheet(h("h2", {}, target ? `شارژ پنل ${target}` : "فروش پنل نمایندگی"), field("بسته", pk),
+  const close = sheet(h("h2", {}, target ? `شارژ پنل ${target}` : "ساخت نماینده"), field("بسته", pk),
     target ? null : field("نام کاربری پنل (انگلیسی)", name), target ? null : field("خریدار", buyer), bill ? bill.el : null, go);
 }
 

@@ -399,3 +399,9 @@ button.tile2m { cursor: pointer; } button.tile2m:active { transform: scale(.98);
 .seg2.ufilt button { display: inline-flex; align-items: center; gap: 6px; padding-inline: 11px; }
 .seg2.ufilt em { font-style: normal; font-size: 10.5px; font-weight: 800; padding: 0 6px; border-radius: 99px; background: color-mix(in oklab, var(--text) 12%, transparent); color: var(--text); }
 .seg2.ufilt button.on em { background: rgb(0 0 0 / .22); color: var(--on-ion); }
+
+/* the special reseller's page: is the panel sale on in its bot, and why not */
+.card.rstate { display: grid; gap: 6px; }
+.card.rstate p { margin: 0; }
+.card.rstate.on { border-color: color-mix(in oklab, var(--good, #22c55e) 40%, var(--line)); }
+.card.rstate.off { border-color: color-mix(in oklab, var(--warn) 55%, var(--line)); background: color-mix(in oklab, var(--warn) 8%, var(--surface)); }

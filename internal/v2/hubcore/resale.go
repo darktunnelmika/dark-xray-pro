@@ -183,18 +183,43 @@ func (s *Store) Retail(ctx context.Context, rep string, p RepPackage) int64 {
 	return max(p.Price, cost)
 }
 
-// ResaleOn reports whether the reseller's bot sells panels now.
-func (s *Store) ResaleOn(ctx context.Context, rep string) bool {
+// ResaleWhyOff says why the reseller's bot does not sell panels now ("" when
+// it does), so its own panel can tell it: "not_allowed" (the owner has not
+// allowed it), "sub" (a sub-seller), "no_packages" (the owner has no package),
+// "no_price" (no wholesale price, its own or the general one), "self_off"
+// (the reseller turned it off), "panel_off" (its panel is off), "no_card"
+// (it has no card for its customers to pay to).
+func (s *Store) ResaleWhyOff(ctx context.Context, rep string) string {
 	if rep == "" {
-		return false
+		return "not_allowed"
 	}
 	rs := s.ResaleOf(ctx, rep)
-	if !rs.Allowed || !rs.Enabled || s.IsSubSeller(ctx, rep) || len(s.RepSale(ctx).Packages) == 0 || s.WholesaleTB(ctx, rep) <= 0 {
-		return false
+	switch {
+	case !rs.Allowed:
+		return "not_allowed"
+	case s.IsSubSeller(ctx, rep):
+		return "sub"
+	case len(s.RepSale(ctx).Packages) == 0:
+		return "no_packages"
+	case s.WholesaleTB(ctx, rep) <= 0:
+		return "no_price"
+	case !rs.Enabled:
+		return "self_off"
 	}
 	var on int
 	_ = s.ro.QueryRowContext(ctx, `SELECT enabled FROM reps WHERE id=?`, rep).Scan(&on)
-	return on == 1 && s.CardFor(ctx, rep).Number != ""
+	if on != 1 {
+		return "panel_off"
+	}
+	if s.CardFor(ctx, rep).Number == "" {
+		return "no_card"
+	}
+	return ""
+}
+
+// ResaleOn reports whether the reseller's bot sells panels now.
+func (s *Store) ResaleOn(ctx context.Context, rep string) bool {
+	return s.ResaleWhyOff(ctx, rep) == ""
 }
 
 // ResalePackages are the owner's packages at the reseller's prices.
@@ -598,6 +623,7 @@ type ResaleView struct {
 	Resale      Resale           `json:"resale"`
 	WholesaleTB int64            `json:"wholesale_tb"`
 	On          bool             `json:"on"`
+	Why         string           `json:"why,omitempty"` // why it is off (ResaleWhyOff)
 	HasCard     bool             `json:"has_card"`
 	Wallet      int64            `json:"wallet"`
 	Locked      bool             `json:"locked"`
@@ -620,7 +646,8 @@ type ResalePkg struct {
 
 func (s *Store) ResaleViewOf(ctx context.Context, rep string) ResaleView {
 	rs := s.ResaleOf(ctx, rep)
-	v := ResaleView{Resale: rs, WholesaleTB: s.WholesaleTB(ctx, rep), On: s.ResaleOn(ctx, rep), HasCard: s.CardFor(ctx, rep).Number != "",
+	why := s.ResaleWhyOff(ctx, rep)
+	v := ResaleView{Resale: rs, WholesaleTB: s.WholesaleTB(ctx, rep), On: why == "", Why: why, HasCard: s.CardFor(ctx, rep).Number != "",
 		Wallet: s.RepWallet(ctx, rep), Locked: s.RepLocked(ctx, rep), Packages: []ResalePkg{}, MainBot: s.BotUsernameFor(ctx, "")}
 	for _, p := range s.RepSale(ctx).Packages {
 		v.Packages = append(v.Packages, ResalePkg{ID: p.ID, Name: p.Name, GB: p.GB, Cost: s.Wholesale(ctx, rep, p), Price: s.Retail(ctx, rep, p), Own: rs.Prices[p.ID], Owner: p.Price})

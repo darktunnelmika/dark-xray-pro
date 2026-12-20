@@ -7357,7 +7357,9 @@ async function resaleOwner(r) {
     } }, paid ? T("پرداخت شد", "Paid") : T("بخشیدن", "Forgive"));
     fill(box, err,
       h("div", { class: "mz-badges" },
-        h("span", { class: `badge ${v.on ? "good" : ""}` }, !v.resale.allowed ? T("اجازهٔ فروش پنل ندارد (محدودیت‌ها)", "not allowed to sell panels (Limits)") : v.on ? T("در رباتش فعال است", "on in its bot") : T("در رباتش فعال نیست", "not on in its bot")),
+        h("span", { class: `badge ${v.on ? "good" : ""}` }, !v.resale.allowed ? T("اجازهٔ فروش پنل ندارد (محدودیت‌ها)", "not allowed to sell panels (Limits)") : v.on ? T("در رباتش فعال است", "on in its bot") : T("در رباتش فعال نیست", "not on in its bot") + ({
+          no_price: T("؛ قیمت عمده تعریف نشده (نه اختصاصی، نه کلی)", ": no wholesale price (own or general)"), no_packages: T("؛ بسته‌ای تعریف نشده", ": no package defined"),
+          self_off: T("؛ خودش خاموش کرده", ": turned off by the reseller"), panel_off: T("؛ پنلش خاموش است", ": its panel is off") }[v.why] || "")),
         h("span", { class: "badge" }, T("قیمت عمده هر ترابایت: ", "Wholesale per TB: "), tomanTxt(v.wholesale_tb)),
         v.resale.allowed && !v.has_card ? h("span", { class: "badge" }, T("کارتش ثبت نشده", "no card set")) : null,
         v.locked ? h("span", { class: "badge bad" }, T("قفل: فاکتور پرداخت‌نشده", "locked: unpaid bill")) : null),

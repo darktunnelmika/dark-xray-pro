@@ -387,3 +387,41 @@ func TestPanelBillingChoice(t *testing.T) {
 		t.Fatal("a top-up picked a type")
 	}
 }
+
+// The reseller's panel says why its bot does not sell panels.
+func TestResaleWhyOff(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "v2.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx := context.Background()
+	want := func(w, msg string) {
+		t.Helper()
+		if g := s.ResaleWhyOff(ctx, "ali"); g != w || s.ResaleOn(ctx, "ali") != (w == "") || s.ResaleViewOf(ctx, "ali").Why != w {
+			t.Fatalf("%s: got %q, want %q", msg, g, w)
+		}
+	}
+	_ = s.PutRep(ctx, Rep{ID: "ali", Name: "Ali", Enabled: true})
+	want("not_allowed", "nothing set")
+	_ = s.PutResaleOwner(ctx, "ali", true, false, 0)
+	want("no_packages", "allowed, the owner has no package")
+	// Packages without a general wholesale price, and none of its own: the
+	// case of a reseller made special with the price left empty.
+	if err := s.PutRepSale(ctx, RepSale{Packages: []RepPackage{{ID: "tb", GB: 1024, Price: 2_500_000}}}); err != nil {
+		t.Fatal(err)
+	}
+	want("no_price", "no wholesale price")
+	_ = s.PutResaleOwner(ctx, "ali", true, false, 500_000)
+	want("no_card", "priced, no card")
+	_ = s.PutCardFor(ctx, "ali", CardInfo{Number: "6037000033334444"})
+	want("", "all set")
+	_ = s.PutResaleRep(ctx, "ali", false, nil)
+	want("self_off", "the reseller turned it off")
+	_ = s.PutResaleRep(ctx, "ali", true, nil)
+	_ = s.PutRep(ctx, Rep{ID: "ali", Name: "Ali", Enabled: false})
+	want("panel_off", "its panel is off")
+	if s.ResaleWhyOff(ctx, "") != "not_allowed" {
+		t.Fatal("the main panel is not a reseller")
+	}
+}

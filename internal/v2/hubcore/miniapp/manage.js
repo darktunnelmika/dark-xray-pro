@@ -146,11 +146,14 @@ function dashView() {
       f && f.package ? h("p", { class: "dim" }, `پیشنهاد شارژ برای یک ماه: ${f.package.name} (${num(f.package.gb)} گیگ)`) : null, who));
   }
   // Four shortcuts to the pages used most.
-  const c0 = d.can || {}, more = typeof M2V === "object";
+  const c0 = d.can || {}, more = typeof M2V === "object", special = more && !d.owner && !!d.resale;
   const ib = (v, label, ic, tone) => h("button", { class: "ib2", onclick: () => { tap(); mSet(v); } }, h("i", { class: tone }, icon(ic)), h("span", {}, label));
   const ibs = [
     !d.owner && c0.credit && more ? ib("wallet", "شارژ", IC.bolt, "gold") : null,
-    c0.sellers && !d.sub_seller && more ? ib("sellers", d.owner ? "نماینده‌ها" : "زیرمجموعه‌ها", IC.users, "pink") : null,
+    // A special reseller (it sells panels): its own resellers first.
+    special ? h("button", { class: "ib2", onclick: () => { tap(); M2.sellNew = true; mSet("resale"); } }, h("i", { class: "teal" }, icon(IC.plus)), h("span", {}, "ساخت نماینده")) : null,
+    special ? ib("resale", "نماینده‌های من", IC.users, "pink") : null,
+    c0.sellers && !d.sub_seller && more && !special ? ib("sellers", d.owner ? "نماینده‌ها" : "زیرمجموعه‌ها", IC.users, "pink") : null, // a special reseller finds it in the settings
     c0.bot && !d.owner && more ? ib("bot", "ربات من", IC.bot, "teal") : null,
     c0.plans && more ? ib("plans", "پلن و قیمت", IC.tag, "violet") : null,
     c0.reports && more ? ib("report", "گزارش", IC.chart, "blue") : null,
