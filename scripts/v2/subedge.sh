@@ -74,7 +74,9 @@ setup() {
   e=$(dns_err "$d")
   case "$e" in "DNS: could not look"*) log "$d: $e"; return;; esac # stays pending, next run tries again
   [ -n "$e" ] && { report "$d" false "$e"; log "$d: $e"; return; }
-  if [ ! -f "/etc/letsencrypt/live/$d/fullchain.pem" ]; then
+  # a new domain, or one coming back after a while whose certificate is
+  # (nearly) out of date: get one
+  if [ ! -f "/etc/letsencrypt/live/$d/fullchain.pem" ] || ! openssl x509 -checkend 604800 -noout -in "/etc/letsencrypt/live/$d/fullchain.pem" >/dev/null 2>&1; then
     if ! out=$(certbot certonly --standalone --non-interactive --agree-tos --register-unsafely-without-email --preferred-challenges http \
         --cert-name "$d" -d "$d" 2>&1); then
       e=$(echo "$out" | grep -iE "detail|error|too many|unauthorized|timeout" | head -2 | tr '\n' ' ' | cut -c1-250)
