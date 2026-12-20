@@ -642,10 +642,13 @@ type ResalePkg struct {
 	ID    string `json:"id"`
 	Name  string `json:"name"`
 	GB    int64  `json:"gb"`
-	Cost  int64  `json:"cost"`  // wholesale
-	Price int64  `json:"price"` // what its customers pay
-	Own   int64  `json:"own"`   // its own price, 0 = the owner's
-	Owner int64  `json:"owner"` // the owner's price
+	Cost  int64  `json:"cost"`           // wholesale
+	Price int64  `json:"price"`          // what its customers pay
+	Own   int64  `json:"own"`            // its own price, 0 = the owner's
+	Owner int64  `json:"owner"`          // the owner's price
+	Days  int64  `json:"days,omitempty"` // its term, if it has one
+	// The least volume of the reseller's choice on this package's settings.
+	CustomMin int64 `json:"custom_min"`
 }
 
 func (s *Store) ResaleViewOf(ctx context.Context, rep string) ResaleView {
@@ -654,7 +657,7 @@ func (s *Store) ResaleViewOf(ctx context.Context, rep string) ResaleView {
 	v := ResaleView{Resale: rs, WholesaleTB: s.WholesaleTB(ctx, rep), On: why == "", Why: why, HasCard: s.CardFor(ctx, rep).Number != "",
 		Wallet: s.RepWallet(ctx, rep), Locked: s.RepLocked(ctx, rep), Packages: []ResalePkg{}, MainBot: s.BotUsernameFor(ctx, "")}
 	for _, p := range s.RepSale(ctx).Packages {
-		v.Packages = append(v.Packages, ResalePkg{ID: p.ID, Name: p.Name, GB: p.GB, Cost: s.Wholesale(ctx, rep, p), Price: s.Retail(ctx, rep, p), Own: rs.Prices[p.ID], Owner: p.Price})
+		v.Packages = append(v.Packages, ResalePkg{ID: p.ID, Name: p.Name, GB: p.GB, Cost: s.Wholesale(ctx, rep, p), Price: s.Retail(ctx, rep, p), Own: rs.Prices[p.ID], Owner: p.Price, Days: p.Days, CustomMin: CustomMinGB(p)})
 	}
 	v.Bills, _ = s.RepBills(ctx, rep, false, 20)
 	v.History, _ = s.RepWalletHistory(ctx, rep, 20)
@@ -751,7 +754,14 @@ func (s *Store) SellPanel(ctx context.Context, actor, rep, target, name, buyer, 
 // SellPanelAs is SellPanel with the new panel's type (usage: it pays by its
 // users' traffic).
 func (s *Store) SellPanelAs(ctx context.Context, actor, rep, target, name, buyer, pkgID string, usage bool) (RepOrderResult, error) {
-	o, err := s.createRepOrder(ctx, rep, 0, buyer, target, name, pkgID, true)
+	return s.SellPanelCustom(ctx, actor, rep, target, name, buyer, pkgID, usage, 0, 0)
+}
+
+// SellPanelCustom is SellPanelAs with a volume of the reseller's choice
+// (gb > 0; createRepOrderGB): the package gives the panel's settings, the
+// wallet pays the wholesale price of gb. price is what the buyer paid.
+func (s *Store) SellPanelCustom(ctx context.Context, actor, rep, target, name, buyer, pkgID string, usage bool, gb, price int64) (RepOrderResult, error) {
+	o, err := s.createRepOrderGB(ctx, rep, 0, buyer, target, name, pkgID, true, gb, price)
 	if err != nil {
 		return RepOrderResult{}, err
 	}

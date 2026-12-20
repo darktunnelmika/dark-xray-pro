@@ -201,11 +201,17 @@ func registerMiniAdmin3(mux *http.ServeMux, s *Store,
 			Buyer   string `json:"buyer"`
 			Package string `json:"package"`
 			Billing string `json:"billing"` // "usage": the new panel pays by its users' traffic
+			GB      int64  `json:"gb"`      // a volume of its own choice on the package's settings (0 = the package's)
+			Price   int64  `json:"price"`   // with gb: what the buyer paid (0 = in proportion)
 		}
 		if !read(w, r, &in) {
 			return
 		}
-		res, err := s.SellPanelAs(r.Context(), m.P.User, m.Seller, in.Target, strings.ToLower(strings.TrimSpace(in.Name)), strings.TrimSpace(in.Buyer), in.Package, in.Billing == "usage")
+		if in.GB < 0 || in.Price < 0 {
+			miniErr(w, ErrInvalid)
+			return
+		}
+		res, err := s.SellPanelCustom(r.Context(), m.P.User, m.Seller, in.Target, strings.ToLower(strings.TrimSpace(in.Name)), strings.TrimSpace(in.Buyer), in.Package, in.Billing == "usage", in.GB, in.Price)
 		if err != nil {
 			miniErr(w, err)
 			return

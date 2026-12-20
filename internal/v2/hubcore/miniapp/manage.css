@@ -410,3 +410,9 @@ button.tile2m { cursor: pointer; } button.tile2m:active { transform: scale(.98);
 .u-note { margin-block-start: 4px; font-size: 12px; color: var(--muted); text-align: start; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .u-note::before { content: "📝 "; }
 .u-note.open { white-space: normal; margin: 6px 0 2px; }
+
+/* the create-reseller sheet: ready package or a volume of its own choice */
+.seg2.sellmode { margin-block-end: 12px; }
+.seg2.sellmode button { flex: 1; }
+.custom-cost { margin: -4px 0 12px; font-size: 13px; color: var(--muted); }
+.custom-cost.bad { color: var(--bad); }

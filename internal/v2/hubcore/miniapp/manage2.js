@@ -709,16 +709,56 @@ function pkgSelect(pkgs) {
   return sel;
 }
 
+// sellPanelSheet: make a reseller's panel (or charge one: target) by hand.
+// Two ways: a ready package, or a volume of the reseller's own choice on a
+// package's settings, paid per TB at the wholesale price (never under the
+// package's custom_min).
 function sellPanelSheet(target) {
-  const v = M2.resale.view;
-  const pk = pkgSelect(v.packages || []);
+  const v = M2.resale.view, pkgs = v.packages || [];
+  const pk = pkgSelect(pkgs);
   const name = h("input", { class: "ltr", placeholder: "مثلاً reza-shop", autocapitalize: "off", autocomplete: "off", spellcheck: "false" });
   const buyer = h("input", { placeholder: "اسم خریدار (اختیاری)" });
   const bill = target ? null : billingPick();
+  // The volume of its choice.
+  let mode = "pkg";
+  // A charge takes its settings from no package: one without a term, so the panel's term does not move.
+  const base = h("select", {}, pkgs.map((p) => h("option", { value: p.id }, `${p.name}${p.days ? ` · ${num(p.days)} روزه` : ""}`)));
+  if (target) { const free = pkgs.find((p) => !p.days); if (free) base.value = free.id; }
+  const gb = h("input", { type: "number", inputmode: "numeric", min: "1" });
+  const paid = h("input", { type: "number", inputmode: "numeric", min: "0", placeholder: "خالی = به نسبت قیمت بسته" });
+  const costLine = h("p", { class: "custom-cost" });
+  const basePkg = () => pkgs.find((p) => p.id === base.value) || pkgs[0] || {};
+  const costOf = (g) => Math.ceil(Math.floor((g * (v.wholesale_tb || 0) + 1023) / 1024) / 1000) * 1000; // as the server rounds it
+  const sync = () => {
+    const p = basePkg(), min = p.custom_min || 100, g = Math.round(+gb.value || 0);
+    gb.placeholder = `دست‌کم ${num(min)}`;
+    costLine.className = `custom-cost ${g && g < min ? "bad" : ""}`;
+    costLine.textContent = !g ? `هر ترابایت ${toman(v.wholesale_tb || 0)} تومان · دست‌کم ${num(min)} گیگ`
+      : g < min ? `حجم دلخواه روی این بسته دست‌کم ${num(min)} گیگ است.`
+      : `قیمت عمده: ${toman(costOf(g))} تومان (از کیف پول شما کم می‌شود)`;
+  };
+  gb.oninput = sync; base.onchange = sync;
+  const pkgBox = h("div", {}, field("بسته", pk));
+  const customBox = h("div", { hidden: true },
+    target ? null : field("تنظیمات پنل از این بسته", base, "سقف‌ها و اینباندهای پنل از این بسته می‌آید؛ فقط حجمش را شما می‌گذارید."),
+    field("حجم (گیگ)", gb), costLine,
+    field("مبلغ دریافتی از خریدار (تومان، اختیاری)", paid, "فقط برای حساب سود شما ثبت می‌شود."));
+  const tabs = h("div", { class: "seg2 sellmode", role: "tablist" }, [["pkg", "بستهٔ آماده"], ["custom", "حجم دلخواه"]].map(([m, label]) =>
+    h("button", { type: "button", class: m === mode ? "on" : "", role: "tab", onclick: (e) => {
+      tap(); mode = m; pkgBox.hidden = m !== "pkg"; customBox.hidden = m !== "custom";
+      for (const b of tabs.children) b.classList.toggle("on", b === e.currentTarget);
+      if (m === "custom") sync();
+    } }, label)));
   const go = btn(target ? "شارژ پنل" : "بساز", "primary block big", async () => {
+    const body = { target: target || "", name: name.value.trim().toLowerCase(), buyer: buyer.value, package: pk.value, billing: bill && bill.get() === "usage" ? "usage" : "" };
+    if (mode === "custom") {
+      const g = Math.round(+gb.value || 0), min = basePkg().custom_min || 100;
+      if (g < min) { haptic("error"); toast(`حجم دلخواه روی این بسته دست‌کم ${num(min)} گیگ است.`); return; }
+      Object.assign(body, { package: base.value, gb: g, price: Math.max(0, Math.round(+paid.value || 0)) });
+    }
     go.disabled = true;
     try {
-      const r = await api("POST", "m/resale/sell", { target: target || "", name: name.value.trim().toLowerCase(), buyer: buyer.value, package: pk.value, billing: bill && bill.get() === "usage" ? "usage" : "" });
+      const r = await api("POST", "m/resale/sell", body);
       close(); haptic("success");
       if (target) { celebrate("پنل شارژ شد"); m2Reload(); return; }
       const txt = `🌐 ${r.address}\n👤 ${r.username}\n🔑 ${r.password}`;
@@ -733,7 +773,7 @@ function sellPanelSheet(target) {
       m2Reload();
     } catch (e) { go.disabled = false; haptic("error"); toast(e.message); }
   }, "check");
-  const close = sheet(h("h2", {}, target ? `شارژ پنل ${target}` : "ساخت نماینده"), field("بسته", pk),
+  const close = sheet(h("h2", {}, target ? `شارژ پنل ${target}` : "ساخت نماینده"), tabs, pkgBox, customBox,
     target ? null : field("نام کاربری پنل (انگلیسی)", name), target ? null : field("خریدار", buyer), bill ? bill.el : null, go);
 }
 

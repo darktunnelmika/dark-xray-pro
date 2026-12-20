@@ -213,6 +213,29 @@ func (s *Store) CreateRepOrder(ctx context.Context, seller string, chat int64, b
 // createRepOrder: manual is a reseller selling from its panel (resale.go
 // SellPanel): no bot, no card, no Telegram account; the order is paid.
 func (s *Store) createRepOrder(ctx context.Context, seller string, chat int64, buyerName, repID, name, pkgID string, manual bool) (RepOrder, error) {
+	return s.createRepOrderGB(ctx, seller, chat, buyerName, repID, name, pkgID, manual, 0, 0)
+}
+
+// MinCustomPanelGB is the least volume a reseller may make or charge a panel
+// with by hand outside the packages.
+const MinCustomPanelGB = 100
+
+// CustomMinGB is the least custom volume on a package's settings: a package
+// with a term never goes for less than its own volume, so the term cannot be
+// had cheaper than the package.
+func CustomMinGB(p RepPackage) int64 {
+	if p.Days > 0 && p.GB > MinCustomPanelGB {
+		return p.GB
+	}
+	return MinCustomPanelGB
+}
+
+// createRepOrderGB is createRepOrder with a volume of the reseller's choice
+// (gb > 0, its own manual sale only): the package gives the settings (limits,
+// inbounds, term), the volume is gb at the wholesale price per TB, and no
+// unlimited units come with it. price is what the buyer paid (0 = the
+// package's price in proportion); it is never below the wholesale cost.
+func (s *Store) createRepOrderGB(ctx context.Context, seller string, chat int64, buyerName, repID, name, pkgID string, manual bool, gb, price int64) (RepOrder, error) {
 	if r := []rune(strings.TrimSpace(buyerName)); len(r) > 64 {
 		buyerName = string(r[:64])
 	}
@@ -242,6 +265,29 @@ func (s *Store) createRepOrder(ctx context.Context, seller string, chat int64, b
 	}
 	if pkg == nil {
 		return RepOrder{}, fmt.Errorf("%w: unknown package", ErrInvalid)
+	}
+	if gb > 0 {
+		if !manual || seller == "" {
+			return RepOrder{}, fmt.Errorf("%w: a custom volume is for a reseller's own sale", ErrPolicy)
+		}
+		if min := CustomMinGB(*pkg); gb < min || gb > 1_000_000 {
+			return RepOrder{}, fmt.Errorf("%w: custom volume is %d GB or more", ErrInvalid, min)
+		}
+		if price < 0 || price > 100_000_000_000 {
+			return RepOrder{}, fmt.Errorf("%w: a price is out of range", ErrInvalid)
+		}
+		retail, base := pkg.Price, pkg.GB
+		pkg.GB, pkg.Units = gb, 0
+		pkg.Name = fmt.Sprintf("حجم دلخواه (%d گیگ)", gb)
+		cost = s.Wholesale(ctx, seller, *pkg)
+		switch {
+		case price == 0:
+			pkg.Price = max((retail*gb/base+999)/1000*1000, cost)
+		case price < cost:
+			return RepOrder{}, fmt.Errorf("%w: the price is below the wholesale price", ErrPolicy)
+		default:
+			pkg.Price = price
+		}
 	}
 	kind := "topup"
 	if repID == "" {

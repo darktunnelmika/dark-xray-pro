@@ -3,6 +3,7 @@ package hubcore
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -506,5 +507,77 @@ func TestSoldPanelLimitsAndNote(t *testing.T) {
 	}
 	if err := s.SetSoldPanelNote(ctx, "ali", "hand", "ok"); err != nil {
 		t.Fatal("a note is still its own", err)
+	}
+}
+
+// A special reseller makes and charges a panel with a volume of its own
+// choice: the package gives the settings, the wallet pays per TB.
+func TestSellPanelCustomVolume(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "v2.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx := context.Background()
+	_, _ = s.CreateNode(ctx, "n1", "N")
+	_ = s.PutInbound(ctx, "in1", "n1", []byte(`{"protocol":"vless","port":443,"settings":{}}`), true)
+	if err := s.PutRepSale(ctx, RepSale{Packages: []RepPackage{
+		{ID: "tb", GB: 1024, Price: 2_048_000, Inbounds: []string{"in1"}, MaxClients: 50, AllowUnlimited: true, Units: 5},
+		{ID: "term", GB: 500, Price: 900_000, Days: 30},
+	}, WholesaleTB: 1_024_000}); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.PutRep(ctx, Rep{ID: "ali", Name: "Ali", Enabled: true})
+	_ = s.PutResaleOwner(ctx, "ali", true, false, 0)
+	_, _, _ = s.RepWalletAdjust(ctx, "owner", "ali", 1_000_000, "")
+	// Below the least volume, and a package with a term below its own volume.
+	if _, err := s.SellPanelCustom(ctx, "ali", "ali", "", "shop-x", "X", "tb", false, 99, 0); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "custom volume is 100 GB") {
+		t.Fatal("below 100 GB", err)
+	}
+	if _, err := s.SellPanelCustom(ctx, "ali", "ali", "", "shop-x", "X", "term", false, 300, 0); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "custom volume is 500 GB") {
+		t.Fatal("a term is not sold under its package", err)
+	}
+	if msg, _ := miniFa(fmt.Errorf("%w: custom volume is %d GB or more", ErrInvalid, 100)); !strings.Contains(msg, "۱۰۰ گیگ") {
+		t.Fatal("the message names the least volume", msg)
+	}
+	// 300 GB on the tb package: 300,000 wholesale, the package's price in
+	// proportion (600,000), its limits, no unlimited units.
+	res, err := s.SellPanelCustom(ctx, "ali", "ali", "", "shop-x", "X", "tb", false, 300, 0)
+	if err != nil || res.Order.Cost != 300_000 || res.Order.Price != 600_000 || res.Order.GB != 300 {
+		t.Fatalf("custom sale: %+v %v", res.Order, err)
+	}
+	if s.RepWallet(ctx, "ali") != 700_000 || s.RepCredit(ctx, "shop-x") != 300<<30 {
+		t.Fatal("wallet and credit", s.RepWallet(ctx, "ali"), s.RepCredit(ctx, "shop-x"))
+	}
+	pol, _ := s.RepPolicyOf(ctx, "shop-x")
+	var units int64
+	_ = s.ro.QueryRowContext(ctx, `SELECT unlimited_units FROM reps WHERE id='shop-x'`).Scan(&units)
+	if pol.MaxClients != 50 || len(pol.Inbounds) != 1 || units != 0 {
+		t.Fatalf("the package's settings, no units: %+v units=%d", pol, units)
+	}
+	if c, ok := s.SoldPanelCeil(ctx, "shop-x"); !ok || c.MaxClients != 50 {
+		t.Fatal("its ceiling is the package's", c, ok)
+	}
+	// A top-up of 150 GB with what the buyer paid; a price under the cost is refused.
+	if _, err := s.SellPanelCustom(ctx, "ali", "ali", "shop-x", "", "", "tb", false, 150, 100_000); !errors.Is(err, ErrPolicy) {
+		t.Fatal("a price below the wholesale", err)
+	}
+	res, err = s.SellPanelCustom(ctx, "ali", "ali", "shop-x", "", "", "tb", false, 150, 400_000)
+	if err != nil || res.Order.Cost != 150_000 || res.Order.Price != 400_000 || s.RepCredit(ctx, "shop-x") != 450<<30 || s.RepWallet(ctx, "ali") != 550_000 {
+		t.Fatalf("custom top-up: %+v %v", res.Order, err)
+	}
+	// The wallet does not cover it: refused, nothing made.
+	if _, err := s.SellPanelCustom(ctx, "ali", "ali", "", "shop-y", "Y", "tb", false, 2000, 0); !errors.Is(err, ErrFunds) {
+		t.Fatal("no funds", err)
+	}
+	if !s.RepNameFree(ctx, "shop-y") {
+		t.Fatal("a refused sale leaves no panel")
+	}
+	// A customer's own order in the bot stays by package.
+	if _, err := s.createRepOrderGB(ctx, "ali", 77, "c", "", "shop-z", "tb", false, 300, 0); !errors.Is(err, ErrPolicy) && !errors.Is(err, ErrNotFound) {
+		t.Fatal("only the reseller's own sale takes a custom volume", err)
+	}
+	if v := s.ResaleViewOf(ctx, "ali"); len(v.Packages) != 2 || v.Packages[0].CustomMin != 100 || v.Packages[1].CustomMin != 500 || v.Packages[1].Days != 30 {
+		t.Fatalf("the view carries the least custom volume: %+v", v.Packages)
 	}
 }
