@@ -553,7 +553,7 @@ function hubCards() {
     ...hp.map((p) => h("div", { class: "card hubc" },
       h("div", { class: "hubc-top" }, h("div", { class: "hubc-name" }, h("b", {}, p.name), h("small", { class: "ltr muted" }, p.id)),
         h("div", { class: "hubc-vol" }, h("small", { class: "muted" }, "حجم باقی‌مانده"), h("b", {}, size(p.credit * 1)), p.units ? h("small", { class: "muted" }, `${num(p.units)} واحد نامحدود`) : null)),
-      h("p", { class: "muted small" }, "همهٔ کارهای پنل (کاربرها، پلن‌ها، سفارش‌ها و تنظیمات) داخل ربات خودتان است."),
+      h("p", { class: "muted small" }, "همهٔ کارهای پنل (کانفیگ‌ها، پلن‌ها، سفارش‌ها و تنظیمات) داخل ربات خودتان است."),
       h("div", { class: "row" },
         p.bot ? btn("ربات من", "primary", () => { const u = `https://t.me/${p.bot}`; try { tg.openTelegramLink(u); } catch { location.href = u; } }, "chat") : null,
         p.topup ? btn("خرید حجم", "", () => hubTopup(p), "bolt") : null)))];
@@ -1044,12 +1044,12 @@ function panelView() {
   if (tr) {
     out.push(h("button", { class: "ptrial", onclick: () => { tap(); claimTrial(); } },
       h("span", { class: "ptrial-t" }, h("b", {}, "پنل تستی رایگان"),
-        h("small", {}, `${num(tr.gb)} گیگ${tr.days ? `، ${num(tr.days)} روز` : ""}${tr.max_clients ? `، تا ${num(tr.max_clients)} کاربر` : ""} — همین الان، بدون پرداخت`)),
+        h("small", {}, `${num(tr.gb)} گیگ${tr.days ? `، ${num(tr.days)} روز` : ""}${tr.max_clients ? `، تا ${num(tr.max_clients)} کانفیگ` : ""} — همین الان، بدون پرداخت`)),
       h("span", { class: "ptrial-ic", "aria-hidden": "true" }, icon("M14 4.500c3-1 5.500-1 5.500-1s0 2.500-1 5.500l-6 6-4.500-4.500 6-6zM9 10.500l-3.500.500L3 13.500l4 1M13.500 15l-.500 3.500-2.500 2.500-1-4"))));
   }
   out.push(h("div", { class: "card gets" }, h("h3", {}, "چه چیزهایی می‌گیری؟"),
     ["پنل تو همین‌جا داخل تلگرام، با نام کاربری خودت", "ساخت کانفیگ با نام دلخواه، حجم، روز و تعداد دستگاه", "لینک اشتراک و QR برای مشتری", "ربات فروش با برند خودت", "قیمت فروش و سود با خودت",
-      tr ? "اگر بعد از تست شارژ کنی، همان پنل با همهٔ کاربرهایش می‌ماند" : "یک لینک برای همهٔ سرورها"].map((t) => h("div", { class: "gets-r" }, t))));
+      tr ? "اگر بعد از تست شارژ کنی، همان پنل با همهٔ کانفیگ‌هایش می‌ماند" : "یک لینک برای همهٔ سرورها"].map((t) => h("div", { class: "gets-r" }, t))));
   const list = panelSale.packages || [];
   const feat = list.length >= 3 ? list[Math.floor(list.length / 2)].id : "";
   // The caps (panellimits.go): this account's panels, and the store's room.
@@ -1068,7 +1068,7 @@ function panelView() {
   out.push(h("div", { class: "card ptable" }, h("h3", {}, "بسته‌های حجمی"),
     list.map((p) => {
       const off = p.base > p.price;
-      const notes = [p.unlimited ? "فروش نامحدود" : "", p.max_clients ? `تا ${num(p.max_clients)} کاربر` : "کاربر بی‌سقف", p.can_delete ? "حذف کاربر" : ""].filter(Boolean).join(" · ");
+      const notes = [p.unlimited ? "فروش نامحدود" : "", p.max_clients ? `تا ${num(p.max_clients)} کانفیگ` : "کانفیگ بی‌سقف", p.can_delete ? "حذف کانفیگ" : ""].filter(Boolean).join(" · ");
       return h("button", { class: `ptable-r ${p.id === feat ? "feat" : ""}`, onclick: () => { tap(); if (blocked) toast(capped ? `هر حساب حداکثر ${num(panelSale.max)} پنل` : "ظرفیت فروش پر شده است"); else buyPanel(p); } },
         h("span", { class: "ptable-n" }, h("b", {}, gbT(p), p.id === feat ? h("em", {}, "پیشنهاد ما") : off ? h("em", { class: "hot" }, `${num(Math.round((1 - p.price / p.base) * 100))}٪ تخفیف`) : null), h("small", {}, [p.name, notes].filter(Boolean).join(" · "))),
         h("span", { class: "ptable-p" }, h("b", {}, off ? h("s", {}, toman(p.base)) : null, toman(p.price)), h("small", {}, `گیگی ${toman(per(p))} تومان`)),
@@ -1111,17 +1111,17 @@ function claimTrial() {
     } catch (e) { go.disabled = false; haptic("error"); toast(e.message); }
   }, "gift");
   const close = sheet(h("h2", {}, "🎁 پنل نمایندگی تستی"),
-    h("p", {}, `یک پنل نمایندگی با ${num(tr.gb)} گیگ اعتبار رایگان می‌گیری تا کاربر بسازی و امتحان کنی.`),
+    h("p", {}, `یک پنل نمایندگی با ${num(tr.gb)} گیگ اعتبار رایگان می‌گیری تا کانفیگ بسازی و امتحان کنی.`),
     h("ol", { class: "steps" }, tr.days ? h("li", {}, `${num(tr.days)} روز فرصت داری؛ یک روز قبل از پایان خبرت می‌کنیم.`) : null,
-      tr.max_clients ? h("li", {}, `تا ${num(tr.max_clients)} کاربر می‌توانی بسازی.`) : null,
-      h("li", {}, "با اولین شارژ، همین پنل با همهٔ کاربرهایش دائمی می‌شود."), h("li", {}, "هر حساب تلگرام فقط یک بار.")),
+      tr.max_clients ? h("li", {}, `تا ${num(tr.max_clients)} کانفیگ می‌توانی بسازی.`) : null,
+      h("li", {}, "با اولین شارژ، همین پنل با همهٔ کانفیگ‌هایش دائمی می‌شود."), h("li", {}, "هر حساب تلگرام فقط یک بار.")),
     h("div", { class: "row" }, go, btn("انصراف", "", () => close())));
 }
 
 // BILLING_INFO says how each panel type pays for what it sells.
 const BILLING_INFO = {
-  volume: ["📦 حجمی", "هر کاربری که می‌سازی، کل حجمش همان لحظه از اعتبار کم می‌شود."],
-  usage: ["📊 مصرفی", "ساختن کاربر چیزی کم نمی‌کند؛ فقط ترافیکی که کاربرها واقعاً مصرف می‌کنند کم می‌شود. با تمام شدن اعتبار، فروش بسته و کاربرها قطع می‌شوند تا شارژ کنی."],
+  volume: ["📦 حجمی", "هر کانفیگی که می‌سازی، کل حجمش همان لحظه از اعتبار کم می‌شود."],
+  usage: ["📊 مصرفی", "ساختن کانفیگ چیزی کم نمی‌کند؛ فقط ترافیکی که واقعاً مصرف می‌شود کم می‌شود. با تمام شدن اعتبار، فروش بسته و کانفیگ‌ها قطع می‌شوند تا شارژ کنی."],
 };
 
 // billingPick is the two panel types side by side; get() is the one picked.

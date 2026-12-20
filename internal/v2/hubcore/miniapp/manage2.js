@@ -20,7 +20,7 @@ const M2 = M2_START();
 // m2Reset forgets what was loaded for the panel before a switch.
 function m2Reset() { Object.keys(M2).forEach((k) => delete M2[k]); Object.assign(M2, M2_START()); }
 
-const kindFa = { charge: "فروش", refund: "برگشت", adjust: "تنظیم مدیر", delete: "حذف کاربر", payment: "پرداخت", transfer: "انتقال اعتبار", topup: "شارژ",
+const kindFa = { charge: "فروش", refund: "برگشت", adjust: "تنظیم مدیر", delete: "حذف کانفیگ", payment: "پرداخت", transfer: "انتقال اعتبار", topup: "شارژ",
   usage: "مصرف ترافیک", billing: "تغییر نوع اعتبار", term: "دورهٔ نمایندگی" };
 const gbIn = (v, ph) => h("input", { type: "number", step: "any", inputmode: "decimal", value: v ?? "", placeholder: ph || "" });
 const field = (label, input, hint) => h("label", { class: "field" }, h("span", {}, label), input, hint ? h("small", { class: "muted" }, hint) : null);
@@ -171,8 +171,8 @@ function walletView() {
 function billingSheet(usage) {
   const to = usage ? "volume" : "usage";
   const close = sheet(h("h2", {}, `⚙️ ${BILLING_INFO[to][0]} شود؟`), h("p", {}, BILLING_INFO[to][1]),
-    h("p", { class: "muted small" }, usage ? "با برگشت به حجمی، حجم مصرف‌نشدهٔ کاربرهای فعال دوباره از اعتبار کم می‌شود؛ اگر اعتبار کافی نباشد انجام نمی‌شود."
-      : "با رفتن به مصرفی، حجم مصرف‌نشدهٔ کاربرهای فعال به اعتبار برمی‌گردد."),
+    h("p", { class: "muted small" }, usage ? "با برگشت به حجمی، حجم مصرف‌نشدهٔ کانفیگ‌های فعال دوباره از اعتبار کم می‌شود؛ اگر اعتبار کافی نباشد انجام نمی‌شود."
+      : "با رفتن به مصرفی، حجم مصرف‌نشدهٔ کانفیگ‌های فعال به اعتبار برمی‌گردد."),
     h("div", { class: "row" }, btn("بله، عوض شود", "primary", async (e) => {
       e.currentTarget.disabled = true;
       try {
@@ -228,7 +228,7 @@ function sellersView() {
         x.special ? h("span", { class: "pill good" }, `⭐ ${num(x.sold || 0)} پنل`) : null,
         x.on_credit ? h("span", { class: "pill" }, "💳 اعتباری") : null,
         x.enabled ? null : h("span", { class: "pill" }, "خاموش")),
-      h("div", { class: "u-meta" }, h("span", { class: "ltr" }, x.id), h("span", {}, `${num(x.clients)} کاربر`), x.month ? h("span", {}, `این ماه ${size(x.month)}`) : null)),
+      h("div", { class: "u-meta" }, h("span", { class: "ltr" }, x.id), h("span", {}, `${num(x.clients)} کانفیگ`), x.month ? h("span", {}, `این ماه ${size(x.month)}`) : null)),
     x.on_credit && x.balance > 0
       ? h("div", { class: "srow-v bad" }, h("b", {}, `−${shortToman(x.balance)[0]}`), h("small", {}, shortToman(x.balance)[1]))
       : h("div", { class: "srow-v" }, h("b", {}, size(x.credit).split(" ")[0]), h("small", {}, `${size(x.credit).split(" ").slice(1).join(" ")} اعتبار`)));
@@ -313,7 +313,7 @@ function sellerSheet(x) {
   };
   const close = sheet(h("div", { class: "row between" }, h("h2", {}, x.name || x.id), h("span", { class: "ltr muted" }, x.id)),
     h("div", { class: "kv" }, h("span", {}, "اعتبار"), h("b", {}, size(x.credit), x.units ? ` · ${num(x.units)} واحد` : "")),
-    h("div", { class: "kv" }, h("span", {}, "کاربرها"), h("b", {}, num(x.clients))),
+    h("div", { class: "kv" }, h("span", {}, "کانفیگ‌ها"), h("b", {}, num(x.clients))),
     h("div", { class: "kv" }, h("span", {}, "مصرف"), h("b", {}, size(x.used || 0))),
     h("div", { class: "section-title" }, owner ? "تغییر اعتبار" : "انتقال اعتبار"),
     h("div", { class: "two" }, field("حجم (گیگ)", gb), field("واحد نامحدود", units)), note,
@@ -329,10 +329,10 @@ function sellerSheet(x) {
 // unused credit comes back to the reseller.
 function deleteSellerSheet(x) {
   const close = sheet(h("h2", {}, `«${x.name || x.id}» حذف شود؟`),
-    h("p", { class: "muted" }, `${num(x.clients || 0)} کاربرِ این زیرمجموعه هم حذف می‌شوند و کانفیگ‌هایشان دیگر کار نمی‌کند. اعتبار باقی‌مانده‌اش (${size(x.credit || 0)}${x.units ? ` و ${num(x.units)} واحد` : ""}) به اعتبار شما برمی‌گردد. این کار برگشت ندارد.`),
+    h("p", { class: "muted" }, `${num(x.clients || 0)} کانفیگِ این زیرمجموعه هم حذف می‌شوند و دیگر کار نمی‌کنند. اعتبار باقی‌مانده‌اش (${size(x.credit || 0)}${x.units ? ` و ${num(x.units)} واحد` : ""}) به اعتبار شما برمی‌گردد. این کار برگشت ندارد.`),
     h("div", { class: "row" },
       btn("بله، حذف", "danger", async () => {
-        try { const r = await api("POST", "m/sellers/delete", { id: x.id }); close(); haptic("success"); toast(`حذف شد${r.clients ? ` · ${num(r.clients)} کاربر` : ""}`); m2Reload(); }
+        try { const r = await api("POST", "m/sellers/delete", { id: x.id }); close(); haptic("success"); toast(`حذف شد${r.clients ? ` · ${num(r.clients)} کانفیگ` : ""}`); m2Reload(); }
         catch (e) { haptic("error"); toast(e.message); }
       }, "trash"),
       btn("انصراف", "", () => close())));
@@ -431,7 +431,7 @@ function plansView() {
   const out = [backHead("پلن‌ها و قیمت‌ها")];
   if (!d.edit) out.push(h("div", { class: "card small muted" }, "ساخت و ویرایش پلن برای شما فعال نیست؛ پلن‌ها را نمایندهٔ بالادست یا مدیر پنل تعیین می‌کند."));
   if (d.edit && d.floor && (d.floor.gb || d.floor.month)) out.push(h("div", { class: "card small muted" }, "قیمت پلن‌ها را خودتان می‌گذارید؛ کمترین قیمت را نمایندهٔ بالادست تعیین کرده: ",
-    d.floor.gb ? h("b", {}, `گیگی ${toman(d.floor.gb)} تومان`) : null, d.floor.gb && d.floor.month ? "، " : null, d.floor.month ? h("b", {}, `نامحدود ماهی ${toman(d.floor.month)} تومان برای هر کاربر`) : null, "."));
+    d.floor.gb ? h("b", {}, `گیگی ${toman(d.floor.gb)} تومان`) : null, d.floor.gb && d.floor.month ? "، " : null, d.floor.month ? h("b", {}, `نامحدود ماهی ${toman(d.floor.month)} تومان برای هر کانفیگ`) : null, "."));
   if (d.edit) out.push(btn("پلن جدید", "primary block big", () => planSheet({}), "plus"));
   if (!d.plans.length) out.push(h("div", { class: "card empty" }, h("p", {}, "هنوز پلنی ندارید. پلن‌ها در فروشگاه ربات و مینی‌اپ شما نشان داده می‌شوند."),
     d.edit ? btn("ساخت پلن‌های آماده", "", async () => {
@@ -600,12 +600,12 @@ function repsReportPart(r) {
   const t = r.total || {};
   const kpi = (label, v, cls) => h("div", { class: `kpi ${cls || ""}` }, h("b", {}, v), h("span", {}, label));
   const out = [h("div", { class: "section-title" }, "📊 نماینده‌ها"),
-    h("div", { class: "kpis four" }, kpi("کاربر فروخته", num(t.sales || 0)), kpi("حجم فروخته", size(t.sold || 0)),
+    h("div", { class: "kpis four" }, kpi("کانفیگ فروخته", num(t.sales || 0)), kpi("حجم فروخته", size(t.sold || 0)),
       kpi("پنل ویژه‌ها", `${num(t.panels || 0)} · ${toman(t.panel_toman || 0)}`), kpi("بدهی اعتباری‌ها", toman(r.owed || 0), r.owed ? "bad" : ""))];
   const sold = (r.rows || []).filter((x) => x.sales || x.sold || x.panels);
   if (sold.length) out.push(h("div", { class: "ulist" }, sold.slice(0, 30).map((x) => h("div", { class: "lrow" },
     h("div", {}, h("b", {}, x.name, x.special ? " ⭐" : "", x.credit ? " 💳" : ""),
-      h("div", { class: "muted small" }, `${num(x.sales)} کاربر${x.panels ? ` · ${num(x.panels)} پنل (${toman(x.panel_toman)} تومان، سهم شما ${toman(x.panel_cost)})` : ""}${x.shop_toman ? ` · فروشگاه ${toman(x.shop_toman)}` : ""}`)),
+      h("div", { class: "muted small" }, `${num(x.sales)} کانفیگ${x.panels ? ` · ${num(x.panels)} پنل (${toman(x.panel_toman)} تومان، سهم شما ${toman(x.panel_cost)})` : ""}${x.shop_toman ? ` · فروشگاه ${toman(x.shop_toman)}` : ""}`)),
     h("div", { class: "end" }, h("b", {}, size(x.sold)))))));
   else out.push(h("div", { class: "card empty" }, h("p", {}, "در این بازه نماینده‌ها فروشی نداشته‌اند.")));
   const neg = (r.rows || []).filter((x) => x.credit && x.balance > 0).sort((a, b) => b.balance - a.balance);
@@ -636,7 +636,7 @@ function resaleView() {
   if (d.owner) return ownerSaleView(d);
   if (!d.allowed) return [backHead("فروش پنل نمایندگی"), h("div", { class: "card" }, h("p", {}, "فروش پنل برای شما فعال نیست. اگر می‌خواهید نمایندهٔ ویژه شوید و پنل بفروشید، از مدیر پنل بخواهید."))];
   const v = d.view, st = d.stats || {}, out = [backHead("فروش پنل نمایندگی")];
-  if (v.locked) out.push(h("div", { class: "card alert bad" }, "⛔️ یک صورتحساب از مهلتش گذشته؛ تا پرداخت آن، فروش پنل و ساخت کاربر قفل است."));
+  if (v.locked) out.push(h("div", { class: "card alert bad" }, "⛔️ یک صورتحساب از مهلتش گذشته؛ تا پرداخت آن، فروش پنل و ساخت کانفیگ قفل است."));
   // One card: the wallet the sales are paid from, and how it went this month.
   const bills = (v.bills || []).filter((b) => b.status === "open");
   out.push(h("div", { class: "card salecard" },
@@ -659,7 +659,7 @@ function resaleView() {
   out.push(h("div", { class: "ulist" }, d.panels.map((x) => h("button", { class: `urow ${x.enabled ? "" : "off"}`, onclick: () => soldPanelSheet(x) },
     h("div", { class: "u-main" },
       h("div", { class: "u-top" }, h("b", { class: "ltr" }, x.login || x.id), x.enabled ? null : h("span", { class: "pill" }, "خاموش")),
-      h("div", { class: "u-meta" }, h("span", {}, `اعتبار ${size(x.credit)}، ${num(x.clients)} کاربر`), h("span", {}, `${toman(x.paid)} تومان`)))))));
+      h("div", { class: "u-meta" }, h("span", {}, `اعتبار ${size(x.credit)}، ${num(x.clients)} کانفیگ`), h("span", {}, `${toman(x.paid)} تومان`)))))));
   // Settings, folded: prices, banner, plans of the panels sold, capacity.
   const [onRow, onBox] = check("فروش پنل در ربات من (دکمهٔ «پنل نمایندگی» برای مشتری‌ها)", v.resale ? v.resale.enabled : true);
   const prices = {};
@@ -724,7 +724,7 @@ function sellPanelSheet(target) {
 function soldPanelSheet(x) {
   const close = sheet(h("div", { class: "row between" }, h("h2", { class: "ltr" }, x.login || x.id), x.enabled ? h("span", { class: "pill good" }, "فعال") : h("span", { class: "pill" }, "خاموش")),
     h("div", { class: "kv" }, h("span", {}, "اعتبار"), h("b", {}, size(x.credit))),
-    h("div", { class: "kv" }, h("span", {}, "کاربرها"), h("b", {}, `${num(x.clients)} (${num(x.active)} فعال)`)),
+    h("div", { class: "kv" }, h("span", {}, "کانفیگ‌ها"), h("b", {}, `${num(x.clients)} (${num(x.active)} فعال)`)),
     h("div", { class: "kv" }, h("span", {}, "فروخته در"), h("b", {}, x.sold ? date(x.sold) : "—")),
     h("div", { class: "kv" }, h("span", {}, "پرداختی خریدار / عمدهٔ شما"), h("b", {}, `${toman(x.paid)} / ${toman(x.cost)}`)),
     h("div", { class: "actions" },
@@ -836,8 +836,8 @@ function ownerSaleView(d) {
     const days = h("input", { type: "number", inputmode: "numeric", value: p.days || "", placeholder: "۰ = بی‌پایان" });
     const mc = h("input", { type: "number", inputmode: "numeric", value: p.max_clients || "", placeholder: "۰ = بی‌سقف" });
     trialBox.replaceChildren(h("div", { class: "section-title" }, "🎁 پنل نمایندگی تستی"),
-      h("div", { class: "card" }, tOn, h("div", { class: "two" }, field("اعتبار رایگان (گیگ)", gb), field("مدت (روز)", days)), field("سقف کاربر", mc),
-        h("p", { class: "muted small" }, `در حال اجرا: ${num(st.running || 0)} · تمام‌شده و قفل: ${num(st.frozen || 0)}. یک روز قبل از پایان به صاحب پنل خبر می‌دهیم؛ سر مهلت کاربرهایش خاموش و پنل قفل می‌شود و با اولین شارژ پولی دائمی می‌شود.`),
+      h("div", { class: "card" }, tOn, h("div", { class: "two" }, field("اعتبار رایگان (گیگ)", gb), field("مدت (روز)", days)), field("سقف کانفیگ", mc),
+        h("p", { class: "muted small" }, `در حال اجرا: ${num(st.running || 0)} · تمام‌شده و قفل: ${num(st.frozen || 0)}. یک روز قبل از پایان به صاحب پنل خبر می‌دهیم؛ سر مهلت کانفیگ‌هایش خاموش و پنل قفل می‌شود و با اولین شارژ پولی دائمی می‌شود.`),
         btn("ذخیرهٔ پنل تستی", "block", async () => {
           try { await api("POST", "m/reptrial", { on: tBox.checked, gb: +gb.value || 0, days: Math.round(+days.value || 0), max_clients: Math.round(+mc.value || 0) }); haptic("success"); toast("ذخیره شد"); }
           catch (e) { haptic("error"); toast(e.message); }
@@ -1002,8 +1002,8 @@ async function policySheet(x) {
   const n = (v) => h("input", { type: "number", inputmode: "numeric", value: v || "", placeholder: "۰ = بی‌سقف" });
   const mc = n(p.max_clients), md = n(p.max_days), mg = n(p.max_client_gb);
   const [uRow, u] = check("فروش نامحدود مجاز است", p.allow_unlimited);
-  const [dRow, dl] = check("حذف کاربر مجاز است", p.can_delete);
-  const [cRow, cr] = check("ساخت کاربر تازه بسته باشد", p.deny_create);
+  const [dRow, dl] = check("حذف کانفیگ مجاز است", p.can_delete);
+  const [cRow, cr] = check("ساخت کانفیگ تازه بسته باشد", p.deny_create);
   const [rRow, rn] = check("تمدید و افزودن حجم بسته باشد", p.deny_renew);
   const go = btn("ذخیره", "primary block big", async () => {
     go.disabled = true;
@@ -1013,8 +1013,8 @@ async function policySheet(x) {
       close(); haptic("success"); toast("ذخیره شد");
     } catch (e) { go.disabled = false; haptic("error"); toast(e.message); }
   }, "check");
-  const close = sheet(h("h2", {}, `محدودیت‌های ${x.name || x.id}`), field("حداکثر تعداد کاربر", mc),
-    h("div", { class: "two" }, field("حداکثر روز هر کاربر", md), field("حداکثر گیگ هر کاربر", mg)), uRow, dRow, cRow, rRow,
+  const close = sheet(h("h2", {}, `محدودیت‌های ${x.name || x.id}`), field("حداکثر تعداد کانفیگ", mc),
+    h("div", { class: "two" }, field("حداکثر روز هر کانفیگ", md), field("حداکثر گیگ هر کانفیگ", mg)), uRow, dRow, cRow, rRow,
     M.home.owner ? null : h("p", { class: "muted small" }, "از سقف‌های خودتان بیشتر نمی‌شود."), go);
 }
 
@@ -1068,7 +1068,7 @@ function customerSheet(c) {
 }
 
 // ---------- the bot's admins ----------
-const roleDesc = { manager: "مدیر: همهٔ کارها", sales: "فروش: ساخت، تمدید، سفارش‌ها، تیکت", support: "پشتیبانی: دیدن کاربرها و تیکت" };
+const roleDesc = { manager: "مدیر: همهٔ کارها", sales: "فروش: ساخت، تمدید، سفارش‌ها، تیکت", support: "پشتیبانی: دیدن کانفیگ‌ها و تیکت" };
 function adminsView() {
   const d = M2.admins;
   if (!d) return [backHead("ادمین‌های ربات"), spin()];
@@ -1106,7 +1106,7 @@ function saleView() {
     dom = h("select", {}, h("option", { value: "" }, `پیش‌فرض (${(d.default_domain || "").replace(/^https?:\/\//, "")})`),
       d.domains.map((x) => { const o = h("option", { value: x.url }, `${x.label || x.url.replace(/^https?:\/\//, "")}`); if (x.url === d.domain) o.selected = true; return o; }));
     out.push(h("div", { class: "section-title" }, "آدرس لینک ساب مشتری‌ها"),
-      h("div", { class: "card" }, dom, h("p", { class: "muted small" }, "با عوض کردن، لینک همهٔ کاربرهای شما همان لحظه با آدرس تازه ساخته می‌شود؛ لینک‌های قبلی هم کار می‌کنند.")));
+      h("div", { class: "card" }, dom, h("p", { class: "muted small" }, "با عوض کردن، لینک همهٔ کانفیگ‌های شما همان لحظه با آدرس تازه ساخته می‌شود؛ لینک‌های قبلی هم کار می‌کنند.")));
   }
   const ac = d.autoclean || {};
   const [acRow, acOn] = check("کانفیگ‌های تمام‌شده و بی‌مصرف خودکار پاک شوند", ac.on);
@@ -1127,7 +1127,7 @@ function saleView() {
   return out;
 }
 
-const permFa = { view: "دیدن کاربرها", link: "لینک و QR", new: "ساخت کاربر", renew: "تمدید و افزودن حجم", edit: "روشن/خاموش و ویرایش", delete: "حذف کاربر",
+const permFa = { view: "دیدن کانفیگ‌ها", link: "لینک و QR", new: "ساخت کانفیگ", renew: "تمدید و افزودن حجم", edit: "روشن/خاموش و ویرایش", delete: "حذف کانفیگ",
   orders: "تأیید پرداخت‌ها", credit: "اعتبار و شارژ", tickets: "تیکت‌ها", plans: "پلن‌ها و قیمت‌ها", cards: "کارت‌های پرداخت", settings: "تنظیمات ربات، مشتری‌ها، پیام همگانی",
   reports: "گزارش فروش", sellers: "زیرمجموعه‌ها و فروش پنل" };
 function permsSheet(a, all) {
@@ -1349,7 +1349,7 @@ function subPlansCard() {
     const gb = n(d.min_gb), mo = n(d.min_month);
     box.replaceChildren(box.firstChild, h("div", { class: "card" }, onRow,
       h("p", { class: "muted small" }, "زیرمجموعه از داخل مینی‌اپ خودش پلن می‌سازد و قیمت می‌گذارد، ولی ارزان‌تر از حداقلی که اینجا می‌گذارید نمی‌تواند بفروشد. خاموش باشد، فقط پلن‌هایی را می‌فروشد که شما برایش می‌سازید. (پنل‌هایی که می‌فروشید مستقل‌اند و همهٔ امکانات را خودشان دارند.)"),
-      h("div", { class: "two" }, field("حداقل قیمت هر گیگ (تومان)", gb), field("حداقل نامحدود، ماهی هر کاربر (تومان)", mo)),
+      h("div", { class: "two" }, field("حداقل قیمت هر گیگ (تومان)", gb), field("حداقل نامحدود، ماهی هر کانفیگ (تومان)", mo)),
       d.saved ? null : h("p", { class: "muted small" }, "هنوز ذخیره نکرده‌اید؛ عددها از ارزان‌ترین پلن خودتان آمده."),
       btn("ذخیره", "primary block", async () => {
         try { await api("POST", "m/subplans", { allow: on.checked, min_gb: Math.round(+gb.value || 0), min_month: Math.round(+mo.value || 0) }); haptic("success"); toast("ذخیره شد"); }

@@ -69,7 +69,7 @@ function manageView() {
   const more = typeof M2V === "object";
   const seg = h("div", { class: "seg", role: "tablist" },
     segBtn("dash", "داشبورد", "home"),
-    segBtn("users", "کاربرها", "users"),
+    segBtn("users", "کانفیگ‌ها", "users"),
     can("orders") ? segBtn("inbox", inboxN ? `صندوق (${num(inboxN)})` : "صندوق", "inbox") : null,
     more ? segBtn("more", M.home.tickets ? `بیشتر (${num(M.home.tickets)})` : "بیشتر", "grid", !["dash", "users", "inbox"].includes(M.view)) : null);
   const body = M.view === "users" ? usersView() : M.view === "inbox" ? inboxView() : more && M2V[M.view] ? M2V[M.view]() : dashView();
@@ -121,7 +121,7 @@ function dashView() {
     const when = !t.end ? "" : left < 86400 ? `${num(Math.max(1, Math.ceil(left / 3600)))} ساعت` : `${num(Math.ceil(left / 86400))} روز`;
     out.push(h("div", { class: `card trialbar ${t.frozen ? "bad" : left < 86400 && t.end ? "warn" : ""}` },
       h("div", {}, h("b", {}, t.frozen ? "⛔️ مهلت پنل تستی تمام شد" : `🎁 پنل تستی${when ? `، ${when} مانده` : ""}`),
-        h("p", { class: "muted small" }, t.frozen ? "کاربرها خاموش‌اند و ساخت و تمدید قفل است. با یک شارژ، همه‌چیز همان لحظه برمی‌گردد." : "با اولین شارژ، همین پنل با همهٔ کاربرهایش دائمی می‌شود.")),
+        h("p", { class: "muted small" }, t.frozen ? "کانفیگ‌ها خاموش‌اند و ساخت و تمدید قفل است. با یک شارژ، همه‌چیز همان لحظه برمی‌گردد." : "با اولین شارژ، همین پنل با همهٔ کانفیگ‌هایش دائمی می‌شود.")),
       can("credit") ? btn("شارژ و دائمی کردن", "primary", () => mSet("wallet"), "wallet") : null));
   }
   // The big card: what the panel has left (a reseller) or earned (the owner),
@@ -219,7 +219,7 @@ function dashView() {
   }
   out.push(h("div", { class: "kpis money two" },
     d.usage_billing // a usage panel sells by traffic: the month is what its users used from the credit
-      ? h("div", { class: "kpi" }, h("b", {}, size(mo.used || 0)), h("span", {}, `مصرف ماه از اعتبار · ${num(mo.new || 0)} کاربر جدید`))
+      ? h("div", { class: "kpi" }, h("b", {}, size(mo.used || 0)), h("span", {}, `مصرف ماه از اعتبار · ${num(mo.new || 0)} کانفیگ جدید`))
       : h("div", { class: "kpi" }, h("b", {}, size((mo.sold || 0) + (d.owner ? mo.used || 0 : 0))), h("span", {}, `فروش ماه · ${num(mo.sales || 0)} مورد${d.owner && mo.used ? ` · ${size(mo.used)} مصرفی` : ""}`)),
     h("div", { class: "kpi" }, h("b", {}, toman(mo.toman || 0)), h("span", {}, `درآمد ماه · ${num(mo.orders || 0)} سفارش`))));
   return out;
@@ -300,7 +300,7 @@ async function setMany(names, action, extra) {
 }
 
 function confirmDelete(names) {
-  const close = sheet(h("h2", {}, names.length > 1 ? `${num(names.length)} کاربر حذف شوند؟` : `«${names[0]}» حذف شود؟`),
+  const close = sheet(h("h2", {}, names.length > 1 ? `${num(names.length)} کانفیگ حذف شوند؟` : `«${names[0]}» حذف شود؟`),
     h("p", { class: "muted" }, "برای همیشه پاک می‌شود. حجم مصرف‌نشده طبق قوانین به اعتبارتان برمی‌گردد."),
     h("div", { class: "row" }, btn("بله، حذف", "danger", () => { close(); setMany(names, "delete"); }, "trash"), btn("انصراف", "", () => close())));
 }
@@ -351,7 +351,7 @@ function renameSheet(c) {
       close(); haptic("success"); toast("اسم عوض شد"); await mLoad();
     } catch (e) { go.disabled = false; haptic("error"); toast(e.message); }
   }, "check");
-  const close = sheet(h("h2", {}, "تغییر نام کاربر"),
+  const close = sheet(h("h2", {}, "تغییر نام کانفیگ"),
     h("p", { class: "muted small" }, "لینک ساب و کانفیگ‌های مشتری عوض نمی‌شوند و بدون کار اضافه کار می‌کنند."),
     h("label", { class: "field" }, h("span", {}, "اسم تازه (حروف کوچک انگلیسی، عدد و . _ -)"), v), go);
   setTimeout(() => v.focus(), 250);
@@ -368,11 +368,11 @@ function addSheet(names, c) {
   const gb = h("input", { type: "number", min: "0", step: "1", inputmode: "decimal", placeholder: unl ? "نامحدود" : "۰", disabled: unl ? "" : null });
   const days = h("input", { type: "number", min: "0", step: "1", inputmode: "numeric", placeholder: "۰" });
   const quick = (g, d) => h("button", { class: "chip", onclick: () => { if (!unl) gb.value = g || ""; days.value = d || ""; } }, [g ? `${num(g)} گیگ` : "", d ? `${num(d)} روز` : ""].filter(Boolean).join(" + "));
-  const go = btn(names.length > 1 ? `افزودن به ${num(names.length)} کاربر` : "افزودن", "primary block big", async () => {
+  const go = btn(names.length > 1 ? `افزودن به ${num(names.length)} کانفیگ` : "افزودن", "primary block big", async () => {
     go.disabled = true;
     try {
       const r = await api("POST", "m/add", { emails: names, gb: +gb.value || 0, days: Math.round(+days.value || 0) });
-      close(); haptic("success"); celebrate(`به ${num(r.done)} کاربر اضافه شد`); M.pick = null; await mLoad();
+      close(); haptic("success"); celebrate(`به ${num(r.done)} کانفیگ اضافه شد`); M.pick = null; await mLoad();
     } catch (e) { go.disabled = false; haptic("error"); toast(e.message); }
   }, "plus");
   const close = sheet(h("h2", {}, "افزودن حجم یا روز"),
@@ -440,7 +440,7 @@ async function quickCreate(pl) {
 function resultSheet(r) {
   celebrate(`${r.name} ساخته شد`);
   const share = () => { try { tg.openTelegramLink(`https://t.me/share/url?url=${encodeURIComponent(r.sub)}`); } catch { copy(r.sub); } };
-  sheet(h("h2", {}, "✅ کاربر آماده است"), h("p", { class: "muted ltr center" }, r.name),
+  sheet(h("h2", {}, "✅ کانفیگ آماده است"), h("p", { class: "muted ltr center" }, r.name),
     r.qr ? h("img", { class: "qr", src: r.qr, alt: "QR" }) : null,
     h("div", { class: "sublink ltr", onclick: () => copy(r.sub) }, r.sub),
     h("div", { class: "row" }, btn("کپی لینک", "primary", () => copy(r.sub), "copy"), btn("ارسال برای مشتری", "", share, "share")),
@@ -449,12 +449,12 @@ function resultSheet(r) {
 
 function renewSheet(names) {
   const pk = planPicker(true);
-  const go = btn(names.length > 1 ? `تمدید ${num(names.length)} کاربر` : "تمدید", "primary block big", async () => {
+  const go = btn(names.length > 1 ? `تمدید ${num(names.length)} کانفیگ` : "تمدید", "primary block big", async () => {
     go.disabled = true;
     try {
       const r = await api("POST", "m/renew", { ...pk.value(), emails: names });
       close(); haptic("success");
-      celebrate(`${num(r.done)} کاربر تمدید شد · از اعتبار ${size(r.charged)}${r.refund ? ` · برگشت ${size(r.refund)}` : ""}`);
+      celebrate(`${num(r.done)} کانفیگ تمدید شد · از اعتبار ${size(r.charged)}${r.refund ? ` · برگشت ${size(r.refund)}` : ""}`);
       M.pick = null; await mLoad();
     } catch (e) { go.disabled = false; haptic("error"); toast(e.message); }
   }, "renew");
