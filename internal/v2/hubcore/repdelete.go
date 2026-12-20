@@ -93,6 +93,7 @@ func (s *Store) DeleteRep(ctx context.Context, id string, withClients bool) (cli
 			`DELETE FROM legacy_clients WHERE rep_id=?`,
 			`DELETE FROM toman_wallet WHERE seller=?`,
 			`DELETE FROM toman_topups WHERE seller=?`,
+			`UPDATE rep_domains SET state='removing', error='' WHERE rep=?`, // its own domain comes off the subscription server
 		} {
 			if _, err := tx.ExecContext(ctx, q, r); err != nil {
 				return 0, err

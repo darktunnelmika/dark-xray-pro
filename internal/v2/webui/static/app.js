@@ -8316,6 +8316,60 @@ async function usageChart(c) {
     h("div", { class: "row small" }, h("strong", {}, t("totalLast30", { v: bytes(sum) })), legend()), barsSvg(days)));
 }
 
+// A reseller's own domain for its customers' links (repdomain.go): the
+// reseller points an A record at the subscription server and enters the
+// domain; the server checks it, gets a certificate, and only then do the
+// links use it. path is the brand card's, with /domain in place of /brand.
+function repDomainBox(path) {
+  const fa = lang === "fa";
+  const T = (a, b) => (fa ? a : b);
+  const box = h("div", { class: "card rd-box" }, h("p", { class: "small muted" }, "…"));
+  let timer = 0;
+  const when = (u) => new Intl.DateTimeFormat(fa ? "fa-IR-u-ca-persian" : "en-GB", { dateStyle: "medium" }).format(new Date(u * 1000));
+  const draw = (d) => {
+    clearTimeout(timer);
+    const err = h("div", { class: "error", role: "alert" });
+    const put = async (domain) => {
+      err.textContent = "";
+      try { draw(await api("PUT", path, { domain })); } catch (x) { err.textContent = x.message; }
+    };
+    const ip = d.edge_ip || T("(آی‌پی سرور ساب)", "(the subscription server's IP)");
+    const steps = h("ol", { class: "small rd-steps" },
+      h("li", {}, T("در DNS دامنه‌تان یک رکورد ", "In your domain's DNS, add an "), h("b", {}, "A"), T(" بسازید، مثلاً با نام ", " record, e.g. named "), h("code", { dir: "ltr" }, "sub"),
+        T(" که به این آی‌پی اشاره کند: ", " pointing to: "), h("code", { dir: "ltr", class: "rd-ip" }, ip)),
+      h("li", {}, T("اگر Cloudflare دارید، ابر نارنجی (Proxy) را خاموش کنید (DNS only). رکورد AAAA هم نگذارید.", "On Cloudflare, turn the orange cloud (proxy) off (DNS only). Add no AAAA record.")),
+      h("li", {}, T("دامنه را اینجا ثبت کنید. ظرف چند دقیقه بررسی می‌شود، گواهی SSL می‌گیرد و لینک‌های مشتری‌هایتان با آن ساخته می‌شود.", "Enter the domain here. Within a few minutes it is checked, gets an SSL certificate, and your customers' links use it.")));
+    const remove = h("button", { class: "ghost", type: "button", onclick: async () => {
+      if (await confirmAction(T(`دامنهٔ ${d.domain} حذف شود؟ لینک‌ها به آدرس پنل برمی‌گردند و لینک‌های قبلی هم کار می‌کنند.`, `Remove ${d.domain}? Links go back to the panel's address; old links keep working.`))) put("");
+    } }, T("حذف دامنه", "Remove domain"));
+    const head = h("h3", {}, "🌐 ", T("دامنهٔ اختصاصی لینک ساب", "Own domain for subscription links"));
+    if (!d.state) {
+      const inp = h("input", { dir: "ltr", placeholder: "sub.myshop.com", autocomplete: "off" });
+      fill(box, head, steps, h("div", { class: "row" }, inp, h("button", { class: "primary", type: "button", onclick: () => inp.value.trim() && put(inp.value) }, T("ثبت و بررسی", "Add and check"))), err);
+      return;
+    }
+    const dom = h("code", { dir: "ltr" }, d.domain);
+    const S = {
+      pending: ["", T("در حال بررسی…", "Checking…"), T("سرور ساب DNS را بررسی می‌کند و گواهی می‌گیرد؛ معمولاً کمتر از ۵ دقیقه. تا آن موقع لینک‌ها با آدرس قبلی ساخته می‌شوند.", "The subscription server checks the DNS and gets a certificate, usually within 5 minutes. Until then links keep the previous address.")],
+      active: ["good", T("فعال", "Active"), d.cert_until ? T(`لینک‌های مشتری‌ها با ${d.url} ساخته می‌شوند. گواهی تا ${when(d.cert_until)} و خودکار تمدید می‌شود.`, `Customers' links use ${d.url}. Certificate until ${when(d.cert_until)}, renewed automatically.`) : ""],
+      failed: ["bad", T("فعال نشد", "Not working"), T("لینک‌ها با آدرس پنل ساخته می‌شوند. مشکل را درست کنید و دوباره بررسی کنید.", "Links use the panel's address. Fix the problem and check again.")],
+      removing: ["", T("در حال حذف…", "Removing…"), ""],
+    }[d.state] || ["", d.state, ""];
+    fill(box, head,
+      h("div", { class: "row" }, dom, h("span", { class: `badge ${S[0]}` }, S[1]), h("span", { class: "spacer" }),
+        d.state === "failed" ? h("button", { class: "primary", type: "button", onclick: () => put(d.domain) }, T("بررسی دوباره", "Check again")) : null,
+        d.state !== "removing" ? remove : null),
+      d.error ? h("p", { class: "error" }, d.error) : null,
+      S[2] ? h("p", { class: "small muted" }, S[2]) : null,
+      d.state === "failed" || d.state === "pending" ? steps : null, err);
+    if (d.state === "pending" || d.state === "removing") {
+      timer = setTimeout(() => { if (box.isConnected) api("GET", path).then(draw).catch(() => {}); }, 15000);
+    }
+  };
+  api("GET", path).then(draw).catch((x) => fill(box, h("p", { class: "error" }, x.message)));
+  return box;
+}
+
 // A reseller's own subscription page and link address. path is
 // /api/v2/rep/brand for the reseller, /api/v2/admin/reps/<id>/brand for owners.
 function repBrandCard(path, repName) {
@@ -8367,7 +8421,8 @@ function repBrandCard(path, repName) {
       h("div", { class: "row" }, h("label", { class: "check" }, accentOn, h("span", {}, fa ? "رنگ برند" : "Brand colour")), accent),
       h("div", { class: "row" }, logoPrev, h("label", {}, h("span", {}, fa ? "لوگو (زیر ۱۵۰ کیلوبایت)" : "Logo (under 150 KB)"), logoIn),
         h("button", { type: "button", class: "ghost", onclick: () => { logo = ""; logoPrev.hidden = true; logoIn.value = ""; } }, fa ? "حذف لوگو" : "Remove logo")),
-      lab(fa ? "آدرس اختصاصی لینک‌ها (اختیاری)" : "Own link address (optional)", base,
+      repDomainBox(path.replace(/\/brand$/, "/domain")),
+      lab(fa ? "آدرس دستی لینک‌ها (پیشرفته، اختیاری)" : "Manual link address (advanced, optional)", base,
         fa ? "دامنهٔ خودتان را (مثلاً از طریق Cloudflare) به آدرس اشتراک هاب وصل کنید؛ لینک‌های مشتری‌ها با این آدرس ساخته می‌شوند و نام پنل اصلی دیده نمی‌شود." : "Point your own domain (e.g. through Cloudflare) at the HUB's subscription address; customers' links use it and the main panel's name never shows."),
       err, h("div", { class: "row" }, save));
   }).catch((x) => fill(card, h("p", { class: "error" }, x.message)));
@@ -8377,6 +8432,29 @@ function repBrandCard(path, repName) {
 // subDomainsCard: the subscription addresses (every one reaches the HUB's
 // subscription port), the default one for new links, and moving everyone off
 // a filtered address.
+// Every reseller's own domain and where it stands (repdomain.go).
+function repDomainsList() {
+  const fa = lang === "fa";
+  const T = (a, b) => (fa ? a : b);
+  const box = h("div", {});
+  api("GET", "/api/v2/admin/rep-domains").then((list) => {
+    if (!list.length) return;
+    const st = { pending: ["", T("در حال بررسی", "checking")], active: ["good", T("فعال", "active")], failed: ["bad", T("فعال نشد", "not working")], removing: ["", T("در حال حذف", "removing")] };
+    fill(box, h("h3", {}, T("دامنه‌های اختصاصی نماینده‌ها", "Resellers' own domains")),
+      h("p", { class: "small muted" }, T(`رکورد A این دامنه‌ها باید به ${list[0].edge_ip || "سرور ساب"} اشاره کند.`, `These domains' A records must point to ${list[0].edge_ip || "the subscription server"}.`)),
+      h("div", { class: "table-wrap" }, h("table", { class: "table" },
+        h("thead", {}, h("tr", {}, [T("نماینده", "Reseller"), T("دامنه", "Domain"), T("وضعیت", "State"), ""].map((x) => h("th", {}, x)))),
+        h("tbody", {}, list.map((d) => h("tr", {},
+          h("td", {}, h("a", { href: `#/repview?rep=${encodeURIComponent(d.rep)}` }, d.rep)),
+          h("td", { dir: "ltr" }, h("code", {}, d.domain)),
+          h("td", {}, h("span", { class: `badge ${(st[d.state] || [""])[0]}` }, (st[d.state] || ["", d.state])[1]), d.error ? h("div", { class: "small error" }, d.error) : null),
+          h("td", {}, d.state === "failed" ? h("button", { class: "ghost", type: "button", onclick: async () => {
+            await guarded(() => api("PUT", `/api/v2/admin/reps/${encodeURIComponent(d.rep)}/domain`, { domain: d.domain })); toast(T("دوباره بررسی می‌شود", "Checking again"));
+          } }, T("بررسی دوباره", "Check again")) : null)))))));
+  }).catch(() => {});
+  return box;
+}
+
 function subDomainsCard() {
   const fa = lang === "fa";
   const T = (a, b) => (fa ? a : b);
@@ -8424,6 +8502,7 @@ function subDomainsCard() {
         const domains = rows.filter((r) => r.url.value.trim()).map((r) => ({ url: r.url.value, label: r.label.value, default: r.def.checked, retired: r.ret.checked }));
         await guarded(() => api("PUT", "/api/v2/admin/sub-domains", { domains })); toast(t("saved")); load();
       } }, t("save"))),
+    repDomainsList(),
     h("h3", {}, T("آدرسی فیلتر شد؟", "An address got filtered?")),
     h("p", { class: "small muted" }, T("همهٔ نماینده‌هایی که روی آن آدرس‌اند (و پیش‌فرض، اگر همان باشد) به آدرس دیگر می‌روند و آدرس قبلی بازنشسته می‌شود. توکن لینک‌ها عوض نمی‌شود.",
       "Every reseller on that address (and the default, if it is that one) moves to another address, and the old one is retired. Link tokens do not change.")),

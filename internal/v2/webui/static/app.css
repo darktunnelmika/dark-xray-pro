@@ -1564,3 +1564,10 @@ fieldset.scopes legend { padding: 0 4px; font-size: 13px; }
 .gs-share > i { display: block; block-size: 100%; border-radius: 4px; background: var(--ion); }
 .gs-on { color: var(--good); font-weight: 700; }
 .gs-on::before { content: "●"; font-size: 9px; margin-inline-end: 5px; vertical-align: 2px; }
+
+/* A reseller's own domain (repdomain.go) */
+.rd-box { display: grid; gap: 10px; }
+.rd-box h3 { margin: 0; }
+.rd-box input { flex: 1; min-inline-size: 200px; }
+.rd-steps { margin: 0; padding-inline-start: 20px; display: grid; gap: 4px; }
+.rd-ip { font-weight: 700; }

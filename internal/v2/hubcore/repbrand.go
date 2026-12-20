@@ -128,6 +128,10 @@ func (s *Store) brandFor(ctx context.Context, email string) (SubSettings, string
 	set := s.SubSettings(ctx)
 	base := ""
 	chain := s.repChain(ctx, email)
+	nearest := ""
+	if len(chain) > 0 {
+		nearest = chain[0]
+	}
 	if len(chain) == 1 {
 		if _, ok := tenantOfRep(chain[0]); ok || s.soldByOf(ctx, chain[0]) != "" {
 			// A connected shop's customers, and those of a panel a reseller
@@ -173,6 +177,12 @@ func (s *Store) brandFor(ctx context.Context, email string) (SubSettings, string
 			set.Names[k] = v
 		}
 		pick(&base, b.BaseURL)
+	}
+	// The address as lists and QR codes have it (repBase): the nearest
+	// seller's working own domain or address first, so a page and its links
+	// never differ.
+	if b := s.repBase(ctx, nearest); b != "" {
+		base = b
 	}
 	return set, base
 }
@@ -272,6 +282,11 @@ func (s *Store) IsSubSeller(ctx context.Context, repID string) bool {
 func (s *Store) repBase(ctx context.Context, rep string) string {
 	base := ""
 	for i := 0; rep != "" && i < 4; i++ {
+		// A working own domain (repdomain.go) comes first; one that stopped
+		// working is not "active" and so falls back by itself.
+		if base == "" {
+			base = s.activeRepDomain(ctx, rep)
+		}
 		if base == "" {
 			base = s.RepBrand(ctx, rep).BaseURL
 		}
