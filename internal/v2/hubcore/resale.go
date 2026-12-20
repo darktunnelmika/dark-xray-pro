@@ -71,7 +71,11 @@ func (s *Store) ensureResaleSchema() error {
 			return err
 		}
 	}
-	return s.addColumn("rep_resale", "debt_cap", "INTEGER NOT NULL DEFAULT 0")
+	if err := s.addColumn("rep_resale", "debt_cap", "INTEGER NOT NULL DEFAULT 0"); err != nil {
+		return err
+	}
+	// The seller's own note on a panel it sold (who it is, what was agreed).
+	return s.addColumn("reps", "sold_note", "TEXT NOT NULL DEFAULT ''")
 }
 
 // Resale is one reseller's panel-sale setting. The owner decides Allowed,
@@ -780,6 +784,18 @@ type SoldPanel struct {
 	Cost    int64  `json:"cost"`    // all the reseller paid the owner for it
 	Login   string `json:"login"`
 	LastUse int64  `json:"last_use"`
+	Buyer   string `json:"buyer,omitempty"` // the buyer's name on the sale
+	Note    string `json:"note,omitempty"`  // the seller's own note
+	// Its limits now (0 = none) and the most the seller may give it: the
+	// package's (SoldPanelCeil). Fixed: the owner made the panel by hand,
+	// its limits are not the seller's to change.
+	MaxClients   int64 `json:"max_clients"`
+	MaxDays      int64 `json:"max_days"`
+	MaxClientGB  int64 `json:"max_client_gb"`
+	CeilClients  int64 `json:"ceil_clients"`
+	CeilDays     int64 `json:"ceil_days"`
+	CeilClientGB int64 `json:"ceil_client_gb"`
+	Fixed        bool  `json:"fixed,omitempty"`
 }
 
 // ResaleStats sums a reseller's (or, rep "", everyone's) panel sales.
@@ -842,6 +858,14 @@ GROUP BY o.rep_id HAVING SUM(o.kind='new')>0`, rep)
 		if l := s.RepLogins(ctx, r.ID); len(l) > 0 {
 			p.Login = l[0]
 		}
+		_ = s.ro.QueryRowContext(ctx, `SELECT sold_note FROM reps WHERE id=?`, r.ID).Scan(&p.Note)
+		_ = s.ro.QueryRowContext(ctx, `SELECT buyer_name FROM rep_orders WHERE rep_id=? AND kind='new' AND status='approved' ORDER BY id LIMIT 1`, r.ID).Scan(&p.Buyer)
+		p.MaxClients, p.MaxDays, p.MaxClientGB = r.Policy.MaxClients, r.Policy.MaxDays, r.Policy.MaxClientGB
+		if c, ok := s.SoldPanelCeil(ctx, r.ID); ok {
+			p.CeilClients, p.CeilDays, p.CeilClientGB = c.MaxClients, c.MaxDays, c.MaxClientGB
+		} else {
+			p.Fixed = true
+		}
 		st.Panels++
 		if p.Enabled {
 			st.Active++
@@ -853,6 +877,57 @@ GROUP BY o.rep_id HAVING SUM(o.kind='new')>0`, rep)
 	_ = s.ro.QueryRowContext(ctx, `SELECT COUNT(*),COALESCE(SUM(price),0),COALESCE(SUM(cost),0) FROM rep_orders WHERE seller=? AND status='approved' AND kind IN ('new','topup') AND decided_unix>=?`,
 		rep, jMonthStart(s.now().Unix())).Scan(&st.MonthSales, &st.MonthPaid, &st.MonthCost)
 	return out, st, nil
+}
+
+// SoldPanelCeil is the most a seller may give a panel it sold: the limits of
+// the package the panel was made from (0 = no ceiling). ok is false for a
+// panel that was not made from a package (the owner made it by hand and
+// named a seller for it): its limits stay the owner's.
+func (s *Store) SoldPanelCeil(ctx context.Context, id string) (RepPolicy, bool) {
+	o, err := scanRepOrder(s.ro.QueryRowContext(ctx, `SELECT `+repOrderCols+` FROM rep_orders WHERE rep_id=? AND kind='new' AND status='approved' ORDER BY id LIMIT 1`, id))
+	if err != nil {
+		return RepPolicy{}, false
+	}
+	return o.Terms.Policy(), true
+}
+
+// SetSoldPanelLimits changes how many configs a panel the reseller sold may
+// make, and the most days and GB of each (0 = no limit), never past the
+// package's own limits. Nothing else of the panel's settings changes.
+func (s *Store) SetSoldPanelLimits(ctx context.Context, rep, id string, maxClients, maxDays, maxClientGB int64) error {
+	if rep == "" || s.SellerOfPanel(ctx, id) != rep {
+		return ErrNotFound
+	}
+	if maxClients < 0 || maxDays < 0 || maxClientGB < 0 || maxClients > 1_000_000 || maxDays > 36500 || maxClientGB > 1_000_000 {
+		return ErrInvalid
+	}
+	ceil, ok := s.SoldPanelCeil(ctx, id)
+	if !ok {
+		return fmt.Errorf("%w: this panel's limits are the owner's", ErrPolicy)
+	}
+	over := func(v, c int64) bool { return c > 0 && (v == 0 || v > c) }
+	if over(maxClients, ceil.MaxClients) || over(maxDays, ceil.MaxDays) || over(maxClientGB, ceil.MaxClientGB) {
+		return fmt.Errorf("%w: a limit is above the package's", ErrPolicy)
+	}
+	p, err := s.RepPolicyOf(ctx, id)
+	if err != nil {
+		return err
+	}
+	p.MaxClients, p.MaxDays, p.MaxClientGB = maxClients, maxDays, maxClientGB
+	return s.SetRepPolicy(ctx, id, p)
+}
+
+// SetSoldPanelNote keeps the seller's own note on a panel it sold.
+func (s *Store) SetSoldPanelNote(ctx context.Context, rep, id, note string) error {
+	if rep == "" || s.SellerOfPanel(ctx, id) != rep {
+		return ErrNotFound
+	}
+	note = strings.TrimSpace(note)
+	if len([]rune(note)) > 200 {
+		return fmt.Errorf("%w: the note is too long", ErrInvalid)
+	}
+	_, err := s.db.ExecContext(ctx, `UPDATE reps SET sold_note=? WHERE id=?`, note, id)
+	return err
 }
 
 // SetSoldPanelEnabled switches one of the reseller's panels on or off.

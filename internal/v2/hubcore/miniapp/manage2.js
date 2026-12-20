@@ -673,8 +673,9 @@ function resaleView() {
   if (!d.panels.length) out.push(h("div", { class: "card empty" }, h("p", {}, "هنوز نماینده‌ای نساخته‌اید. با «ساخت نماینده» اولین پنل را بسازید.")));
   out.push(h("div", { class: "ulist" }, d.panels.map((x) => h("button", { class: `urow ${x.enabled ? "" : "off"}`, onclick: () => soldPanelSheet(x) },
     h("div", { class: "u-main" },
-      h("div", { class: "u-top" }, h("b", { class: "ltr" }, x.login || x.id), x.enabled ? null : h("span", { class: "pill" }, "خاموش")),
-      h("div", { class: "u-meta" }, h("span", {}, `اعتبار ${size(x.credit)}، ${num(x.clients)} کانفیگ`), h("span", {}, `${toman(x.paid)} تومان`)))))));
+      h("div", { class: "u-top" }, h("b", { class: "ltr" }, x.login || x.id), x.buyer ? h("span", { class: "muted small" }, x.buyer) : null, x.enabled ? null : h("span", { class: "pill" }, "خاموش")),
+      h("div", { class: "u-meta" }, h("span", {}, `اعتبار ${size(x.credit)}، ${num(x.clients)} کانفیگ`), h("span", {}, `${toman(x.paid)} تومان`)),
+      x.note ? h("div", { class: "u-note" }, x.note) : null)))));
   // Settings, folded: prices, banner, plans of the panels sold, capacity.
   const [onRow, onBox] = check("فروش پنل در ربات من (دکمهٔ «پنل نمایندگی» برای مشتری‌ها)", v.resale ? v.resale.enabled : true);
   const prices = {};
@@ -736,14 +737,49 @@ function sellPanelSheet(target) {
     target ? null : field("نام کاربری پنل (انگلیسی)", name), target ? null : field("خریدار", buyer), bill ? bill.el : null, go);
 }
 
+// soldLimitsText: the panel's three limits in one line.
+function soldLimitsText(x) {
+  const t = [x.max_clients ? `${num(x.max_clients)} کانفیگ` : "", x.max_days ? `هر کانفیگ تا ${num(x.max_days)} روز` : "", x.max_client_gb ? `تا ${num(x.max_client_gb)} گیگ` : ""].filter(Boolean);
+  return t.length ? t.join(" · ") : "بی‌سقف";
+}
+
+// soldLimitsSheet: how many configs a panel this reseller sold may make, the
+// most days and GB of each, and the reseller's own note on it. A limit never
+// goes past the package the panel was made from (ceil_*; 0 = free). A panel
+// the owner made by hand (fixed) keeps the owner's limits: only the note.
+function soldLimitsSheet(x) {
+  const n = (v, ceil) => h("input", { type: "number", inputmode: "numeric", min: "0", value: v || "", placeholder: ceil ? `حداکثر ${num(ceil)}` : "۰ = بی‌سقف" });
+  const mc = n(x.max_clients, x.ceil_clients), md = n(x.max_days, x.ceil_days), mg = n(x.max_client_gb, x.ceil_client_gb);
+  const note = h("textarea", { rows: "3", maxlength: "200", placeholder: "مثلاً: پسرعموی رضا، آخر هر ماه تسویه می‌کند" }, x.note || "");
+  const capped = x.ceil_clients || x.ceil_days || x.ceil_client_gb;
+  // An empty box where the package has a limit means that limit.
+  const val = (inp, ceil) => Math.round(+inp.value || 0) || ceil || 0;
+  const go = btn("ذخیره", "primary block big", async () => {
+    go.disabled = true;
+    try {
+      await api("POST", "m/resale/limits", { id: x.id, note: note.value, limits: !x.fixed, max_clients: val(mc, x.ceil_clients), max_days: val(md, x.ceil_days), max_client_gb: val(mg, x.ceil_client_gb) });
+      close(); haptic("success"); toast("ذخیره شد"); m2Reload();
+    } catch (e) { go.disabled = false; haptic("error"); toast(e.message); }
+  }, "check");
+  const close = sheet(h("h2", {}, "سقف‌ها و یادداشت"), h("p", { class: "muted small ltr" }, x.login || x.id),
+    x.fixed ? h("p", { class: "muted small" }, "سقف‌های این پنل را مدیر پنل گذاشته است و از اینجا عوض نمی‌شود.")
+      : [field("حداکثر تعداد کانفیگ", mc), h("div", { class: "two" }, field("حداکثر روز هر کانفیگ", md), field("حداکثر گیگ هر کانفیگ", mg)),
+        h("p", { class: "muted small" }, capped ? "از سقف بسته‌ای که این پنل با آن ساخته شده بیشتر نمی‌شود. کانفیگ‌های ساخته‌شده دست نمی‌خورند؛ سقف فقط جلوی ساخت بعدی را می‌گیرد." : "کانفیگ‌های ساخته‌شده دست نمی‌خورند؛ سقف فقط جلوی ساخت بعدی را می‌گیرد.")],
+    field("یادداشت شما (فقط خودتان می‌بینید)", note), go);
+}
+
 function soldPanelSheet(x) {
   const close = sheet(h("div", { class: "row between" }, h("h2", { class: "ltr" }, x.login || x.id), x.enabled ? h("span", { class: "pill good" }, "فعال") : h("span", { class: "pill" }, "خاموش")),
     h("div", { class: "kv" }, h("span", {}, "اعتبار"), h("b", {}, size(x.credit))),
     h("div", { class: "kv" }, h("span", {}, "کانفیگ‌ها"), h("b", {}, `${num(x.clients)} (${num(x.active)} فعال)`)),
     h("div", { class: "kv" }, h("span", {}, "فروخته در"), h("b", {}, x.sold ? date(x.sold) : "—")),
     h("div", { class: "kv" }, h("span", {}, "پرداختی خریدار / عمدهٔ شما"), h("b", {}, `${toman(x.paid)} / ${toman(x.cost)}`)),
+    x.buyer ? h("div", { class: "kv" }, h("span", {}, "خریدار"), h("b", {}, x.buyer)) : null,
+    h("div", { class: "kv" }, h("span", {}, "سقف‌ها"), h("b", {}, soldLimitsText(x))),
+    x.note ? h("p", { class: "u-note open" }, x.note) : null,
     h("div", { class: "actions" },
       btn("شارژ پنل", "primary", () => { close(); sellPanelSheet(x.id); }, "plus"),
+      btn("سقف‌ها و یادداشت", "", () => { close(); soldLimitsSheet(x); }, "pen"),
       btn(x.enabled ? "خاموش" : "روشن", "", async () => {
         try { await api("POST", "m/resale/panel", { id: x.id, on: !x.enabled }); close(); toast("انجام شد"); m2Reload(); } catch (e) { toast(e.message); }
       }, "power"),

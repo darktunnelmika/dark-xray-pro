@@ -275,6 +275,42 @@ func registerMiniAdmin3(mux *http.ServeMux, s *Store,
 		}
 		reply(w, map[string]string{"username": user, "password": pass}, nil)
 	})
+	// The limits and the seller's note of a panel this reseller sold.
+	mux.HandleFunc("POST /app/api/m/resale/limits", func(w http.ResponseWriter, r *http.Request) {
+		m, okm := mgr(w, r)
+		if !okm || deny(w, m, "sellers") || !resaleRep(w, r, m) {
+			return
+		}
+		var in struct {
+			ID          string  `json:"id"`
+			Note        *string `json:"note"`
+			Limits      bool    `json:"limits"` // change the three limits too
+			MaxClients  int64   `json:"max_clients"`
+			MaxDays     int64   `json:"max_days"`
+			MaxClientGB int64   `json:"max_client_gb"`
+		}
+		if !read(w, r, &in) {
+			return
+		}
+		ctx := r.Context()
+		if !s.SoldPanelOf(ctx, m.Seller, in.ID) {
+			miniErr(w, ErrNotFound)
+			return
+		}
+		if in.Limits {
+			if err := s.SetSoldPanelLimits(ctx, m.Seller, in.ID, in.MaxClients, in.MaxDays, in.MaxClientGB); err != nil {
+				miniErr(w, err)
+				return
+			}
+		}
+		if in.Note != nil {
+			if err := s.SetSoldPanelNote(ctx, m.Seller, in.ID, *in.Note); err != nil {
+				miniErr(w, err)
+				return
+			}
+		}
+		ok(w, nil)
+	})
 	// The brand of a panel this reseller sold, set up for its buyer.
 	mux.HandleFunc("GET /app/api/m/resale/brand", func(w http.ResponseWriter, r *http.Request) {
 		m, okm := mgr(w, r)

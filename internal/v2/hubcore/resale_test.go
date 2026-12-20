@@ -425,3 +425,86 @@ func TestResaleWhyOff(t *testing.T) {
 		t.Fatal("the main panel is not a reseller")
 	}
 }
+
+// A special reseller changes the limits of a panel it sold, inside the
+// package's own limits, and keeps a note on it.
+func TestSoldPanelLimitsAndNote(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "v2.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx := context.Background()
+	_, _ = s.CreateNode(ctx, "n1", "N")
+	_ = s.PutInbound(ctx, "in1", "n1", []byte(`{"protocol":"vless","port":443,"settings":{}}`), true)
+	if err := s.PutRepSale(ctx, RepSale{Packages: []RepPackage{{ID: "tb", GB: 1024, Price: 2_500_000, Inbounds: []string{"in1"}, MaxClients: 50, CanDelete: true}}, WholesaleTB: 1_000_000}); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.PutRep(ctx, Rep{ID: "ali", Name: "Ali", Enabled: true})
+	_ = s.PutRep(ctx, Rep{ID: "sara", Name: "Sara", Enabled: true})
+	_ = s.PutResaleOwner(ctx, "ali", true, false, 0)
+	_ = s.PutResaleOwner(ctx, "sara", true, false, 0)
+	_, _, _ = s.RepWalletAdjust(ctx, "owner", "ali", 3_000_000, "")
+	if _, err := s.SellPanel(ctx, "ali", "ali", "", "shop-x", "Shop X", "tb"); err != nil {
+		t.Fatal(err)
+	}
+	find := func() SoldPanel {
+		t.Helper()
+		list, _, err := s.SoldPanels(ctx, "ali")
+		if err != nil || len(list) != 1 {
+			t.Fatal("sold panels", list, err)
+		}
+		return list[0]
+	}
+	if p := find(); p.MaxClients != 50 || p.CeilClients != 50 || p.CeilDays != 0 || p.Fixed || p.Buyer != "Shop X" {
+		t.Fatalf("the package's limits are the panel's and its ceiling: %+v", p)
+	}
+	// Tighter is fine; a free limit where the package has none is fine.
+	if err := s.SetSoldPanelLimits(ctx, "ali", "shop-x", 20, 90, 100); err != nil {
+		t.Fatal(err)
+	}
+	pol, _ := s.RepPolicyOf(ctx, "shop-x")
+	if pol.MaxClients != 20 || pol.MaxDays != 90 || pol.MaxClientGB != 100 || !pol.CanDelete || len(pol.Inbounds) != 1 {
+		t.Fatalf("only the three limits change: %+v", pol)
+	}
+	// Past the package, or no limit where the package has one: refused.
+	for _, n := range []int64{51, 0} {
+		if err := s.SetSoldPanelLimits(ctx, "ali", "shop-x", n, 0, 0); !errors.Is(err, ErrPolicy) {
+			t.Fatal("above the package", n, err)
+		}
+	}
+	if err := s.SetSoldPanelLimits(ctx, "ali", "shop-x", 50, 0, 0); err != nil {
+		t.Fatal("back to the package's own", err)
+	}
+	if err := s.SetSoldPanelLimits(ctx, "ali", "shop-x", -1, 0, 0); !errors.Is(err, ErrInvalid) {
+		t.Fatal("negative", err)
+	}
+	// Someone else's panel, and its own panel, are not its to change.
+	if err := s.SetSoldPanelLimits(ctx, "sara", "shop-x", 10, 0, 0); !errors.Is(err, ErrNotFound) {
+		t.Fatal("another seller", err)
+	}
+	if err := s.SetSoldPanelNote(ctx, "sara", "shop-x", "x"); !errors.Is(err, ErrNotFound) {
+		t.Fatal("another seller's note", err)
+	}
+	if err := s.SetSoldPanelNote(ctx, "ali", "shop-x", "  پسرعمهٔ رضا، ماهانه تسویه  "); err != nil || find().Note != "پسرعمهٔ رضا، ماهانه تسویه" {
+		t.Fatal("note", err, find().Note)
+	}
+	if err := s.SetSoldPanelNote(ctx, "ali", "shop-x", strings.Repeat("ن", 201)); !errors.Is(err, ErrInvalid) {
+		t.Fatal("a long note", err)
+	}
+	// A panel the owner made by hand and named ali the seller of: its
+	// limits are the owner's.
+	_ = s.PutRep(ctx, Rep{ID: "hand", Name: "Hand", Enabled: true})
+	if _, err := s.db.ExecContext(ctx, `UPDATE reps SET sold_by='ali' WHERE id='hand'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := s.SoldPanelCeil(ctx, "hand"); ok {
+		t.Fatal("no package behind it")
+	}
+	if err := s.SetSoldPanelLimits(ctx, "ali", "hand", 5, 0, 0); !errors.Is(err, ErrPolicy) {
+		t.Fatal("the owner's limits", err)
+	}
+	if err := s.SetSoldPanelNote(ctx, "ali", "hand", "ok"); err != nil {
+		t.Fatal("a note is still its own", err)
+	}
+}

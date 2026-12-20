@@ -257,6 +257,10 @@ func miniFa(err error) (string, int) {
 		return "رنگ باید مثل #2de2e6 باشد.", http.StatusBadRequest
 	case strings.Contains(msg, "at most 1000 characters"), strings.Contains(msg, "too long"):
 		return "متن خیلی بلند است.", http.StatusBadRequest
+	case strings.Contains(msg, "a limit is above the package's"):
+		return "سقف نمی‌تواند از سقف بسته‌ای که این پنل با آن ساخته شده بیشتر (یا بی‌سقف) باشد.", http.StatusBadRequest
+	case strings.Contains(msg, "limits are the owner's"):
+		return "سقف‌های این پنل را مدیر پنل گذاشته است و از اینجا عوض نمی‌شود.", http.StatusBadRequest
 	case strings.Contains(msg, "below the wholesale price"):
 		return "قیمت فروش نمی‌تواند کمتر از قیمت عمده باشد.", http.StatusBadRequest
 	case strings.Contains(msg, "already decided"):
