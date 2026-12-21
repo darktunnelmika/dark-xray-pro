@@ -119,6 +119,20 @@ INSERT OR IGNORE INTO config_gen(id,n) VALUES(1,0);`); err != nil {
 	trigger("settings", "INSERT", "NEW.key IN ("+keys+")")
 	trigger("settings", "UPDATE", "NEW.key IN ("+keys+") OR OLD.key IN ("+keys+")")
 	trigger("settings", "DELETE", "OLD.key IN ("+keys+")")
+	// limits_gen counts what changes a client's limits but not a config
+	// (limitscache.go): switched on or off, renewed, a new volume or term.
+	if _, err := tx.Exec(`CREATE TABLE IF NOT EXISTS limits_gen (id INTEGER PRIMARY KEY CHECK (id=1), n INTEGER NOT NULL);
+INSERT OR IGNORE INTO limits_gen(id,n) VALUES(1,0);
+DROP TRIGGER IF EXISTS limgen_clients; DROP TRIGGER IF EXISTS limgen_resets;`); err != nil {
+		return err
+	}
+	const limBump = ` BEGIN UPDATE limits_gen SET n=n+1 WHERE id=1; END`
+	stmts = append(stmts, `CREATE TRIGGER limgen_clients AFTER UPDATE ON clients WHEN OLD.enabled IS NOT NEW.enabled OR OLD.volume_bytes IS NOT NEW.volume_bytes
+OR OLD.expires_unix IS NOT NEW.expires_unix OR OLD.duration_seconds IS NOT NEW.duration_seconds OR OLD.max_ips IS NOT NEW.max_ips
+OR OLD.daily_cap_bytes IS NOT NEW.daily_cap_bytes OR OLD.start_by_unix IS NOT NEW.start_by_unix`+limBump)
+	if have("usage_resets") {
+		stmts = append(stmts, `CREATE TRIGGER limgen_resets AFTER INSERT ON usage_resets`+limBump)
+	}
 	for _, q := range stmts {
 		if _, err := tx.Exec(q); err != nil {
 			return fmt.Errorf("%s: %w", q, err)

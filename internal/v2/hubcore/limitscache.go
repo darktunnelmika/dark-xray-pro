@@ -21,10 +21,12 @@ import (
 // limits are never looser than a fresh read; at worst it counts a batch twice
 // for a few seconds, as a fresh read already could. A node forgets the
 // batches up to the number it was given, so it never gets a smaller number
-// than before: such a poll reads afresh. A node's own next poll also reads
-// afresh, so with a single node nothing is shared.
+// than before: such a poll reads afresh. The node that read the list shares
+// it too, so one read serves every poll for limitsMaxAge: a client switched
+// off or renewed reaches the nodes within that, a new one at once
+// (config_gen).
 
-const limitsMaxAge = PollSeconds * time.Second
+const limitsMaxAge = 3 * PollSeconds * time.Second
 
 type limitsCache struct {
 	mu      sync.Mutex
@@ -42,6 +44,12 @@ type limitsCache struct {
 // they include, a list another node's poll just read when it fits.
 func (s *Store) nodeLimits(ctx context.Context, nodeID string) ([]wire.UserLimit, int64, error) {
 	gen := s.configGen(ctx)
+	var lgen int64
+	if gen >= 0 && s.ro.QueryRowContext(ctx, `SELECT n FROM limits_gen WHERE id=1`).Scan(&lgen) == nil {
+		gen = gen<<32 | lgen&0xffffffff // a change to either reads afresh
+	} else {
+		gen = -1
+	}
 	mine, err := s.nodeClientNames(ctx, nodeID)
 	if err != nil {
 		return nil, 0, err
@@ -58,7 +66,7 @@ func (s *Store) nodeLimits(ctx context.Context, nodeID string) ([]wire.UserLimit
 	now := s.now()
 	c := &s.limitsC
 	c.mu.Lock()
-	if sent, known := c.sent[nodeID]; known && gen >= 0 && c.users != nil && c.by != nodeID && c.gen == gen &&
+	if sent, known := c.sent[nodeID]; known && gen >= 0 && c.users != nil && c.gen == gen &&
 		!now.Before(c.at) && now.Sub(c.at) < limitsMaxAge {
 		if seq, ok := c.applied[nodeID]; ok && seq >= sent {
 			all := c.users

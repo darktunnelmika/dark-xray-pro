@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -82,6 +83,12 @@ func (s *Store) TenantBulkLinks(ctx context.Context, tenant string, names []stri
 			found[tc.Name] = tc
 		}
 	}
+	// A shop syncs all its clients' links in pages of tenantLinksMax: each
+	// client's links are kept while nothing they are made of changed.
+	ver, _ := s.TenantLinksVersion(ctx, tenant)
+	if ver != "" {
+		ver += "@" + strconv.FormatInt(s.configGen(ctx), 10)
+	}
 	out := make([]TenantLinksItem, 0, len(names))
 	for _, n := range names {
 		tc, ok := found[n]
@@ -89,7 +96,7 @@ func (s *Store) TenantBulkLinks(ctx context.Context, tenant string, names []stri
 			out = append(out, TenantLinksItem{Name: n, Error: "not_found", Links: []ClientLink{}})
 			continue
 		}
-		links, err := s.ClientLinks(ctx, tenantEmail(tenant, n))
+		links, err := s.tenantClientLinks(ctx, tenant, ver, tenantEmail(tenant, n))
 		if err != nil {
 			out = append(out, TenantLinksItem{Name: n, Error: err.Error(), Links: []ClientLink{}})
 			continue
@@ -190,4 +197,46 @@ func (s *Store) tenantLinksVersion(ctx context.Context, tenant string) (string, 
 	put(s.TenantBrand(ctx, tenant))
 	put(s.Routing(ctx).ClientIranDirect)
 	return hex.EncodeToString(h.Sum(nil))[:16], nil
+}
+
+// tenantLinksCache keeps shop clients' links by the shop's links_version and
+// config_gen (a client's own name, keys or inbounds), for tenantLinksTTL.
+type tenantLinksCache struct {
+	mu sync.Mutex
+	m  map[string]tenantLinksEntry
+}
+
+type tenantLinksEntry struct {
+	ver   string
+	at    time.Time
+	links []ClientLink
+}
+
+// tenantLinksTTL bounds how long the order of a client's addresses (ranked
+// by node health) may lag; what the links say follows the version.
+const tenantLinksTTL = 10 * time.Minute
+
+func (s *Store) tenantClientLinks(ctx context.Context, tenant, ver, email string) ([]ClientLink, error) {
+	if ver == "" {
+		return s.ClientLinks(ctx, email)
+	}
+	now := s.now()
+	c := &s.tlinks
+	c.mu.Lock()
+	if e, ok := c.m[email]; ok && e.ver == ver && !now.Before(e.at) && now.Sub(e.at) < tenantLinksTTL {
+		c.mu.Unlock()
+		return append([]ClientLink(nil), e.links...), nil
+	}
+	c.mu.Unlock()
+	links, err := s.ClientLinks(ctx, email)
+	if err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	if c.m == nil || len(c.m) > 100000 {
+		c.m = map[string]tenantLinksEntry{}
+	}
+	c.m[email] = tenantLinksEntry{ver: ver, at: now, links: links}
+	c.mu.Unlock()
+	return append([]ClientLink(nil), links...), nil
 }

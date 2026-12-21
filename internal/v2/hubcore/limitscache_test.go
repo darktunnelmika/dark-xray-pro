@@ -108,11 +108,16 @@ func TestNodesShareLimitsSafely(t *testing.T) {
 		t.Fatal("carol's limit")
 	}
 
-	// A single node never shares with itself: every poll reads.
+	// The node that read a list shares it too, until it is limitsMaxAge old.
 	s.TakeLimitsStats()
-	for i := 0; i < 3; i++ {
+	*now = now.Add(limitsMaxAge)
+	poll("de-2")
+	for i := 0; i < 2; i++ {
 		*now = now.Add(time.Second)
 		poll("de-2")
 	}
-	stats("one node polling alone", 3, 0)
+	stats("one node polling alone", 1, 2)
+	*now = now.Add(limitsMaxAge)
+	poll("de-2")
+	stats("an old list", 1, 0)
 }
