@@ -165,6 +165,19 @@ func (g *loginGuard) list(now time.Time) []Lockout {
 	return out
 }
 
+// forget lifts the locks and counters of one login from every address (its
+// password was just set). An address's own counter stays.
+func (g *loginGuard) forget(user string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	p := "u:" + strings.ToLower(user) + "|"
+	for k := range g.m {
+		if strings.HasPrefix(k, p) {
+			delete(g.m, k)
+		}
+	}
+}
+
 // unlock lifts every lock of an address ("" = all).
 func (g *loginGuard) unlock(ip string) int {
 	g.mu.Lock()

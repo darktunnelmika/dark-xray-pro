@@ -56,6 +56,22 @@ func TestLoginLockout(t *testing.T) {
 	if len(locks) == 0 || locks[0].IP != "6.6.6.6" {
 		t.Fatal(locks)
 	}
+	// A new password lifts the login's lock: the guesses were for the old one.
+	if err := s.SetAdmin(ctx, "boss", "a brand new password"); err != nil {
+		t.Fatal(err)
+	}
+	if c := try("6.6.6.6", "a brand new password"); c != 200 {
+		t.Fatal("a reset password must work at once", c)
+	}
+	for i := 0; i < 5; i++ {
+		try("6.6.6.6", "nope")
+	}
+	if err := s.SetAdmin(ctx, "boss", "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 5; i++ {
+		try("6.6.6.6", "nope")
+	}
 	if n := s.logins.unlock("6.6.6.6"); n == 0 {
 		t.Fatal("unlock")
 	}

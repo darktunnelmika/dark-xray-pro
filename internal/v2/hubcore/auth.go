@@ -57,8 +57,11 @@ func (s *Store) SetAdmin(ctx context.Context, user, pass string) error {
 	_, err = s.db.ExecContext(ctx, `INSERT INTO admins(username,pass_hash,created_unix) VALUES(?,?,?)
 ON CONFLICT(username) DO UPDATE SET pass_hash=excluded.pass_hash`, user, string(h), s.now().Unix())
 	if err == nil {
-		// A password reset ends every existing session of that login.
+		// A password reset ends every existing session of that login, and
+		// lifts its lock-out: the wrong passwords were for the old one, and a
+		// reseller given a new password could not sign in for 15 minutes.
 		_, err = s.db.ExecContext(ctx, `DELETE FROM sessions WHERE username=?`, user)
+		s.logins.forget(user)
 	}
 	return err
 }
