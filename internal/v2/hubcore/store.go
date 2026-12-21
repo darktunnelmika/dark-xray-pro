@@ -382,6 +382,10 @@ func Open(path string) (*Store, error) {
 		st.Close()
 		return nil, err
 	}
+	if err := st.ensureRepGrowthSchema(); err != nil {
+		st.Close()
+		return nil, err
+	}
 	if err := st.ensurePlanSchema(); err != nil {
 		st.Close()
 		return nil, err

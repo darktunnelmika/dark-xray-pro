@@ -24,6 +24,9 @@ func (b *Bot) repAlerts(ctx context.Context) {
 			b.repAlertsFor(ctx, r.ID)
 		}
 	}
+	if drops := b.Store.DueGrowthDrops(ctx); len(drops) > 0 {
+		b.notify(ctx, "reps", growthDropText(drops), nil)
+	}
 	for _, l := range b.Store.DueLowCredit(ctx, "owner", "") {
 		b.notify(ctx, "reps", notice("⚠️ اعتبار نماینده کم شده", fact("💼", "نماینده", "<b>"+esc(firstNonEmpty(l.Name, l.RepID))+"</b>"),
 			fact("📦", "مانده", "<b>"+sizeShort(l.Credit)+"</b>"), fact("🔔", "حد هشدار", sizeShort(l.Limit))), nil)
@@ -119,4 +122,15 @@ func (b *Bot) repNotice(ctx context.Context, rep string, chats []int64, msg stri
 	for _, c := range chats {
 		b.send(ctx, c, msg, nil)
 	}
+}
+
+// growthDropText tells the owner which resellers made far fewer new clients
+// this week than the week before (hubcore.DueGrowthDrops).
+func growthDropText(drops []hubcore.GrowthDrop) string {
+	t := "📉 <b>افت کاربر جدید نماینده‌ها</b>\n<i>۷ روز اخیر در برابر ۷ روز قبلش</i>\n"
+	for _, d := range drops {
+		pct := 100 - d.Last7*100/d.Prev7
+		t += fmt.Sprintf("\n• <b>%s</b>: %s کاربر جدید (هفتهٔ قبل %s؛ <b>%s٪ کمتر</b>)", esc(firstNonEmpty(d.Name, d.Rep)), faInt(int64(d.Last7)), faInt(int64(d.Prev7)), faInt(int64(pct)))
+	}
+	return t + "\n\nجزئیات در پنل: نماینده‌ها ← آمار ← رشد کاربر."
 }

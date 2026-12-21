@@ -53,6 +53,9 @@ func (s *Store) RunRepOnline(ctx context.Context) {
 		if err := s.SampleRepOnline(ctx); err != nil && ctx.Err() == nil {
 			log.Printf("resellers online: %v", err)
 		}
+		if s.now().Unix()%3600 < 300 {
+			s.pruneGrowth(ctx)
+		}
 		select {
 		case <-ctx.Done():
 			return
@@ -116,6 +119,7 @@ type GroupStats struct {
 	Nodes  []GroupNode    `json:"nodes"`  // the last 30 days per server, most first
 	Online []GroupOnline  `json:"online"` // per hour, the last 30 days, oldest first
 	Reps   []GroupRepStat `json:"reps"`   // most used this month first
+	Growth GroupGrowth    `json:"growth"` // new, deleted and renewed clients (growth.go)
 }
 
 type GroupTotals struct {
@@ -158,19 +162,20 @@ type GroupOnline struct {
 }
 
 type GroupRepStat struct {
-	ID       string  `json:"id"`
-	Name     string  `json:"name"`
-	Under    string  `json:"under,omitempty"` // the reseller it sits under
-	Clients  int     `json:"clients"`
-	Active   int     `json:"active"`
-	Online   int     `json:"online"`
-	Expiring int     `json:"expiring"`
-	Today    int64   `json:"today"`
-	Week     int64   `json:"week"`
-	Month    int64   `json:"month"`
-	Days     []int64 `json:"days"`   // as GroupStats.Days
-	Weeks    []int64 `json:"weeks"`  // as GroupStats.Weeks
-	Months   []int64 `json:"months"` // as GroupStats.Months
+	ID       string    `json:"id"`
+	Name     string    `json:"name"`
+	Under    string    `json:"under,omitempty"` // the reseller it sits under
+	Clients  int       `json:"clients"`
+	Active   int       `json:"active"`
+	Online   int       `json:"online"`
+	Expiring int       `json:"expiring"`
+	Today    int64     `json:"today"`
+	Week     int64     `json:"week"`
+	Month    int64     `json:"month"`
+	Days     []int64   `json:"days"`   // as GroupStats.Days
+	Weeks    []int64   `json:"weeks"`  // as GroupStats.Weeks
+	Months   []int64   `json:"months"` // as GroupStats.Months
+	Growth   RepGrowth `json:"growth"`
 }
 
 // groupTab is the resellers page's tab of a reseller listed on its own.
@@ -492,6 +497,9 @@ func (s *Store) groupStats(ctx context.Context, group string) (GroupStats, error
 		rows.Close()
 	}
 	_ = s.ro.QueryRowContext(ctx, `SELECT COUNT(*) FROM clients WHERE rep_id IN `+in+` AND created_unix>=?`, args(monthFrom)...).Scan(&v.Totals.NewMonth)
+	if err := s.groupGrowth(ctx, &v, idx, in, args); err != nil {
+		return v, err
+	}
 
 	// Online per hour: every sampled hour, zero where nobody was online.
 	since := now/3600*3600 - 30*86400

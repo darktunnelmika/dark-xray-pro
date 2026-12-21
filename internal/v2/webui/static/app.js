@@ -7890,6 +7890,66 @@ async function viewGroupStats() {
   const useCard = h("section", { class: "card gs-card" },
     h("div", { class: "gs-head" }, h("h2", {}, "📈 ", T("مصرف", "Usage")), useChips), useFacts, useBox, useLeg);
 
+  // ---- client growth (growth.go): new by reseller, deleted and renewed ----
+  const gr = v.growth || null;
+  let growthCard = null;
+  if (gr && (gr.days || []).length) {
+    const cdelta = (now, before, what) => {
+      if (!before) return null;
+      const p = Math.round(((now - before) / before) * 100), up = p >= 0;
+      return h("span", { class: `gs-delta ${p === 0 ? "" : up ? "up" : "down"}`, title: `${what}: ${fmtNum(before)}` }, up ? "▲" : "▼", ` ${fmtNum(Math.abs(p))}%`);
+    };
+    const GV = {
+      day: { name: T("روزانه", "Daily"), pts: gr.days, keys: v.days, of: (r) => (r.growth && r.growth.new) || [], x: (p) => dayLabel(p.key), tip: (p) => dayLong(p.key) },
+      week: { name: T("هفتگی", "Weekly"), pts: gr.weeks, keys: v.weeks, x: (p) => dayLabel(p.key), tip: (p) => T(`هفتهٔ ${dayLong(p.key)}`, `Week of ${dayLong(p.key)}`) },
+      month: { name: T("ماهانه", "Monthly"), pts: gr.months, keys: v.months, x: monthShort, tip: monthLong },
+    };
+    let gview = load("gsGrow", "day");
+    if (!GV[gview]) gview = "day";
+    const gBox = h("div", {}), gLeg = h("div", {}), gChips = h("div", { class: "chips gs-chips" });
+    const net = gr.new30 - gr.del30;
+    const growPct = gr.total30 ? Math.round(((gr.total - gr.total30) / gr.total30) * 100) : null;
+    const rate = gr.renew30 + gr.ended30 ? Math.round((gr.renew30 / (gr.renew30 + gr.ended30)) * 100) : null;
+    const fact = (k, val, extra, sub) => h("div", {}, h("span", { class: "muted" }, k), h("b", {}, val, extra ? " " : "", extra || null), sub ? h("small", { class: "muted" }, sub) : null);
+    const since = gr.since ? new Intl.DateTimeFormat(fa ? "fa-IR-u-ca-persian" : "en-GB", { dateStyle: "medium" }).format(new Date(gr.since * 1000)) : "";
+    const recent = gr.since && Date.now() / 1000 - gr.since < 30 * 86400;
+    const gFacts = h("div", { class: "gs-facts gs-gfacts" },
+      fact(T("جدید امروز", "New today"), fmtNum(gr.today), null, T(`دیروز ${fmtNum(gr.yesterday)}`, `Yesterday ${fmtNum(gr.yesterday)}`)),
+      fact(T("این هفته", "This week"), fmtNum(gr.week), gr.week_done ? cdelta(gr.week_done, gr.prev_week, T("همین روزها در هفتهٔ قبل", "Same days last week")) : null, T("روزهای کامل در برابر هفتهٔ قبل", "Whole days vs. last week")),
+      fact(T("این ماه", "This month"), fmtNum(gr.month), gr.month_done ? cdelta(gr.month_done, gr.prev_month, T("همین روزها در ماه قبل", "Same days last month")) : null),
+      fact(T("رشد خالص ۳۰ روز", "Net, 30 days"), h("span", { class: net >= 0 ? "gs-up" : "gs-down", dir: "ltr" }, `${net >= 0 ? "+" : "−"}${fmtNum(Math.abs(net))}`), null,
+        T(`${fmtNum(gr.new30)} جدید · ${fmtNum(gr.del30)} حذف`, `${fmtNum(gr.new30)} new · ${fmtNum(gr.del30)} deleted`)),
+      fact(T("کل کاربرها", "All clients"), fmtNum(gr.total), growPct == null ? null : cdelta(gr.total, gr.total30, T("۳۰ روز پیش", "30 days ago")), T(`۳۰ روز پیش ${fmtNum(gr.total30)}`, `30 days ago ${fmtNum(gr.total30)}`)),
+      fact(T("تمدید ۳۰ روز", "Renewed, 30 days"), fmtNum(gr.renew30), null, rate == null ? null : T(`${fmtNum(rate)}٪ از کاربرهایی که زمانشان تمام شد`, `${fmtNum(rate)}% of those whose time ran out`)));
+    const drawGrow = () => {
+      const V = GV[gview], pts = V.pts, n = pts.length;
+      gChips.replaceChildren(...Object.entries(GV).map(([k, x]) => chip(k === gview, x.name, () => { gview = k; store("gsGrow", k); drawGrow(); })));
+      let series = [{ id: "n", name: T("کاربر جدید", "New clients"), color: "var(--ion)", values: pts.map((p) => p.new) }];
+      if (V.of && reps.length > 1) {
+        const ranked = reps.map((r) => ({ r, s: V.of(r).reduce((a, x) => a + x, 0) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s);
+        const top = ranked.slice(0, 5), rest = ranked.slice(5);
+        if (top.length) {
+          series = top.map((x, i) => ({ id: x.r.id, name: x.r.name || x.r.id, color: COLORS[i], values: V.of(x.r).slice() }));
+          if (rest.length) series.push({ id: "*", name: T(`بقیه (${fmtNum(rest.length)})`, `Others (${fmtNum(rest.length)})`), color: OTHERS, values: pts.map((_, i) => rest.reduce((a, x) => a + V.of(x.r)[i], 0)) });
+        }
+      }
+      const overlay = [{ name: T("حذف‌شده", "Deleted"), color: "var(--bad)", values: pts.map((p) => p.del) }];
+      if (pts.some((p) => p.renew)) overlay.push({ name: T("تمدید", "Renewed"), color: "var(--good)", values: pts.map((p) => p.renew) });
+      gLeg.replaceChildren(chartLegend([...series.map((x) => ({ ...x, value: fmtNum(x.values.reduce((a, y) => a + y, 0)) })), ...overlay.map((x, i) => ({ id: `o${i}`, name: x.name, color: x.color, dash: true }))]));
+      gBox.replaceChildren(chartKit({ xs: pts.map((_, i) => (V.keys[i] || {}).key || i), mode: "stack", partial: n - 1, height: 260, label: T("کاربر جدید", "New clients"), total: true,
+        fmt: (x) => fmtNum(Math.round(x)), bin: false, int: true, totals: (x) => fmtNum(x), series, overlay,
+        xLabel: (i) => V.x(V.keys[i]), tipTitle: (i) => V.tip(V.keys[i]),
+        tipExtra: (i) => h("div", {}, ...overlay.map((x, k) => { const sw = h("i", {}); sw.style.background = x.color;
+          return h("div", { class: "ct-row" }, sw, h("span", {}, x.name), h("span", { class: "v" }, fmtNum(x.values[i] || 0)), h("em", {})); }),
+          pts[i].total ? h("div", { class: "ct-row tot" }, h("span", {}, T("کل کاربرها", "All clients")), h("span", { class: "v" }, fmtNum(pts[i].total))) : null) }));
+    };
+    drawGrow();
+    growthCard = h("section", { class: "card gs-card" },
+      h("div", { class: "gs-head" }, h("h2", {}, "🆕 ", T("رشد کاربر", "Client growth")), gChips), gFacts, gBox, gLeg,
+      recent ? h("p", { class: "small muted gs-note" }, T(`کاربرهای حذف‌شده از ${since} ثبت می‌شوند؛ کاربرهایی که قبل از آن ساخته و حذف شده‌اند در آمار روزهای قبل نیستند.`,
+        `Deleted clients are recorded from ${since}; clients made and deleted before that are not in the earlier days.`)) : null);
+  }
+
   // ---- online: per hour for a day or a week, per day for a month ----
   const OV = { day: [T("۲۴ ساعت", "24 hours"), 24], week: [T("۷ روز", "7 days"), 24 * 7], month: [T("۳۰ روز", "30 days"), 0] };
   let ov = load("gsOnline", "day");
@@ -7948,27 +8008,62 @@ async function viewGroupStats() {
   };
   const nameOf = Object.fromEntries(reps.map((r) => [r.id, r.name]));
   const mmax = Math.max(1, ...reps.map((r) => r.month));
+  const statBtn = (r) => (single && r.id === group.slice(4) ? null : h("button", { class: "ghost", title: T("آمار همین نماینده", "This reseller's statistics"), onclick: () => go(`rep:${r.id}`) }, "📊"));
+  const repCell = (r) => h("td", {}, h("a", { class: "name", href: `#/repview?rep=${encodeURIComponent(r.id)}` }, r.name || r.id),
+    h("div", { class: "small muted" }, r.id, r.under ? ` · ${T("زیر", "under")} ${nameOf[r.under] || r.under}` : ""));
+  const useTable = () => h("table", { class: "table gs-table" },
+    h("thead", {}, h("tr", {}, [T("نماینده", "Reseller"), T("۱۴ روز", "14 days"), T("امروز", "Today"), T("این هفته", "This week"), T("این ماه", "This month"), T("فعال / کل", "Active / all"), T("آنلاین", "Online"), ""].map((x) => h("th", {}, x)))),
+    h("tbody", {}, reps.map((r) => {
+      const share = h("i", {}); share.style.inlineSize = `${(r.month / mmax) * 100}%`;
+      return h("tr", {}, repCell(r),
+        h("td", {}, spark((r.days || []).slice(-14))),
+        h("td", { dir: "ltr" }, bytes(r.today)), h("td", { dir: "ltr" }, bytes(r.week)),
+        h("td", {}, h("b", { dir: "ltr" }, bytes(r.month)), h("div", { class: "gs-share" }, share)),
+        h("td", { dir: "ltr" }, `${fmtNum(r.active)} / ${fmtNum(r.clients)}`, r.expiring ? h("div", { class: "small" }, h("span", { class: "badge warn" }, `${fmtNum(r.expiring)} ${T("رو به اتمام", "ending")}`)) : null),
+        h("td", {}, r.online ? h("span", { class: "gs-on" }, fmtNum(r.online)) : h("span", { class: "muted" }, "0")),
+        h("td", {}, statBtn(r)));
+    })));
+  const growTable = () => {
+    const G = (r) => r.growth || { new: [] };
+    const list = [...reps].sort((a, b) => (G(b).new30 || 0) - (G(a).new30 || 0) || b.clients - a.clients);
+    const nmax = Math.max(1, ...list.map((r) => G(r).new30 || 0));
+    const pct = (now, before) => (before ? Math.round(((now - before) / before) * 100) : null);
+    return h("table", { class: "table gs-table" },
+      h("thead", {}, h("tr", {}, [T("نماینده", "Reseller"), T("جدید ۱۴ روز", "New, 14 days"), T("۷ روز اخیر", "Last 7 days"), T("این ماه", "This month"), T("جدید / حذف ۳۰ روز", "New / deleted, 30 d"), T("تمدید ۳۰ روز", "Renewed, 30 d"), T("رشد ۳۰ روز", "Growth, 30 d"), ""].map((x) => h("th", {}, x)))),
+      h("tbody", {}, list.map((r) => {
+        const x = G(r), p7 = pct(x.last7, x.prev7), g30 = pct(r.clients, x.total30), net = (x.new30 || 0) - (x.del30 || 0);
+        const share = h("i", {}); share.style.inlineSize = `${((x.new30 || 0) / nmax) * 100}%`;
+        const rr = x.renew30 + x.ended30 ? Math.round((x.renew30 / (x.renew30 + x.ended30)) * 100) : null;
+        return h("tr", {}, repCell(r),
+          h("td", {}, spark((x.new || []).slice(-14))),
+          h("td", {}, h("b", {}, fmtNum(x.last7 || 0)), p7 == null ? null : h("div", { class: "small" }, h("span", { class: `gs-delta ${p7 === 0 ? "" : p7 > 0 ? "up" : "down"}`, title: T(`۷ روز قبلش: ${fmtNum(x.prev7)}`, `The 7 days before: ${fmtNum(x.prev7)}`) }, p7 >= 0 ? "▲" : "▼", ` ${fmtNum(Math.abs(p7))}%`))),
+          h("td", {}, fmtNum(x.month || 0)),
+          h("td", {}, h("b", {}, fmtNum(x.new30 || 0)), h("span", { class: "muted" }, " / ", fmtNum(x.del30 || 0)), h("div", { class: "gs-share" }, share),
+            h("div", { class: `small ${net >= 0 ? "gs-up" : "gs-down"}`, dir: "ltr" }, `${net >= 0 ? "+" : "−"}${fmtNum(Math.abs(net))}`)),
+          h("td", {}, fmtNum(x.renew30 || 0), rr == null ? null : h("div", { class: "small muted" }, `${fmtNum(rr)}%`)),
+          h("td", {}, g30 == null ? (r.clients ? h("span", { class: "badge good" }, T("جدید", "new")) : h("span", { class: "muted" }, "—"))
+            : h("span", { class: `gs-delta ${g30 === 0 ? "" : g30 > 0 ? "up" : "down"}` }, g30 >= 0 ? "▲" : "▼", ` ${fmtNum(Math.abs(g30))}%`),
+            h("div", { class: "small muted", dir: "ltr" }, `${fmtNum(x.total30 || 0)} → ${fmtNum(r.clients)}`)),
+          h("td", {}, statBtn(r)));
+      })));
+  };
+  let tv = load("gsTable", "use");
+  if (tv !== "grow" || !gr) tv = "use";
+  const tChips = h("div", { class: "chips gs-chips" }), tWrap = h("div", { class: "table-wrap" }), tSub = h("span", { class: "small muted" });
+  const drawTable = () => {
+    tChips.replaceChildren(chip(tv === "use", T("مصرف", "Usage"), () => { tv = "use"; store("gsTable", tv); drawTable(); }),
+      gr ? chip(tv === "grow", T("رشد کاربر", "Client growth"), () => { tv = "grow"; store("gsTable", tv); drawTable(); }) : null);
+    tSub.textContent = tv === "grow" ? T("به ترتیب کاربر جدید ۳۰ روز", "by new clients, 30 days") : T("به ترتیب مصرف این ماه", "by usage this month");
+    tWrap.replaceChildren(tv === "grow" ? growTable() : useTable());
+  };
+  drawTable();
   const repTable = reps.length ? h("section", { class: "card gs-card" },
-    h("div", { class: "gs-head" }, h("h2", {}, "👥 ", T("نماینده‌ها", "Resellers")), h("span", { class: "small muted" }, T("به ترتیب مصرف این ماه", "by usage this month"))),
-    h("div", { class: "table-wrap" }, h("table", { class: "table gs-table" },
-      h("thead", {}, h("tr", {}, [T("نماینده", "Reseller"), T("۱۴ روز", "14 days"), T("امروز", "Today"), T("این هفته", "This week"), T("این ماه", "This month"), T("فعال / کل", "Active / all"), T("آنلاین", "Online"), ""].map((x) => h("th", {}, x)))),
-      h("tbody", {}, reps.map((r) => {
-        const share = h("i", {}); share.style.inlineSize = `${(r.month / mmax) * 100}%`;
-        return h("tr", {},
-          h("td", {}, h("a", { class: "name", href: `#/repview?rep=${encodeURIComponent(r.id)}` }, r.name || r.id),
-            h("div", { class: "small muted" }, r.id, r.under ? ` · ${T("زیر", "under")} ${nameOf[r.under] || r.under}` : "")),
-          h("td", {}, spark((r.days || []).slice(-14))),
-          h("td", { dir: "ltr" }, bytes(r.today)), h("td", { dir: "ltr" }, bytes(r.week)),
-          h("td", {}, h("b", { dir: "ltr" }, bytes(r.month)), h("div", { class: "gs-share" }, share)),
-          h("td", { dir: "ltr" }, `${fmtNum(r.active)} / ${fmtNum(r.clients)}`, r.expiring ? h("div", { class: "small" }, h("span", { class: "badge warn" }, `${fmtNum(r.expiring)} ${T("رو به اتمام", "ending")}`)) : null),
-          h("td", {}, r.online ? h("span", { class: "gs-on" }, fmtNum(r.online)) : h("span", { class: "muted" }, "0")),
-          h("td", {}, single && r.id === group.slice(4) ? null : h("button", { class: "ghost", title: T("آمار همین نماینده", "This reseller's statistics"), onclick: () => go(`rep:${r.id}`) }, "📊")));
-      }))))) : h("div", { class: "card gs-empty" }, t("empty"));
+    h("div", { class: "gs-head" }, h("h2", {}, "👥 ", T("نماینده‌ها", "Resellers")), tSub, tChips), tWrap) : h("div", { class: "card gs-empty" }, t("empty"));
 
   return h("div", { class: "gstats" },
     h("div", { class: "gs-top" }, h("a", { href: "#/reps", class: "gs-back" }, fa ? "→" : "←", " ", t("reps")),
       h("h1", {}, T("آمار", "Statistics"), h("span", { class: "gs-title" }, title)), h("span", { class: "spacer" }), pick),
-    kpis, strip, useCard, h("div", { class: "gs-two" }, onCard, nodeCard), repTable);
+    kpis, strip, useCard, growthCard, h("div", { class: "gs-two" }, onCard, nodeCard), repTable);
 }
 
 // Owner: resellers in tabs (special, bought in the main bot, the rest), each

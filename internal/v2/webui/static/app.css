@@ -1629,3 +1629,12 @@ fieldset.scopes legend { padding: 0 4px; font-size: 13px; }
   .rd-rec-r > span:nth-child(4) { grid-column: 1 / -1; }
   .rd-live-row { grid-template-columns: 1fr; gap: 2px; }
 }
+
+/* Client growth on the statistics page (growth.go) */
+.gs-gfacts { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px 20px; }
+.gs-gfacts b { display: inline-flex; align-items: center; gap: 6px; }
+.gs-gfacts .gs-delta { font-size: 11px; }
+.gs-up { color: var(--good); }
+.gs-down { color: var(--bad); }
+.gs-note { margin: 8px 0 0; }
+.gs-head .chips + .chips { margin-inline-start: 0; }
