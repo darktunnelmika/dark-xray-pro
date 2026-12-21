@@ -316,44 +316,6 @@ JOIN inbounds i ON i.tag=r.tag WHERE r.node_id=? AND i.enabled=1 ORDER BY i.tag`
 	return json.Marshal(cfg) // map keys are sorted: deterministic
 }
 
-func (s *Store) clientsByInbound(ctx context.Context, nodeID string) (map[string][]Client, error) {
-	// The oldest client of a name comes first, so it is the one kept below.
-	rows, err := s.ro.QueryContext(ctx, `SELECT ci.tag,c.email,c.uuid,c.secret FROM client_inbounds ci
-JOIN clients c ON c.email=ci.email JOIN inbound_routes r ON r.tag=ci.tag WHERE r.node_id=?
-ORDER BY ci.tag, c.created_unix, c.rowid`, nodeID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string][]Client{}
-	seen := map[string]bool{}
-	for rows.Next() {
-		var tag string
-		var c Client
-		if err := rows.Scan(&tag, &c.Email, &c.UUID, &c.Secret); err != nil {
-			return nil, err
-		}
-		// Xray refuses a whole config that holds one name twice in other
-		// letter case ("Ali" and "ali"), which would stop every change on
-		// the node. Older panels allowed such pairs; the newer one is left
-		// out here and CaseClashes reports it so it can be renamed.
-		k := tag + "\x00" + strings.ToLower(c.Email)
-		if seen[k] {
-			continue
-		}
-		seen[k] = true
-		out[tag] = append(out[tag], c)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	// The config keeps its usual order, so its hash only changes with its content.
-	for tag := range out {
-		sort.Slice(out[tag], func(i, j int) bool { return out[tag][i].Email < out[tag][j].Email })
-	}
-	return out, nil
-}
-
 // CaseClashes lists client names that differ only in letter case. Xray
 // treats them as one, so all but the oldest of each are left out of the
 // node configs until renamed.

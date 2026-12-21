@@ -394,9 +394,9 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, tag, r.NodeID, h.Path, i, h.Enabled,
 	return tx.Commit()
 }
 
-// routeEndpoints turns an inbound's enabled hosts (all nodes) into
-// subscription endpoints.
-func (s *Store) routeEndpoints(ctx context.Context, tag string) ([]sub.Endpoint, error) {
+// readRouteEndpoints turns an inbound's enabled hosts (all nodes) into
+// subscription endpoints (routeEndpoints keeps them, hotcache.go).
+func (s *Store) readRouteEndpoints(ctx context.Context, tag string) ([]sub.Endpoint, error) {
 	hosts, err := s.hostsOf(ctx, tag)
 	if err != nil {
 		return nil, err

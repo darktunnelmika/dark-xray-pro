@@ -11,9 +11,9 @@ import (
 
 // Every node's poll carries the limits of all the clients it serves, and
 // each poll read them afresh: with ten thousand clients that read was a third
-// of a one-core HUB's CPU (nine nodes, every PollSeconds). Nodes that carry
-// the same inbounds get the same list, so a list one node's poll read is
-// given to the other nodes polling within limitsMaxAge.
+// of a one-core HUB's CPU (nine nodes, every PollSeconds). One poll reads the
+// limits of every routed client, and the nodes polling within limitsMaxAge
+// each take their own clients from that list (nodeClientNames).
 //
 // Usage stays exact. A shared list goes out with the usage sequence each node
 // had fully applied before the list was read, and a node keeps counting
@@ -28,8 +28,7 @@ const limitsMaxAge = PollSeconds * time.Second
 
 type limitsCache struct {
 	mu      sync.Mutex
-	key     string // the inbounds routed to the nodes the list is for
-	gen     int64  // config_gen before the read: clients joining or leaving
+	gen     int64 // config_gen before the read: clients joining or leaving
 	at      time.Time
 	by      string // the node whose poll read it
 	users   []wire.UserLimit
@@ -42,23 +41,31 @@ type limitsCache struct {
 // nodeLimits returns the limits for a node's poll and the usage sequence
 // they include, a list another node's poll just read when it fits.
 func (s *Store) nodeLimits(ctx context.Context, nodeID string) ([]wire.UserLimit, int64, error) {
-	gen := int64(-1)
-	_ = s.ro.QueryRowContext(ctx, `SELECT n FROM config_gen WHERE id=1`).Scan(&gen)
-	var key string
-	if err := s.ro.QueryRowContext(ctx, `SELECT COALESCE(group_concat(tag, char(31)),'') FROM (SELECT DISTINCT tag FROM inbound_routes WHERE node_id=? ORDER BY tag)`, nodeID).Scan(&key); err != nil {
+	gen := s.configGen(ctx)
+	mine, err := s.nodeClientNames(ctx, nodeID)
+	if err != nil {
 		return nil, 0, err
+	}
+	pick := func(all []wire.UserLimit) []wire.UserLimit {
+		out := make([]wire.UserLimit, 0, len(mine))
+		for _, u := range all {
+			if mine[u.Email] {
+				out = append(out, u)
+			}
+		}
+		return out
 	}
 	now := s.now()
 	c := &s.limitsC
 	c.mu.Lock()
-	if sent, known := c.sent[nodeID]; known && gen >= 0 && c.users != nil && c.by != nodeID && c.key == key && c.gen == gen &&
+	if sent, known := c.sent[nodeID]; known && gen >= 0 && c.users != nil && c.by != nodeID && c.gen == gen &&
 		!now.Before(c.at) && now.Sub(c.at) < limitsMaxAge {
 		if seq, ok := c.applied[nodeID]; ok && seq >= sent {
-			users := c.users
+			all := c.users
 			c.sent[nodeID] = seq
 			c.mu.Unlock()
 			c.reuses.Add(1)
-			return users, seq, nil
+			return pick(all), seq, nil
 		}
 	}
 	c.mu.Unlock()
@@ -83,7 +90,7 @@ func (s *Store) nodeLimits(ctx context.Context, nodeID string) ([]wire.UserLimit
 	if err := rows.Err(); err != nil {
 		return nil, 0, err
 	}
-	users, err := s.limits(ctx, nodeID)
+	users, err := s.limits(ctx, "")
 	if err != nil {
 		return nil, 0, err
 	}
@@ -94,12 +101,12 @@ func (s *Store) nodeLimits(ctx context.Context, nodeID string) ([]wire.UserLimit
 	}
 	// Reads finish out of order; keep the newest.
 	if c.users == nil || !now.Before(c.at) {
-		c.key, c.gen, c.at, c.by, c.users, c.applied = key, gen, now, nodeID, users, applied
+		c.gen, c.at, c.by, c.users, c.applied = gen, now, nodeID, users, applied
 	}
 	c.sent[nodeID] = seq
 	c.mu.Unlock()
 	c.reads.Add(1)
-	return users, seq, nil
+	return pick(users), seq, nil
 }
 
 // TakeLimitsStats returns how many limit lists polls read and how many they

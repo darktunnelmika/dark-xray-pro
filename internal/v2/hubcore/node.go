@@ -94,7 +94,8 @@ tx_rate=MAX(tx_rate,excluded.tx_rate), online=MAX(online,excluded.online)`,
 	return resp, nil
 }
 
-// limits reads usage after usage_seq was read above; a batch committed in
+// limits reads usage after usage_seq was read above (nodeID "": every
+// routed client); a batch committed in
 // between can only make RemainingBytes smaller, so the Node may at worst
 // count those bytes twice for one poll (stricter, never looser).
 func (s *Store) limits(ctx context.Context, nodeID string) ([]wire.UserLimit, error) {
@@ -105,7 +106,7 @@ func (s *Store) limits(ctx context.Context, nodeID string) ([]wire.UserLimit, er
 COALESCE(u.up,0),COALESCE(u.down,0),COALESCE(u.first_seen_unix,0),COALESCE(u.last_seen_unix,0),c.daily_cap_bytes,
 CASE WHEN c.daily_cap_bytes>0 THEN COALESCE((SELECT SUM(d.up+d.down) FROM usage_daily d WHERE d.email=c.email AND d.day=?),0) ELSE 0 END
 FROM clients c LEFT JOIN client_usage u ON u.email=c.email
-WHERE c.email IN (SELECT ci.email FROM client_inbounds ci JOIN inbound_routes r ON r.tag=ci.tag WHERE r.node_id=?) ORDER BY c.email`, s.usageDay(), nodeID)
+WHERE c.email IN (SELECT ci.email FROM client_inbounds ci JOIN inbound_routes r ON r.tag=ci.tag WHERE ?='' OR r.node_id=?) ORDER BY c.email`, s.usageDay(), nodeID, nodeID)
 	if err != nil {
 		return nil, err
 	}

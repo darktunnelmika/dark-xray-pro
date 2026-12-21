@@ -14,20 +14,6 @@ import (
 
 const downScore = 1000
 
-// nodeScores rates every node: lower is better.
-func (s *Store) nodeScores(ctx context.Context) map[string]int {
-	out := map[string]int{}
-	nodes, err := s.Nodes(ctx)
-	if err != nil {
-		return out
-	}
-	now := s.now()
-	for _, n := range nodes {
-		out[n.ID] = nodeScore(n, now)
-	}
-	return out
-}
-
 // nodeScore rates one node: lower is better; downScore and above is down.
 func nodeScore(n NodeStatus, now time.Time) int {
 	switch {

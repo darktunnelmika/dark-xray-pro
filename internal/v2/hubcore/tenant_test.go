@@ -367,7 +367,7 @@ func TestClientQueriesAreReviewed(t *testing.T) {
 		"hubcore/commerce.go": 4, "hubcore/darkold.go": 6, "hubcore/darkold_history.go": 1, "hubcore/expiryrefund.go": 1,
 		"hubcore/export.go": 1, "hubcore/foreign.go": 4, "hubcore/inboundtools.go": 1, "hubcore/insights.go": 1,
 		"hubcore/manage.go": 4, "hubcore/migrate.go": 3, "hubcore/node.go": 1, "hubcore/pgapi.go": 5, "hubcore/plans.go": 3,
-		"hubcore/referral.go": 2, "hubcore/rename.go": 4, "hubcore/render.go": 4, "hubcore/renew.go": 2,
+		"hubcore/referral.go": 2, "hubcore/rename.go": 4, "hubcore/render.go": 3, "hubcore/renew.go": 2,
 		"hubcore/repbrand.go": 1, "hubcore/repctl.go": 4, "hubcore/repdelete.go": 2,
 		"hubcore/reps.go": 4, "hubcore/resets.go": 2, "hubcore/restore.go": 1, "hubcore/sales.go": 1,
 		"hubcore/shop.go": 3, "hubcore/store.go": 8, "hubcore/subpage.go": 2, "hubcore/system.go": 2,
@@ -392,6 +392,7 @@ func TestClientQueriesAreReviewed(t *testing.T) {
 		// resellers' online clients (rep_id not '' nor a shop's '~'), and the
 		// clients a group's resellers made this month (rep_id IN the group)
 		"hubcore/groupstats.go": 2,
+		"hubcore/hotcache.go":   1, // every routed inbound's clients for node configs: shops' clients are served too
 		"hubcore/growth.go":     5, // a group's resellers (never shops), or rep_id not "~": shops are not counted
 	}
 	re := regexp.MustCompile(`(FROM|JOIN) clients\b`)
