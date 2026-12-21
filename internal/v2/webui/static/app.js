@@ -2611,7 +2611,9 @@ function clientForm(c, inbounds, ctx = { reps: [] }) {
 
   // inbounds
   const ibChips = inbounds.map((ib) => {
-    const on = isNew && !ctx.seed ? inbounds.length <= 3 : (v.Inbounds || []).includes(ib.tag);
+    // A new client starts on every inbound a reseller may give (owners: when
+    // there are only a few to pick from): a client with none gets no configs.
+    const on = isNew && !ctx.seed ? rep || inbounds.length <= 3 : (v.Inbounds || []).includes(ib.tag);
     const b = h("button", { type: "button", class: "chip ib", "aria-pressed": String(on), "data-tag": ib.tag, title: `${ib.protocol} · ${ib.network}/${ib.security}` },
       h("span", { dir: "ltr" }, ib.tag), h("small", { class: "muted", dir: "ltr" }, ` ${ib.protocol}`));
     b.addEventListener("click", () => { b.setAttribute("aria-pressed", String(b.getAttribute("aria-pressed") !== "true")); calc(); });
@@ -2734,6 +2736,10 @@ function clientForm(c, inbounds, ctx = { reps: [] }) {
     e.preventDefault();
     err.textContent = "";
     if (!name.reportValidity() || (uuid.value && !uuid.reportValidity()) || (subTok.value && !subTok.reportValidity())) return;
+    if (inbounds.length && !pickedIb().length) {
+      err.textContent = T("حداقل یک اینباند انتخاب کنید؛ کاربر بدون اینباند کانفیگی نمی‌گیرد.", "Pick at least one inbound: a client without one gets no configs.");
+      return;
+    }
     const st = status.dataset.v, d = +days.value || 0, gb = +vol.value || 0;
     const first = st === "hold" || start.dataset.v === "first";
     const body = {
