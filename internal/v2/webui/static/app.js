@@ -414,6 +414,16 @@ Object.assign(ICONS, {
   traffic: "M3 17l6-6 4 4 8-8M14 7h7v7",
   pulse: "M22 12h-4l-3 9L9 3l-3 9H2",
   trash: "M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6M10 11v6M14 11v6",
+  // the reseller row's menu (viewReps)
+  user: "M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8z",
+  clock: "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM12 6v6l4 2",
+  key: "M15 7a4 4 0 1 1-3.9 4.9L7 16v2H5v2H2v-3l6.1-6.1A4 4 0 0 1 15 7zM16.5 9.5h.01",
+  plug: "M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4",
+  bot: "M12 8V4H8M4 8h16v12H4zM2 14h2M20 14h2M15 13v2M9 13v2",
+  image: "M3 3h18v18H3zM8.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM21 15l-5-5L5 21",
+  folder: "M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z",
+  unlink: "M18.84 12.25l1.72-1.71a5 5 0 0 0-7.07-7.07l-1.72 1.71M5.17 11.75l-1.72 1.71a5 5 0 0 0 7.07 7.07l1.71-1.71M8 2v3M2 8h3M16 19v3M19 16h3",
+  wallet: "M3 7a2 2 0 0 1 2-2h13v4M3 7v10a2 2 0 0 0 2 2h16V9H5a2 2 0 0 1-2-2zM17 14h.01",
   link: "M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71",
 });
 
@@ -480,15 +490,29 @@ document.addEventListener("keydown", (e) => {
 });
 
 // popMenu shows a small menu under a header button.
-function popMenu(anchor, build) {
-  document.querySelectorAll(".popmenu").forEach((m) => m.remove());
-  const m = h("div", { class: "popmenu card", role: "menu" });
+// popMenu opens a small menu under its button. With opts.sheet a phone gets
+// it as a sheet from the bottom (title and close on top) and a wide screen
+// keeps it inside the window: above the button when there is no room below.
+// A menu closes itself with m.close().
+function popMenu(anchor, build, opts) {
+  document.querySelectorAll(".popmenu, .pm-back").forEach((m) => (m.close ? m.close() : m.remove()));
+  const sheet = !!(opts && opts.sheet) && innerWidth <= 640;
+  const m = h("div", { class: `popmenu card ${opts && opts.sheet ? "pm-grouped" : ""} ${sheet ? "pm-sheet" : ""}`, role: "menu" });
+  const back = sheet ? h("div", { class: "pm-back" }) : null;
+  const off = (e) => { if (!m.contains(e.target) && !anchor.contains(e.target)) m.close(); };
+  m.close = () => { m.remove(); if (back) back.remove(); document.removeEventListener("pointerdown", off); };
+  if (sheet) m.append(h("div", { class: "pm-title" }, h("div", {}, h("b", {}, (opts && opts.title) || ""), opts && opts.sub ? h("div", { class: "small muted", dir: "ltr" }, opts.sub) : null),
+    h("button", { type: "button", class: "ghost", "aria-label": lang === "fa" ? "بستن" : "Close", onclick: () => m.close() }, "✕")));
   build(m);
+  if (back) document.body.append(back);
   document.body.append(m);
-  const r = anchor.getBoundingClientRect();
-  m.style.insetBlockStart = `${r.bottom + 8 + window.scrollY}px`;
-  if (document.documentElement.dir === "rtl") m.style.left = `${Math.max(8, r.left)}px`; else m.style.right = `${Math.max(8, innerWidth - r.right)}px`;
-  const off = (e) => { if (!m.contains(e.target) && !anchor.contains(e.target)) { m.remove(); document.removeEventListener("pointerdown", off); } };
+  if (!sheet) {
+    const r = anchor.getBoundingClientRect();
+    let top = r.bottom + 8;
+    if (opts && opts.sheet && top + m.offsetHeight > innerHeight - 8) top = Math.max(8, Math.min(r.top - 8 - m.offsetHeight, innerHeight - 8 - m.offsetHeight));
+    m.style.insetBlockStart = `${top + window.scrollY}px`;
+    if (document.documentElement.dir === "rtl") m.style.left = `${Math.max(8, r.left)}px`; else m.style.right = `${Math.max(8, innerWidth - r.right)}px`;
+  }
   setTimeout(() => document.addEventListener("pointerdown", off), 0);
 }
 
@@ -8253,26 +8277,39 @@ async function viewReps() {
     await guarded(() => api("DELETE", `/api/v2/admin/reps/${encodeURIComponent(r.ID)}?clients=1`));
     toast(fa ? "حذف شد" : "Deleted"); route();
   };
+  // The row's menu, in groups: money, the panel's settings, brand and bot,
+  // reports, advanced; delete apart at the end. Each item shows only to who
+  // may use it; a group with no item is left out.
   const menu = (r) => (e) => popMenu(e.currentTarget, (m) => {
-    const item = (label, fn, cls) => h("button", { class: `pm-item ${cls || ""}`, onclick: () => { m.remove(); fn(); } }, label);
-    const isTop = !r.ParentID;
-    m.append(
-      ...(isTop ? [item(T("🗂 جابه‌جایی به دستهٔ دیگر", "🗂 Move to another group"), () => groupForm(r))] : []),
-      item(t("policy"), () => policyForm(r, inbounds)),
-      item(t("payment"), () => paymentForm(r)),
-      item(fa ? "صفحهٔ اشتراک" : "Sub page", () => openModal(`${fa ? "برند و صفحهٔ اشتراک" : "Brand & subscription page"} · ${r.Name || r.ID}`, repBrandCard(`/api/v2/admin/reps/${encodeURIComponent(r.ID)}/brand`))),
-      item(fa ? "ربات و کارت" : "Bot & card", () => openModal(`${fa ? "ربات و کارت" : "Bot & card"} · ${r.Name || r.ID}`, h("div", { class: "form" }, repBotCard(`/api/v2/admin/reps/${encodeURIComponent(r.ID)}/bot`), sellerCardCard(`/api/v2/shop/card?seller=${encodeURIComponent(r.ID)}`)))),
-      item(t("activity"), () => { location.hash = `#/activity?rep=${encodeURIComponent(r.ID)}`; }),
-      item(T("📊 آمار و نمودارها", "📊 Statistics"), () => { location.hash = `#/repstats?group=${encodeURIComponent(`rep:${r.ID}`)}`; }),
-      ...(isTop ? [item(fa ? "دورهٔ نمایندگی" : "Reseller term", () => termForm(r))]
-        : [item(T("🔓 جدا کردن (پنل مستقل)", "🔓 Make it a panel of its own"), () => detach(r))]),
-      ...(isTop && own ? [item(T("💳 بدهی و پرداخت", "💳 Debt and payments"), () => accountView(r))] : []),
-      ...(fullOwner() && !(G[r.ID] || {}).under ? [item((G[r.ID] || {}).pkey ? T("🔌 کلید Partner (وصل)", "🔌 Partner key (attached)") : T("🔌 اتصال به کلید Partner", "🔌 Attach to a partner key"), () => partnerForm(r))] : []),
-      ...(fullOwner() ? [item(fa ? "کلیدهای API نماینده" : "Reseller API keys", () => openModal(`${fa ? "کلیدهای API" : "API keys"} · ${r.Name || r.ID}`,
-        resKeysCard(`/api/v2/admin/reps/${encodeURIComponent(r.ID)}/apikeys`)))] : []),
-      item(t("edit"), () => repForm(r)),
-      item(t("delete"), () => del(r), "bad"));
-  });
+    const item = (ic, label, fn, cls) => h("button", { type: "button", class: `pm-item ${cls || ""}`, role: "menuitem", onclick: () => { m.close(); fn(); } }, icon(ic), h("span", {}, label));
+    const isTop = !r.ParentID, id = encodeURIComponent(r.ID), who = r.Name || r.ID;
+    const groups = [
+      [T("پول و حساب", "Money"), [
+        item("credit", t("payment"), () => paymentForm(r)),
+        isTop && own ? item("finance", T("حساب و بدهی", "Account and debt"), () => accountView(r)) : null,
+        isTop ? item("clock", T("دورهٔ نمایندگی", "Reseller term"), () => termForm(r)) : null,
+        isTop && own ? item("wallet", T("فروش پنل: کیف پول و فاکتورها", "Panel sale: wallet and bills"), () => resaleOwner(r)) : null]],
+      [T("تنظیمات پنل", "Panel settings"), [
+        item("user", T("مشخصات و ورود", "Identity and sign-in"), () => repForm(r)),
+        item("settings", T("محدودیت‌ها و فروش پنل", "Limits and panel sale"), () => policyForm(r, inbounds)),
+        isTop ? item("folder", T("جابه‌جایی به دستهٔ دیگر", "Move to another group"), () => groupForm(r)) : null]],
+      [T("برند و ربات", "Brand and bot"), [
+        item("bot", T("ربات و کارت", "Bot and card"), () => openModal(`${T("ربات و کارت", "Bot & card")} · ${who}`, h("div", { class: "form" }, repBotCard(`/api/v2/admin/reps/${id}/bot`), sellerCardCard(`/api/v2/shop/card?seller=${id}`)))),
+        item("image", T("برند و صفحهٔ اشتراک", "Brand and sub page"), () => openModal(`${T("برند و صفحهٔ اشتراک", "Brand & subscription page")} · ${who}`, repBrandCard(`/api/v2/admin/reps/${id}/brand`)))]],
+      [T("گزارش", "Reports"), [
+        item("analytics", T("آمار و نمودارها", "Statistics"), () => { location.hash = `#/repstats?group=${encodeURIComponent(`rep:${r.ID}`)}`; }),
+        item("activity", t("activity"), () => { location.hash = `#/activity?rep=${id}`; })]],
+      [T("پیشرفته", "Advanced"), [
+        fullOwner() && !(G[r.ID] || {}).under ? item("plug", (G[r.ID] || {}).pkey ? T("کلید Partner (وصل است)", "Partner key (attached)") : T("اتصال به کلید Partner", "Attach to a partner key"), () => partnerForm(r)) : null,
+        fullOwner() ? item("key", T("کلیدهای API نماینده", "Reseller API keys"), () => openModal(`${T("کلیدهای API", "API keys")} · ${who}`, resKeysCard(`/api/v2/admin/reps/${id}/apikeys`))) : null,
+        isTop ? null : item("unlink", T("جدا کردن (پنل مستقل)", "Make it a panel of its own"), () => detach(r))]],
+    ];
+    for (const [title, items] of groups) {
+      const list = items.filter(Boolean);
+      if (list.length) m.append(h("div", { class: "pm-sec", role: "presentation" }, title), ...list);
+    }
+    m.append(h("div", { class: "pm-sep", role: "separator" }), item("trash", t("delete"), () => del(r), "bad"));
+  }, { sheet: true, title: r.Name || r.ID, sub: r.ID });
 
   // Who sits under whom: sub-sellers under their parent, sold panels under their seller.
   const kids = {};

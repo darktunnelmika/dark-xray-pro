@@ -463,6 +463,24 @@ header.top .actions { display: flex; align-items: center; gap: 4px; }
 .pm-item[aria-checked="true"] { color: var(--cyan); } .pm-item[aria-checked="true"] svg { color: var(--cyan); }
 .pm-item.bad { color: var(--bad); } .pm-item.bad svg { color: var(--bad); }
 .pm-empty { padding: 6px 12px 12px; margin: 0; }
+/* a grouped menu (the reseller row's): section titles, a rule before delete,
+   kept inside the window; on a phone it is a sheet from the bottom */
+.pm-grouped { max-block-size: calc(100dvh - 16px); overflow-y: auto; overscroll-behavior: contain; }
+.pm-sec { padding: 10px 12px 4px; font-size: 11.5px; font-weight: 700; color: var(--muted); }
+.pm-sec:not(:first-child) { margin-block-start: 4px; border-block-start: 1px solid var(--glass-line); }
+.pm-title + .pm-sec { margin-block-start: 0; border-block-start: 0; }
+.pm-sep { block-size: 1px; margin: 6px 4px; background: var(--glass-line); }
+.pm-grouped .pm-item { padding-block: 8px; }
+.pm-back { position: fixed; inset: 0; z-index: 59; background: rgb(0 0 0 / .55); }
+.popmenu.pm-sheet {
+  position: fixed; inset-inline: 0; inset-block: auto 0; min-inline-size: 0; max-inline-size: none; max-block-size: 84dvh;
+  padding: 6px 10px calc(14px + env(safe-area-inset-bottom)); border-radius: 20px 20px 0 0;
+}
+.pm-title { position: sticky; inset-block-start: -6px; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  margin: -6px -10px 0; padding: 14px 16px 10px; background: inherit; border-block-end: 1px solid var(--glass-line); }
+.pm-sheet .pm-item { padding-block: 13px; font-size: 15px; }
+.pm-sheet .pm-item svg { inline-size: 19px; block-size: 19px; }
+@media (prefers-reduced-motion: no-preference) { .popmenu.pm-sheet { animation: pm-up .18s ease-out; } @keyframes pm-up { from { transform: translateY(24px); opacity: 0; } } }
 .dot.warn { background: var(--warn); box-shadow: 0 0 8px var(--warn); }
 
 dialog.palette {
