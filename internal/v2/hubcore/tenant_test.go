@@ -494,3 +494,16 @@ func TestTenantNodeTrafficIsTheShopsOwn(t *testing.T) {
 		t.Fatal("an unknown shop must be an error")
 	}
 }
+
+func TestTenantDailyUsageKeepsDeletedClients(t *testing.T) {
+	s, ctx := tenantStore(t)
+	day := s.now().UTC().Format("2006-01-02")
+	_, _ = s.db.Exec(`INSERT INTO usage_daily(email,node_id,day,up,down) VALUES('tish+u1','de-1',?,100,400),('tish+deleted-long-ago','nl-1',?,0,50),('tishx','de-1',?,7,7),('alice','de-1',?,1,1)`, day, day, day, day)
+	got, err := s.TenantDailyUsage(ctx, "tish", 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Day != day || got[0].Bytes != 550 {
+		t.Fatalf("shop days %+v", got)
+	}
+}

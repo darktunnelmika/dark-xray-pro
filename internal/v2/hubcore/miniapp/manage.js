@@ -135,7 +135,7 @@ function dashView() {
       h("h2", {}, toman(mo.toman || 0), h("span", {}, " تومان")),
       h("p", {}, `${num(mo.orders || 0)} سفارش · فروش ${size((mo.sold || 0) + (mo.used || 0))} · امروز ${toman(d.toman_today || 0)} تومان`), who));
   } else {
-    const cr = size(d.credit || 0).split(" ");
+    const cr = gbSize(d.credit || 0).split(" ");
     out.push(h("div", { class: `rcard ${low ? "bad" : ""}` }, h("i", { class: "mbig-glow", "aria-hidden": "true" }),
       h("div", { class: "rcard-h" }, h("small", {}, d.usage_billing ? "اعتبار مصرفی (ترافیک)" : "اعتبار پنل"),
         can("credit") ? h("button", { class: "rcard-go", onclick: () => { tap(); mSet("wallet"); } }, icon(IC.bolt), "شارژ") : null),
@@ -297,7 +297,7 @@ function bulkBar() {
 async function setMany(names, action, extra) {
   try {
     const r = await api("POST", "m/set", { emails: names, action, ...(extra || {}) });
-    haptic("success"); toast(`${num(r.done)} مورد انجام شد${r.refund ? ` · برگشت ${size(r.refund)} به اعتبار` : ""}`);
+    haptic("success"); toast(`${num(r.done)} مورد انجام شد${r.refund ? ` · برگشت ${gbSize(r.refund)} به اعتبار` : ""}`);
     M.pick = null; await mLoad();
   } catch (e) { haptic("error"); toast(e.message); }
 }
@@ -457,7 +457,7 @@ function renewSheet(names) {
     try {
       const r = await api("POST", "m/renew", { ...pk.value(), emails: names });
       close(); haptic("success");
-      celebrate(`${num(r.done)} کانفیگ تمدید شد · از اعتبار ${size(r.charged)}${r.refund ? ` · برگشت ${size(r.refund)}` : ""}`);
+      celebrate(`${num(r.done)} کانفیگ تمدید شد · از اعتبار ${gbSize(r.charged)}${r.refund ? ` · برگشت ${gbSize(r.refund)}` : ""}`);
       M.pick = null; await mLoad();
     } catch (e) { go.disabled = false; haptic("error"); toast(e.message); }
   }, "renew");

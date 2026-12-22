@@ -195,10 +195,19 @@ function h(tag, attrs = {}, ...kids) {
 // usage — its lifetime total and its traffic on this panel differ.
 function movedHere(total, here) { return (total || 0) - (here || 0) > 1073741824; }
 
+// byteUnit picks the divisor and unit index (into UNITS) for n bytes: KB, MB
+// and GB are 1024 steps; a TB is 1000 GB and a PB 1000 TB, as the books count.
+function byteUnit(n) {
+  const G = 2 ** 30;
+  if (n >= 1000 * G) return n >= 1e6 * G ? [1e6 * G, 5] : [1000 * G, 4];
+  let d = 1, k = 0;
+  while (n / d >= 1024 && k < 3) { d *= 1024; k++; }
+  return [d, k];
+}
+
 function bytes(n) {
-  const u = ["B", "KB", "MB", "GB", "TB"];
-  let i = 0;
-  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+  const [d, i] = byteUnit(n || 0), u = UNITS;
+  n = (n || 0) / d;
   // Left-to-right isolate: "۳۴٫۸ GB" keeps its order inside Persian text.
   return `\u2066${fmtNum(n)} ${u[i]}\u2069`;
 }
@@ -757,7 +766,7 @@ async function viewOnline() {
 const UNITS = ["B", "KB", "MB", "GB", "TB", "PB"];
 function niceTicks(max, bin = true, int = false, suffix = "") {
   let u = 1, k = 0;
-  if (bin) while (max / u >= 1024 && k < UNITS.length - 1) { u *= 1024; k++; }
+  if (bin) [u, k] = byteUnit(max);
   const m = Math.max(max / u, int ? 1 : 1e-9), raw = m / 4, p = 10 ** Math.floor(Math.log10(raw)), q = raw / p;
   let s = (q <= 1 ? 1 : q <= 2 ? 2 : q <= 2.5 ? 2.5 : q <= 5 ? 5 : 10) * p;
   if (int) s = Math.max(1, Math.round(s));
@@ -1161,8 +1170,7 @@ function hubCore() {
   const digits = (n, d) => new Intl.NumberFormat(fa ? "fa-IR" : "en-US", { minimumFractionDigits: d, maximumFractionDigits: d }).format(n);
   let timer = 0, last = "";
   const put = (v) => {
-    const u = ["B", "KB", "MB", "GB", "TB"]; let i = 0, n = v;
-    while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+    const u = UNITS, [dv, i] = byteUnit(v || 0), n = (v || 0) / dv;
     const d = n < 100 ? 4 : 3, x = digits(Math.floor(n * 10 ** d) / 10 ** d, d);
     hubShown = v;
     if (x === last) return;
@@ -4620,7 +4628,7 @@ async function viewSellers() {
   const cards = (reps || []).map((r) => h("div", { class: "card item" },
     h("div", { class: "head" }, h("span", { class: "name" }, r.Name || r.ID), h("span", { class: "badge" }, r.ID),
       h("span", { class: `badge ${r.Enabled ? "good" : "bad"} spacer` }, t(r.Enabled ? "enabled" : "disabled"))),
-    h("div", { class: "muted small" }, `${t("volumeCredit")}: ${bytes(r.VolumeCredit)} · ${t("units")}: ${fmtNum(r.UnlimitedUnits)} · ${t("clientsCount", { n: fmtNum(r.Clients) })} · ${lang === "fa" ? "مصرف کل" : "used"}: ${bytes(r.UsedBytes || 0)}${movedHere(r.UsedBytes, r.UsedHere) ? ` · ${lang === "fa" ? "در پنل ما" : "here"}: ${bytes(r.UsedHere || 0)}` : ""}`),
+    h("div", { class: "muted small" }, `${t("volumeCredit")}: ${gbs(r.VolumeCredit)} · ${t("units")}: ${fmtNum(r.UnlimitedUnits)} · ${t("clientsCount", { n: fmtNum(r.Clients) })} · ${lang === "fa" ? "مصرف کل" : "used"}: ${bytes(r.UsedBytes || 0)}${movedHere(r.UsedBytes, r.UsedHere) ? ` · ${lang === "fa" ? "در پنل ما" : "here"}: ${bytes(r.UsedHere || 0)}` : ""}`),
     h("div", { class: "muted small" }, policySummary(r.Policy)),
     h("div", { class: "row" }, h("button", { onclick: () => creditForm(r) }, t("transferCredit")),
       h("button", { class: "ghost", onclick: () => policyForm(r, inbounds) }, t("policy")),
@@ -4628,8 +4636,8 @@ async function viewSellers() {
       h("button", { class: "ghost", onclick: () => repForm(r) }, t("edit")),
       h("button", { class: "ghost danger", onclick: async () => {
         // The sub-seller goes with its clients; its unused credit comes back.
-        if (!(await confirmAction(T(`«${r.Name || r.ID}» و ${fmtNum(r.Clients || 0)} کاربرش حذف شوند؟ کانفیگ‌های این کاربرها دیگر کار نمی‌کنند و اعتبار باقی‌مانده (${bytes(r.VolumeCredit)}${r.UnlimitedUnits ? ` و ${fmtNum(r.UnlimitedUnits)} واحد` : ""}) به اعتبار شما برمی‌گردد. این کار برگشت ندارد.`,
-          `Delete «${r.Name || r.ID}» and its ${fmtNum(r.Clients || 0)} clients? Their configs stop working, and its unused credit (${bytes(r.VolumeCredit)}) comes back to you. This cannot be undone.`), T("حذف", "Delete")))) return;
+        if (!(await confirmAction(T(`«${r.Name || r.ID}» و ${fmtNum(r.Clients || 0)} کاربرش حذف شوند؟ کانفیگ‌های این کاربرها دیگر کار نمی‌کنند و اعتبار باقی‌مانده (${gbs(r.VolumeCredit)}${r.UnlimitedUnits ? ` و ${fmtNum(r.UnlimitedUnits)} واحد` : ""}) به اعتبار شما برمی‌گردد. این کار برگشت ندارد.`,
+          `Delete «${r.Name || r.ID}» and its ${fmtNum(r.Clients || 0)} clients? Their configs stop working, and its unused credit (${gbs(r.VolumeCredit)}) comes back to you. This cannot be undone.`), T("حذف", "Delete")))) return;
         try { await api("DELETE", `/api/v2/rep/sellers/${encodeURIComponent(r.ID)}`); toast(T("حذف شد", "Deleted")); route(); } catch (e) { toast(e.message); }
       } }, T("حذف", "Delete")))));
   return h("div", {},
@@ -6501,7 +6509,7 @@ function legacyFinance() {
           h("td", {}, bytes(r.GrantedBytes), r.GrantedUnits ? h("div", { class: "small muted" }, `${fmtNum(r.GrantedUnits)} ${t("units")}`) : null),
           h("td", {}, money(r.Revenue)), h("td", {}, money(r.Paid)),
           h("td", { class: r.Debt > 0 ? "warn-text" : "" }, money(r.Debt)),
-          h("td", {}, bytes(r.VolumeCredit), h("div", { class: "small muted" }, `${fmtNum(r.Units)} ${t("units")}`))))))) : h("p", { class: "muted" }, t("empty")));
+          h("td", {}, gbs(r.VolumeCredit), h("div", { class: "small muted" }, `${fmtNum(r.Units)} ${t("units")}`))))))) : h("p", { class: "muted" }, t("empty")));
   };
   load("30");
   return box;
@@ -7706,7 +7714,7 @@ function soldPanelsList(panels, actions) {
   return h("div", { class: "list" }, panels.map((p) => h("div", { class: "card item" },
     h("div", { class: "head" }, h("span", { class: "name" }, p.name || p.id), h("span", { class: "badge", dir: "ltr" }, p.login || p.id),
       h("span", { class: `badge ${p.enabled ? "good" : "bad"} spacer` }, p.enabled ? T("روشن", "On") : T("خاموش", "Off"))),
-    h("div", { class: "muted small" }, `${T("اعتبار", "Credit")}: ${bytes(p.credit)}${p.units ? ` · ${T("واحد", "units")}: ${fmtNum(p.units)}` : ""} · ${T("کلاینت", "clients")}: ${fmtNum(p.active)} / ${fmtNum(p.clients)} · ${T("مصرف", "used")}: ${bytes(p.used)}`),
+    h("div", { class: "muted small" }, `${T("اعتبار", "Credit")}: ${gbs(p.credit)}${p.units ? ` · ${T("واحد", "units")}: ${fmtNum(p.units)}` : ""} · ${T("کلاینت", "clients")}: ${fmtNum(p.active)} / ${fmtNum(p.clients)} · ${T("مصرف", "used")}: ${bytes(p.used)}`),
     h("div", { class: "muted small" }, `${T("فروش", "Sold")}: ${p.sold ? fmtWhen(p.sold) : "—"} · ${T("شارژ", "top-ups")}: ${fmtNum(p.top_ups)} · ${T("پرداخت مشتری", "paid")}: ${tomanTxt(p.paid)}${p.last_use ? ` · ${T("آخرین استفاده", "last use")}: ${fmtWhen(p.last_use)}` : ""}`),
     actions ? h("div", { class: "row" }, actions(p)) : null)));
 }
@@ -7812,7 +7820,7 @@ async function viewResaleRep() {
   const mine = () => h("div", {},
     h("div", { class: "mz-badges" },
       h("span", { class: "badge" }, T("پنل‌ها: ", "Panels: "), `${fmtNum(st.active)} / ${fmtNum(st.panels)}`),
-      h("span", { class: "badge" }, T("اعتبار باقی پنل‌ها: ", "Their credit: "), bytes(st.credit)),
+      h("span", { class: "badge" }, T("اعتبار باقی پنل‌ها: ", "Their credit: "), gbs(st.credit)),
       h("span", { class: "badge" }, T("فروش این ماه: ", "This month: "), `${fmtNum(st.month_sales)} · ${tomanTxt(st.month_paid)}`),
       h("span", { class: "badge good" }, T("سود این ماه: ", "Profit this month: "), tomanTxt(st.month_paid - st.month_cost)),
       h("span", { class: "badge" }, T("کیف پول: ", "Wallet: "), tomanTxt(v.wallet)),
@@ -9487,7 +9495,7 @@ function darkOldSection() {
     const show = (r) => fill(rep,
       h("div", { class: "row" }, ...[[fa ? "نماینده" : "resellers", r.reps], [fa ? "ورود" : "logins", r.logins], [fa ? "کلاینت" : "clients", r.clients], ["Restore", r.restore], [fa ? "لینک ساب" : "links", r.links], [fa ? "مصرف" : "usage", r.usage], [fa ? "تلگرام" : "Telegram", r.telegram], [fa ? "غیرفعال" : "disabled", r.disabled], [fa ? "تمام‌شده (قابل تمدید)" : "ended (renewable)", r.ended], [fa ? "ربات نماینده" : "reseller bots", r.bots], [fa ? "کارت" : "cards", r.cards], [fa ? "کیف پول" : "wallets", r.wallets], [fa ? "پلن" : "plans", r.products], [fa ? "کلاینت جامانده" : "left behind", r.dropped], [fa ? "سفارش (سابقه)" : "orders (history)", r.orders], [fa ? "شارژ کیف پول (سابقه)" : "top-ups (history)", r.topups], [fa ? "ردیف کیف پول" : "wallet rows", r.wallet_rows], [fa ? "ردیف اعتبار" : "credit rows", r.ledger_rows]].map(([k, v]) => h("span", { class: "badge" }, `${k}: ${fmtNum(v || 0)}`))),
       (r.credit || []).length ? h("div", { class: "table-wrap" }, h("table", {}, h("thead", {}, h("tr", {}, ...(fa ? ["نماینده", "سقف", "در حال استفاده", "برگشتی منقضی‌ها", "اعتبار نهایی", "نامحدود قبلی (منتقل نمی‌شود)", "مصرف کل"] : ["Reseller", "Capacity", "In use", "Expired back", "Credit", "Old unlimited (not moved)", "Lifetime use"]).map((x) => h("th", {}, x)))),
-        h("tbody", {}, ...r.credit.map((x) => h("tr", {}, h("td", {}, x.rep), h("td", {}, bytes(x.cap)), h("td", {}, bytes(x.in_use)), h("td", {}, bytes(x.expired_back)), h("td", {}, h("b", {}, bytes(x.credit))), h("td", {}, fmtNum(x.old_units)), h("td", {}, bytes(x.lifetime))))))) : null,
+        h("tbody", {}, ...r.credit.map((x) => h("tr", {}, h("td", {}, x.rep), h("td", {}, gbs(x.cap)), h("td", {}, gbs(x.in_use)), h("td", {}, gbs(x.expired_back)), h("td", {}, h("b", {}, gbs(x.credit))), h("td", {}, fmtNum(x.old_units)), h("td", {}, bytes(x.lifetime))))))) : null,
       r.unsettled ? h("p", { class: "small", style: "color:var(--warn)" }, fa ? `${fmtNum(r.unsettled)} سفارش یا شارژِ بازمانده در پنل قبلی (دستی تسویه شده) منتقل نمی‌شود.` : `${fmtNum(r.unsettled)} orders or top-ups left open in the old panel (settled by hand) are not moved.`) : null,
       r.main_bot ? h("p", { class: "small" }, (fa ? "ربات اصلی: " : "Main bot: ") + r.main_bot) : null,
       (r.domains || []).length ? h("p", { class: "small" }, (fa ? "این دامنه‌ها را بعد از انتقال به IP همین هاب ببرید تا لینک‌های قدیمی کار کنند: " : "Point these domains here after the move so old links keep working: ") + r.domains.join("، ")) : null,

@@ -249,8 +249,12 @@ func (s *Store) RunSystemWatch(ctx context.Context) {
 func humanBytes(n uint64) string {
 	u := []string{"B", "KB", "MB", "GB", "TB"}
 	f, i := float64(n), 0
-	for f >= 1024 && i < len(u)-1 {
+	for f >= 1024 && i < 3 {
 		f /= 1024
+		i++
+	}
+	if i == 3 && f >= 1000 { // a TB is 1000 GB
+		f /= 1000
 		i++
 	}
 	return strconv.FormatFloat(f, 'f', 1, 64) + " " + u[i]

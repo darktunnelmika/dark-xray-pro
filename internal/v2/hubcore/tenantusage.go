@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"net/http"
+	"strconv"
 )
 
 // Use a shop's clients had elsewhere.
@@ -87,10 +88,28 @@ func tenantUsageRoutes(s *Store, mux *docMux, auth func(func(http.ResponseWriter
 		}
 		tenantJSON(w, code, map[string]any{"committed": committed, "ok": ok, "failed": len(res) - ok, "results": res})
 	}))
+	// The shop's traffic per UTC day, deleted clients included: what the
+	// owner bills, so the shop's books can match it.
+	mux.HandleFunc("GET "+tenantAPI+"/usage", auth(func(w http.ResponseWriter, r *http.Request, tenant string) {
+		days, _ := strconv.Atoi(r.URL.Query().Get("days"))
+		out, err := s.TenantDailyUsage(r.Context(), tenant, days)
+		if err != nil {
+			tenantFail(w, err)
+			return
+		}
+		tenantJSON(w, http.StatusOK, map[string]any{"days": out, "now": s.now().Unix(), "tz": "UTC"})
+	}))
 }
 
-// TenantNodeTraffic is NodeTraffic for one connected shop's clients. The
-// history is kept per client, so a deleted client's days leave with it.
+// tenantEmailRange bounds a shop's client emails ("shop+name"): every email
+// from shop+ up to (not including) the next character after the separator.
+// Deleted clients keep their per-day rows, so they count too.
+func tenantEmailRange(tenant string) (string, string) {
+	return tenant + tenantSep, tenant + string(rune(tenantSep[0]+1))
+}
+
+// TenantNodeTraffic is NodeTraffic for one connected shop's clients, the
+// clients deleted since included (their days stay in the history).
 func (s *Store) TenantNodeTraffic(ctx context.Context, tenant string, days int) ([]NodeDay, error) {
 	if _, err := s.TenantByID(ctx, tenant); err != nil {
 		return nil, err
@@ -99,8 +118,9 @@ func (s *Store) TenantNodeTraffic(ctx context.Context, tenant string, days int) 
 		days = 30
 	}
 	cut := panelDay(panelTime(s.now()).AddDate(0, 0, -days+1))
-	rows, err := s.ro.QueryContext(ctx, `SELECT u.day,u.node_id,SUM(u.up),SUM(u.down) FROM clients c JOIN usage_daily u ON u.email=c.email
-WHERE c.rep_id=? AND u.day>=? GROUP BY u.day,u.node_id ORDER BY u.day,u.node_id`, "~"+tenant, cut)
+	lo, hi := tenantEmailRange(tenant)
+	rows, err := s.ro.QueryContext(ctx, `SELECT day,node_id,SUM(up),SUM(down) FROM usage_daily
+WHERE email>=? AND email<? AND day>=? GROUP BY day,node_id ORDER BY day,node_id`, lo, hi, cut)
 	if err != nil {
 		return nil, err
 	}
@@ -109,6 +129,36 @@ WHERE c.rep_id=? AND u.day>=? GROUP BY u.day,u.node_id ORDER BY u.day,u.node_id`
 	for rows.Next() {
 		var d NodeDay
 		if err := rows.Scan(&d.Day, &d.NodeID, &d.Up, &d.Down); err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+// ShopUsageDay is the traffic (up+down bytes) a shop's clients moved on one UTC day.
+type ShopUsageDay struct {
+	Day   string `json:"day"`
+	Bytes int64  `json:"bytes"`
+}
+
+// TenantDailyUsage is the shop's traffic per UTC day for the last n days
+// (oldest first, today so far last), deleted clients included; n is 1-90.
+func (s *Store) TenantDailyUsage(ctx context.Context, tenant string, n int) ([]ShopUsageDay, error) {
+	if n <= 0 || n > 90 {
+		n = 30
+	}
+	cut := s.now().AddDate(0, 0, -n+1).UTC().Format("2006-01-02")
+	lo, hi := tenantEmailRange(tenant)
+	rows, err := s.ro.QueryContext(ctx, `SELECT day,SUM(up+down) FROM usage_daily WHERE email>=? AND email<? AND day>=? GROUP BY day ORDER BY day`, lo, hi, cut)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []ShopUsageDay{}
+	for rows.Next() {
+		var d ShopUsageDay
+		if err := rows.Scan(&d.Day, &d.Bytes); err != nil {
 			return nil, err
 		}
 		out = append(out, d)

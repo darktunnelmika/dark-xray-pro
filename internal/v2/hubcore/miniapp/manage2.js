@@ -80,7 +80,7 @@ function moreView() {
       c.settings && !d.sub_seller ? tile("wheel", "گردونهٔ شانس", "gift", "جایزهٔ روزانه برای مشتری") : null,
     ]],
     ["پنل و ربات", [
-      !d.owner && c.credit ? tile("wallet", "اعتبار و شارژ", "wallet", d.credit !== undefined ? size(d.credit) : "") : null,
+      !d.owner && c.credit ? tile("wallet", "اعتبار و شارژ", "wallet", d.credit !== undefined ? gbSize(d.credit) : "") : null,
       c.sellers && !d.sub_seller ? tile("sellers", d.owner ? "نماینده‌ها" : "زیرمجموعه‌ها", "users", "ساخت، اعتبار، دعوت") : null,
       c.bot ? tile("bot", "ربات من", "bot", "توکن، روشن و خاموش") : null,
       c.settings ? tile("customers", "مشتری‌ها", "users", "پیام، کیف پول، مسدود") : null,
@@ -115,7 +115,7 @@ function walletView() {
   const f = w.forecast || {};
   const out = [backHead("اعتبار و شارژ"),
     h("div", { class: "card mcredit" },
-      h("div", { class: "row between" }, h("div", {}, h("div", { class: "muted small" }, w.usage_billing ? "اعتبار مصرفی (ترافیک)" : "اعتبار حجمی"), h("div", { class: "big" }, size(w.credit || 0))),
+      h("div", { class: "row between" }, h("div", {}, h("div", { class: "muted small" }, w.usage_billing ? "اعتبار مصرفی (ترافیک)" : "اعتبار حجمی"), h("div", { class: "big" }, gbSize(w.credit || 0))),
         w.units ? h("div", { class: "end" }, h("div", { class: "muted small" }, "واحد نامحدود"), h("div", { class: "big" }, num(w.units))) : null),
       f.days_left >= 0 ? h("div", { class: `fc ${f.days_left <= 3 ? "bad" : ""}` }, mic("gauge"),
         h("span", {}, `با سرعت ${w.usage_billing ? "مصرف" : "فروش"} این هفته حدود `, h("b", {}, f.days_left < 1 ? "کمتر از یک روز" : `${num(Math.floor(f.days_left))} روز`), " کافی است.")) : null)];
@@ -209,7 +209,7 @@ function sellersView() {
   if (!d) return [backHead(title), spin()];
   const out = [backHead(title, btnIcon("plus", "نمایندهٔ جدید", () => newSellerSheet()))];
   if (!owner) {
-    out.push(h("div", { class: "card row between" }, h("div", {}, h("div", { class: "muted small" }, "اعتبار شما برای دادن"), h("b", {}, size(d.credit || 0), d.units ? ` · ${num(d.units)} واحد` : "")),
+    out.push(h("div", { class: "card row between" }, h("div", {}, h("div", { class: "muted small" }, "اعتبار شما برای دادن"), h("b", {}, gbSize(d.credit || 0), d.units ? ` · ${num(d.units)} واحد` : "")),
       btn("لینک دعوت", "", inviteLink, "link")));
     const [reqRow, reqBox] = check("دکمهٔ «درخواست نمایندگی» در ربات من", d.requests);
     reqBox.addEventListener("change", async () => {
@@ -231,7 +231,7 @@ function sellersView() {
       h("div", { class: "u-meta" }, h("span", { class: "ltr" }, x.id), h("span", {}, `${num(x.clients)} کانفیگ`), x.month ? h("span", {}, `این ماه ${size(x.month)}`) : null)),
     x.on_credit && x.balance > 0
       ? h("div", { class: "srow-v bad" }, h("b", {}, `−${shortToman(x.balance)[0]}`), h("small", {}, shortToman(x.balance)[1]))
-      : h("div", { class: "srow-v" }, h("b", {}, size(x.credit).split(" ")[0]), h("small", {}, `${size(x.credit).split(" ").slice(1).join(" ")} اعتبار`)));
+      : h("div", { class: "srow-v" }, h("b", {}, gbSize(x.credit).split(" ")[0]), h("small", {}, `${gbSize(x.credit).split(" ").slice(1).join(" ")} اعتبار`)));
   if (!owner || !d.sellers.some((x) => x.tab)) {
     out.push(h("div", { class: "ulist" }, d.sellers.map((x) => rowOf(x))));
     return out;
@@ -312,7 +312,7 @@ function sellerSheet(x) {
     } catch (e) { haptic("error"); toast(e.message); }
   };
   const close = sheet(h("div", { class: "row between" }, h("h2", {}, x.name || x.id), h("span", { class: "ltr muted" }, x.id)),
-    h("div", { class: "kv" }, h("span", {}, "اعتبار"), h("b", {}, size(x.credit), x.units ? ` · ${num(x.units)} واحد` : "")),
+    h("div", { class: "kv" }, h("span", {}, "اعتبار"), h("b", {}, gbSize(x.credit), x.units ? ` · ${num(x.units)} واحد` : "")),
     h("div", { class: "kv" }, h("span", {}, "کانفیگ‌ها"), h("b", {}, num(x.clients))),
     h("div", { class: "kv" }, h("span", {}, "مصرف"), h("b", {}, size(x.used || 0))),
     h("div", { class: "section-title" }, owner ? "تغییر اعتبار" : "انتقال اعتبار"),
@@ -329,7 +329,7 @@ function sellerSheet(x) {
 // unused credit comes back to the reseller.
 function deleteSellerSheet(x) {
   const close = sheet(h("h2", {}, `«${x.name || x.id}» حذف شود؟`),
-    h("p", { class: "muted" }, `${num(x.clients || 0)} کانفیگِ این زیرمجموعه هم حذف می‌شوند و دیگر کار نمی‌کنند. اعتبار باقی‌مانده‌اش (${size(x.credit || 0)}${x.units ? ` و ${num(x.units)} واحد` : ""}) به اعتبار شما برمی‌گردد. این کار برگشت ندارد.`),
+    h("p", { class: "muted" }, `${num(x.clients || 0)} کانفیگِ این زیرمجموعه هم حذف می‌شوند و دیگر کار نمی‌کنند. اعتبار باقی‌مانده‌اش (${gbSize(x.credit || 0)}${x.units ? ` و ${num(x.units)} واحد` : ""}) به اعتبار شما برمی‌گردد. این کار برگشت ندارد.`),
     h("div", { class: "row" },
       btn("بله، حذف", "danger", async () => {
         try { const r = await api("POST", "m/sellers/delete", { id: x.id }); close(); haptic("success"); toast(`حذف شد${r.clients ? ` · ${num(r.clients)} کانفیگ` : ""}`); m2Reload(); }
@@ -674,7 +674,7 @@ function resaleView() {
   out.push(h("div", { class: "ulist" }, d.panels.map((x) => h("button", { class: `urow ${x.enabled ? "" : "off"}`, onclick: () => soldPanelSheet(x) },
     h("div", { class: "u-main" },
       h("div", { class: "u-top" }, h("b", { class: "ltr" }, x.login || x.id), x.buyer ? h("span", { class: "muted small" }, x.buyer) : null, x.enabled ? null : h("span", { class: "pill" }, "خاموش")),
-      h("div", { class: "u-meta" }, h("span", {}, `اعتبار ${size(x.credit)}، ${num(x.clients)} کانفیگ`), h("span", {}, `${toman(x.paid)} تومان`)),
+      h("div", { class: "u-meta" }, h("span", {}, `اعتبار ${gbSize(x.credit)}، ${num(x.clients)} کانفیگ`), h("span", {}, `${toman(x.paid)} تومان`)),
       x.note ? h("div", { class: "u-note" }, x.note) : null)))));
   // Settings, folded: prices, banner, plans of the panels sold, capacity.
   const [onRow, onBox] = check("فروش پنل در ربات من (دکمهٔ «پنل نمایندگی» برای مشتری‌ها)", v.resale ? v.resale.enabled : true);
@@ -810,7 +810,7 @@ function soldLimitsSheet(x) {
 
 function soldPanelSheet(x) {
   const close = sheet(h("div", { class: "row between" }, h("h2", { class: "ltr" }, x.login || x.id), x.enabled ? h("span", { class: "pill good" }, "فعال") : h("span", { class: "pill" }, "خاموش")),
-    h("div", { class: "kv" }, h("span", {}, "اعتبار"), h("b", {}, size(x.credit))),
+    h("div", { class: "kv" }, h("span", {}, "اعتبار"), h("b", {}, gbSize(x.credit))),
     h("div", { class: "kv" }, h("span", {}, "کانفیگ‌ها"), h("b", {}, `${num(x.clients)} (${num(x.active)} فعال)`)),
     h("div", { class: "kv" }, h("span", {}, "فروخته در"), h("b", {}, x.sold ? date(x.sold) : "—")),
     h("div", { class: "kv" }, h("span", {}, "پرداختی خریدار / عمدهٔ شما"), h("b", {}, `${toman(x.paid)} / ${toman(x.cost)}`)),

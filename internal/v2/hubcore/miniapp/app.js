@@ -78,9 +78,12 @@ function size(b) {
   if (b < 0) return "نامحدود";
   const u = ["بایت", "کیلوبایت", "مگابایت", "گیگ", "ترابایت"];
   let i = 0;
-  while (b >= 1024 && i < u.length - 1) { b /= 1024; i++; }
+  while (b >= 1024 && i < 3 && i < u.length - 1) { b /= 1024; i++; }
+  if (i === 3 && b >= 1000 && u.length > 4) { b /= 1000; i++; } // a TB is 1000 GB
   return `${num(b)} ${u[i]}`;
 }
+// gbSize: a reseller's credit always in whole GB, never TB (resellers count in GB).
+function gbSize(b) { if (b < 0) return "نامحدود"; return b >= 2 ** 30 ? `${num(Math.round(b / 2 ** 30))} گیگ` : size(b); }
 const toman = (n) => new Intl.NumberFormat("fa-IR").format(n);
 const date = (u) => new Intl.DateTimeFormat("fa-IR-u-ca-persian", { dateStyle: "medium" }).format(new Date(u * 1000));
 
