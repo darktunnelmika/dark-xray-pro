@@ -38,12 +38,13 @@
     done = true; c.classList.add("out");
     setTimeout(function () { c.remove(); }, 350);
   }
-  // Leave once the account is on screen and the mark has closed (1.7 s), or
-  // after 4 s whatever happens.
+  // Leave once the account is on screen and the mark has closed (1.7 s). On a
+  // slow line it stays up to 12 s (it left at 4 s onto a page still loading);
+  // a tap skips it at any time.
   var app = document.getElementById("app"), ready = false;
   function check() { if (ready && performance.now() - t0 >= 1700) finish(); }
-  if (app) new MutationObserver(function () { if (!app.querySelector(".boot")) { ready = true; check(); } }).observe(app, { childList: true, subtree: true });
-  setTimeout(finish, 4000);
+  if (app) new MutationObserver(function () { if (!app.querySelector(".boot0")) { ready = true; check(); } }).observe(app, { childList: true, subtree: true });
+  setTimeout(finish, 12000);
   c.addEventListener("pointerdown", finish);
   (function loop(t) { if (c.isConnected) { draw(performance.now() - t0); if (!done) check(); requestAnimationFrame(loop); } })(0);
 })();

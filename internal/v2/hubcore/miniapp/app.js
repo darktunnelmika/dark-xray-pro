@@ -18,6 +18,11 @@ if (tg) {
   try { tg.disableVerticalSwipes && tg.disableVerticalSwipes(); } catch {}
 }
 
+// The fingerprint this build's files are named with (?v=…, miniappstatic.go):
+// a file asked for under it is kept by the phone and not downloaded again.
+const VER = (() => { try { return new URL(document.currentScript.src).searchParams.get("v") || ""; } catch { return ""; } })();
+const asset = (f) => (VER ? `${f}?v=${VER}` : f);
+
 const app = document.getElementById("app");
 const tabs = document.getElementById("tabs");
 let state = null;
@@ -1960,17 +1965,35 @@ tabs.addEventListener("click", (e) => {
 });
 
 // loadManage brings in the management screens (managers only).
+// The three scripts download together and run in order (async = false), so a
+// manager does not wait for them one after another. Asked for once.
 function loadManage() {
-  return new Promise((res) => {
-    const css = document.createElement("link"); css.rel = "stylesheet"; css.href = "manage.css"; document.head.append(css);
-    const add = (src, next) => { const js = document.createElement("script"); js.src = src; js.onload = next; js.onerror = next; document.head.append(js); };
-    add("manage.js", () => add("manage2.js", () => add("desk.js", res))); // manage2.js: credit, sellers, bot, cards, plans, reports; desk.js: support
-  });
+  if (loadManage.p) return loadManage.p;
+  return (loadManage.p = new Promise((res) => {
+    const css = document.createElement("link"); css.rel = "stylesheet"; css.href = asset("manage.css"); document.head.append(css);
+    const files = ["manage.js", "manage2.js", "desk.js"]; // manage2.js: credit, sellers, bot, cards, plans, reports; desk.js: support
+    let left = files.length;
+    for (const f of files) {
+      const js = document.createElement("script"); js.async = false; js.src = asset(f);
+      js.onload = js.onerror = () => { if (!--left) res(); };
+      document.head.append(js);
+    }
+  }));
 }
+// A manager's phone remembers it is one, so its screens start loading with
+// the very first request instead of after the answer to it.
+const mgrSeen = () => { try { return localStorage.getItem("dk_mgr") === "1"; } catch { return false; } };
+const mgrKeep = (on) => { try { on ? localStorage.setItem("dk_mgr", "1") : localStorage.removeItem("dk_mgr"); } catch {} };
 
 async function load(first = true) {
+  // The first opening asks for the role and the account together (they were
+  // one after the other), and a known manager's screens with them.
+  let me1 = null;
   if (first) {
+    me1 = api("GET", "me"); me1.catch(() => {});
+    if (mgrSeen()) loadManage();
     try { role = await api("GET", "role"); } catch { role = { manage: false, store: true }; }
+    mgrKeep(!!role.manage);
     if (role.manage) {
       await loadManage();
       if (new URLSearchParams(location.search).get("m") === "1" || !role.store || modeLast() === "sell") tab = "manage";
@@ -1982,7 +2005,7 @@ async function load(first = true) {
     }
   }
   if (first && new URLSearchParams(location.search).get("v") === "status") tab = "status";
-  try { state = await api("GET", "me"); render(); syncBack(); if (first) { loadPanels(); loadWheel(); } if (tab !== "status") setTimeout(() => tour(tab === "manage" ? "manage" : "shop"), 600); }
+  try { state = await (me1 || api("GET", "me")); render(); syncBack(); if (first) { loadPanels(); loadWheel(); } if (tab !== "status") setTimeout(() => tour(tab === "manage" ? "manage" : "shop"), 600); }
   catch (e) {
     if (!first) { toast(e.message); return; }
     if (role.manage) { state = null; tab = "manage"; render(); return; }

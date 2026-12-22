@@ -221,6 +221,22 @@ input:focus-visible, .btn:focus-visible, .chip:focus-visible { outline: 2px soli
 @keyframes fall { to { transform: translateY(105vh) rotate(calc(var(--r) + 540deg)); opacity: .2; } }
 
 .boot { display: grid; place-items: center; min-block-size: 70dvh; }
+/* An element with the hidden attribute is not shown, whatever its class says
+   (the bar, the toast and others set a display of their own). */
+[hidden] { display: none !important; }
+/* The first screen, until the account arrives: the page's own shape in soft
+   blocks (header, the big card, four shortcuts, two cards). */
+.boot0 { display: grid; gap: 14px; padding: 18px 16px 0; }
+.boot0 i { display: block; border-radius: 14px; background: linear-gradient(90deg, var(--surface), var(--surface-2), var(--surface)); background-size: 200% 100%; animation: skel 1.2s infinite linear; }
+.b0-head { display: flex; align-items: center; gap: 12px; }
+.b0-head > div { flex: 1; display: grid; gap: 8px; }
+.boot0 .b0-av { inline-size: 46px; block-size: 46px; border-radius: 50%; flex: none; }
+.boot0 .b0-l1 { inline-size: 34%; block-size: 11px; border-radius: 6px; }
+.boot0 .b0-l2 { inline-size: 56%; block-size: 16px; border-radius: 8px; }
+.boot0 .b0-hero { block-size: 188px; border-radius: 22px; }
+.b0-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.boot0 .b0-row i { block-size: 64px; border-radius: 16px; }
+.boot0 .b0-card { block-size: 84px; border-radius: 18px; }
 .spinner { inline-size: 34px; block-size: 34px; border-radius: 50%; border: 3px solid var(--line); border-block-start-color: var(--ion); animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 

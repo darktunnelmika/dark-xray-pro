@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"mime"
 	"net/http"
 	"net/url"
@@ -216,13 +215,10 @@ func registerMiniApp(mux *http.ServeMux, s *Store) {
 		}
 		return scheme + "://" + r.Host
 	}
-	static, _ := fs.Sub(miniappFS, "miniapp")
-	files := http.FileServer(http.FS(static))
 	mux.Handle("GET /app/", http.StripPrefix("/app/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self' https://telegram.org; style-src 'self'; img-src 'self' data: https://t.me; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Cache-Control", "no-cache")
-		files.ServeHTTP(w, r)
+		serveMiniStatic(w, r, r.URL.Path) // gzipped, with an ETag, kept by the phone (miniappstatic.go)
 	})))
 	// sellerOf is filled per request by user(): "" for the main bot, a
 	// reseller id when the Mini App was opened from that reseller's bot
