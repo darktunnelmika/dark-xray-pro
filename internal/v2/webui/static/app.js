@@ -16,7 +16,7 @@
 })();
 const I18N = {
   en: {
-    dashboard: "Dashboard", clients: "Clients", inbounds: "Inbounds", nodes: "Nodes", routing: "Routing", settings: "Settings",
+    dashboard: "Dashboard", clients: "Clients", inbounds: "Inbounds", nodes: "Nodes", tunnels: "Tunnels", routing: "Routing", settings: "Settings",
     login: "Sign in", username: "Username", password: "Password", badLogin: "Invalid username or password",
     nodesOnline: "Nodes online", activeClients: "Active clients", onlineUsers: "Online now", trafficToday: "Traffic today", trafficTotal: "Total traffic",
     add: "Add", edit: "Edit", delete: "Delete", save: "Save", cancel: "Cancel", close: "Close", copy: "Copy", copied: "Copied",
@@ -82,7 +82,7 @@ const I18N = {
     health: "Health (24h)", cpu: "CPU", ram: "RAM", disk: "Disk", net: "Network", uptime: "Uptime", inRate: "in", outRate: "out", noData: "No samples yet",
   },
   fa: {
-    dashboard: "داشبورد", clients: "کلاینت‌ها", inbounds: "اینباندها", nodes: "نودها", routing: "مسیریابی", settings: "تنظیمات",
+    dashboard: "داشبورد", clients: "کلاینت‌ها", inbounds: "اینباندها", nodes: "نودها", tunnels: "تونل‌ها", routing: "مسیریابی", settings: "تنظیمات",
     login: "ورود", username: "نام کاربری", password: "رمز عبور", badLogin: "نام کاربری یا رمز اشتباه است",
     nodesOnline: "نود آنلاین", activeClients: "کلاینت فعال", onlineUsers: "آنلاین الان", trafficToday: "ترافیک امروز", trafficTotal: "کل ترافیک",
     add: "افزودن", edit: "ویرایش", delete: "حذف", save: "ذخیره", cancel: "انصراف", close: "بستن", copy: "کپی", copied: "کپی شد",
@@ -335,7 +335,7 @@ function confirmAction(text, label) {
 }
 
 // ---------- Views ----------
-const allRoutes = { dashboard: viewDashboard, online: viewOnline, clients: viewClients, groups: viewGroups, inbounds: viewInbounds, nodes: viewNodes, routing: viewRouting, reps: viewReps, tenants: viewTenants, shop: viewShop, resale: viewResale, tickets: viewTickets, analytics: viewAnalytics, finance: viewFinance, activity: viewActivity, staff: viewStaff, settings: viewSettings };
+const allRoutes = { dashboard: viewDashboard, online: viewOnline, clients: viewClients, groups: viewGroups, inbounds: viewInbounds, nodes: viewNodes, tunnels: viewTunnels, routing: viewRouting, reps: viewReps, tenants: viewTenants, shop: viewShop, resale: viewResale, tickets: viewTickets, analytics: viewAnalytics, finance: viewFinance, activity: viewActivity, staff: viewStaff, settings: viewSettings };
 let me = null;
 let routes = allRoutes;
 function fullOwner() { return me && me.role === "owner" && !me.level; }
@@ -395,6 +395,7 @@ const ICONS = {
   staff: "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10zM9 12l2 2 4-4",
   settings: "M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6",
   routing: "M6 3v12M18 9v12M6 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM18 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM6 15c0-4 12-2 12-6",
+  tunnels: "M3 12h4M17 12h4M7 7a7 7 0 0 1 10 0M7 17a7 7 0 0 0 10 0M7 7v10M17 7v10",
 };
 function icon(name) {
   const svg = svgEl("svg", { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": 1.8, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" });
@@ -547,7 +548,7 @@ async function loadNotifs() {
 const NAV_GROUPS = [
   ["overview", ["dashboard", "analytics", "online"]],
   ["people", ["clients", "groups", "reps", "sellers", "tenants"]],
-  ["infra", ["inbounds", "nodes", "routing"]],
+  ["infra", ["inbounds", "nodes", "tunnels", "routing"]],
   ["sales", ["shop", "resale", "tickets", "credit", "finance"]],
   ["system", ["activity", "staff", "settings"]],
 ];
@@ -1337,11 +1338,114 @@ function tunnelStrip(nodes) {
   const ago = (u) => { const m = Math.max(0, Math.round((Date.now() / 1000 - u) / 60)); return m < 60 ? `${fmtNum(m)} ${fa ? "دقیقه" : "min"}` : m < 1440 ? `${fmtNum(Math.round(m / 60))} ${fa ? "ساعت" : "h"}` : `${fmtNum(Math.round(m / 1440))} ${fa ? "روز" : "d"}`; };
   items.sort((a, b) => (a.tn.up - b.tn.up) || String(a.tn.name).localeCompare(String(b.tn.name)));
   return h("div", { class: "tun-strip", role: "list", "aria-label": fa ? "تونل‌ها" : "Tunnels" },
-    h("span", { class: "tun-title" }, fa ? "تونل‌ها" : "Tunnels"),
+    h("a", { class: "tun-title", href: "#/tunnels" }, fa ? "تونل‌ها ←" : "Tunnels →"),
     items.map(({ nd, tn }) => h("span", { class: `tun ${tn.up ? "up" : "down"}`, role: "listitem",
       title: [tn.iface, tn.peer, tn.remote].filter(Boolean).join(" · ") + (tn.since ? ` · ${fa ? "از" : "since"} ${ago(tn.since)}` : "") },
       h("span", { class: "dot" }), h("b", { dir: "ltr" }, tn.name), h("span", { class: "muted" }, "→ ", nd.Name || nd.ID),
       h("span", { dir: "ltr", class: tn.up ? (tn.loss > 0 ? "warn" : "") : "bad" }, tn.up ? `${tn.rtt_ms > 0 ? `${Math.round(tn.rtt_ms)}ms` : (fa ? "وصل" : "up")}${tn.loss > 0 ? ` · ${Math.round(tn.loss)}%` : ""}` : (fa ? `قطع · ${ago(tn.since)}` : `down · ${ago(tn.since)}`)))));
+}
+
+// ---------- Tunnels (tunnelpage.go): by Iran server, what each carries ----------
+async function viewTunnels() {
+  const fa = lang === "fa";
+  const T = (a, b) => (fa ? a : b);
+  const fmtNum = (n) => Number(n || 0).toLocaleString(fa ? "fa-IR" : "en-US");
+  const root = h("div", { class: "tunpage" });
+  const body = h("div", { class: "tp-body" });
+  const sum = h("div", { class: "tp-sum" });
+  let prev = null, prevAt = 0, lastOk = Date.now();
+  const liveTxt = h("span", {}), live = h("span", { class: "gs-live", role: "status" }, h("span", { class: "live-dot" }), liveTxt);
+  const dur = (sec) => {
+    sec = Math.max(0, Math.round(sec));
+    const d = Math.floor(sec / 86400), hh = Math.floor((sec % 86400) / 3600), m = Math.floor((sec % 3600) / 60);
+    return d ? T(`${fmtNum(d)} روز ${fmtNum(hh)} ساعت`, `${d}d ${hh}h`) : hh ? T(`${fmtNum(hh)} ساعت ${fmtNum(m)} دقیقه`, `${hh}h ${m}m`) : T(`${fmtNum(m)} دقیقه`, `${m}m`);
+  };
+  const key = (x) => `${x.node}|${x.name}`;
+  const row = (x, rate) => {
+    const ok = x.up && x.node_online;
+    const unused = !x.uses.length;
+    const ports = [...new Set(x.uses.map((u) => `${u.port}→${u.to}`))];
+    const tl = h("div", { class: "tp-tl", title: T("۲۴ ساعت گذشته", "Last 24 hours"), "aria-hidden": "true" },
+      (x.timeline || []).map((v) => h("i", { class: v === 1 ? "u" : v === 0 ? "d" : v === 2 ? "m" : "" })));
+    const pool = x.pool_target ? (() => {
+      const bar = h("i", {}); bar.style.inlineSize = `${Math.min(100, (100 * x.pool_live) / x.pool_target)}%`;
+      return h("span", { class: `tp-pool ${x.pool_live * 2 < x.pool_target ? "low" : ""}`, title: T("اتصال‌های داخل تونل", "Pooled connections") },
+        h("span", { class: "tp-poolbar" }, bar), h("span", { dir: "ltr" }, `${x.pool_live}/${x.pool_target}`));
+    })() : null;
+    const stat = (k, v, cls) => h("span", { class: `tp-stat ${cls || ""}` }, h("small", {}, k), h("b", {}, v));
+    return h("div", { class: `tp-row ${ok ? "up" : "down"} ${unused ? "unused" : ""}`, role: "listitem" },
+      h("div", { class: "tp-main" },
+        h("span", { class: "dot", "aria-label": ok ? T("وصل", "up") : T("قطع", "down") }),
+        h("div", { class: "tp-name" },
+          h("b", {}, x.uses[0] ? x.uses[0].remark.replace(/ - .*$/, "") || x.node_name : x.node_name),
+          h("small", { class: "muted", dir: "ltr" }, `${x.node} · ${x.name}`)),
+        h("div", { class: "tp-tags" },
+          ports.map((p) => h("span", { class: "tp-tag", dir: "ltr", title: T("پورت ایران → پورت نود", "Iran port → node port") }, `:${p}`)),
+          x.transport ? h("span", { class: `tp-tag ${/udp|kcp/.test(x.transport) ? "udp" : ""}` }, x.transport) : null,
+          unused ? h("span", { class: "badge warn" }, T("بی‌استفاده", "Unused")) : null,
+          !x.node_online ? h("span", { class: "badge bad" }, T("نود قطع", "Node offline")) : null)),
+      h("div", { class: "tp-stats" },
+        stat(T("وضعیت", "State"), ok ? (x.up_sec ? T(`وصل · ${dur(x.up_sec)}`, `up · ${dur(x.up_sec)}`) : T("وصل", "up")) : T(`قطع · ${dur(Date.now() / 1000 - x.since)}`, `down · ${dur(Date.now() / 1000 - x.since)}`), ok ? "good" : "bad"),
+        ok && x.rtt_ms > 0 ? stat(T("تأخیر", "Latency"), `${fmtNum(Math.round(x.rtt_ms))}ms`, x.rtt_ms > 150 ? "warn" : "") : null,
+        ok && pool ? h("span", { class: "tp-stat" }, h("small", {}, T("اتصال‌ها", "Pool")), pool) : null,
+        !unused ? stat(T("ترافیک امروز", "Today"), bytes(x.today)) : null,
+        !unused && rate != null ? stat(T("الان", "Now"), `${bytes(rate)}/s`) : null,
+        x.flaps24 ? stat(T("قطعی ۲۴ ساعت", "Drops, 24h"), fmtNum(x.flaps24), x.flaps24 > 3 ? "bad" : "warn") : null,
+        x.fails ? stat(T("وصل‌نشدن", "Failed dials"), fmtNum(x.fails), "muted") : null),
+      tl,
+      x.uses.length ? h("div", { class: "tp-uses small muted" }, x.uses.map((u) => h("span", { class: u.enabled ? "" : "off", title: u.enabled ? "" : T("در ساب خاموش", "Off in subscriptions") }, `${u.inbound}: ${u.address}:${u.port}`))) : null);
+  };
+  const draw = (groups) => {
+    const now = Date.now();
+    const rates = {};
+    if (prev && now - prevAt > 2000) for (const g of groups) for (const x of g.tunnels) {
+      const p = prev[key(x)];
+      if (p != null && x.today >= p) rates[key(x)] = (x.today - p) / ((now - prevAt) / 1000);
+    }
+    prev = {}; prevAt = now;
+    for (const g of groups) for (const x of g.tunnels) prev[key(x)] = x.today;
+    const all = groups.flatMap((g) => g.tunnels);
+    const down = all.filter((x) => !(x.up && x.node_online)).length, unused = all.filter((x) => !x.uses.length).length;
+    sum.replaceChildren(
+      h("span", { class: "tp-chip good" }, T(`${fmtNum(all.length - down)} وصل`, `${all.length - down} up`)),
+      down ? h("span", { class: "tp-chip bad" }, T(`${fmtNum(down)} قطع`, `${down} down`)) : null,
+      unused ? h("span", { class: "tp-chip warn" }, T(`${fmtNum(unused)} بی‌استفاده`, `${unused} unused`)) : null,
+      h("span", { class: "tp-chip" }, T(`${fmtNum(groups.length)} سرور ایران`, `${groups.length} relay servers`)),
+      h("span", { class: "tp-chip" }, T(`امروز ${bytes(all.reduce((a, x) => a + x.today, 0))}`, `today ${bytes(all.reduce((a, x) => a + x.today, 0))}`)));
+    body.replaceChildren(...(groups.length ? groups.map((g) => {
+      const gdown = g.tunnels.filter((x) => !(x.up && x.node_online)).length;
+      return h("section", { class: `card tp-group ${gdown ? "has-down" : ""}` },
+        h("div", { class: "tp-ghead" },
+          h("h2", { dir: "ltr" }, "🇮🇷 ", g.peer),
+          h("span", { class: "tp-names" }, (g.names || []).map((n) => h("span", { class: "tp-tag", dir: "ltr" }, n))),
+          h("span", { class: "spacer" }),
+          h("span", { class: "small muted" }, T(`${fmtNum(g.tunnels.length)} تونل · امروز ${bytes(g.tunnels.reduce((a, x) => a + x.today, 0))}`, `${g.tunnels.length} tunnels · today ${bytes(g.tunnels.reduce((a, x) => a + x.today, 0))}`))),
+        h("div", { class: "tp-list", role: "list" }, g.tunnels.map((x) => row(x, rates[key(x)]))));
+    }) : [h("div", { class: "card gs-empty" }, T("هیچ نودی تونلی گزارش نکرده است.", "No node reports a tunnel."))]));
+  };
+  const showLive = () => {
+    const stale = Date.now() - lastOk > 30000;
+    live.classList.toggle("stale", stale);
+    liveTxt.textContent = stale ? T("قطع؛ تلاش دوباره…", "Offline; retrying…") : T("زنده", "Live");
+  };
+  let busy = false;
+  const load = async () => {
+    if (busy) return;
+    busy = true;
+    try { draw(await api("GET", "/api/v2/admin/tunnels")); lastOk = Date.now(); } catch {} finally { busy = false; showLive(); }
+  };
+  const timer = setInterval(() => {
+    if (!root.isConnected) return clearInterval(timer);
+    if (!document.hidden && !body.matches(":hover")) load();
+    else showLive();
+  }, 10000);
+  await load();
+  fill(root,
+    h("div", { class: "gs-top" }, h("h1", {}, T("تونل‌ها", "Tunnels")), live, h("span", { class: "spacer" })),
+    h("p", { class: "small muted tp-hint" }, T("هر کارت یک سرور ایران است با تونل‌هایی که از آن به نودها می‌رود. «بی‌استفاده» یعنی هیچ آدرس تونلی در اینباندها به آن سرور و این نوع تونل اشاره نمی‌کند. نوار پایین هر تونل ۲۴ ساعت گذشته است: سبز وصل، قرمز قطع، زرد قطع و وصل.",
+      "Each card is a relay server with the tunnels from it to the nodes. “Unused”: no tunnel address in the inbounds points to that server over this kind of tunnel. The strip under each tunnel is the last 24 hours: green up, red down, amber both.")),
+    sum, body);
+  return root;
 }
 
 function hubStrip(si) {

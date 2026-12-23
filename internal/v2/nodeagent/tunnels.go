@@ -36,6 +36,8 @@ type TunnelMonitor struct {
 	MDTConf  string // Max Dark Tunnel tunnel files (/etc/max-dark-tunnel/tunnels)
 	SysNet   string // /sys/class/net
 	Ping     func(ctx context.Context, iface, peer string) (rttMS, loss float64, err error)
+	// Dial times a TCP connect to a BackPack tunnel's far end (ms; 0 failed).
+	Dial func(ctx context.Context, addr string) float64
 	// BackpackDir holds BackPack's metrics files (/etc/backpack/*.metrics.json).
 	BackpackDir string
 	// BPPList runs `bpp list --json` (BackPack Premium); nil = none.
@@ -50,8 +52,9 @@ type TunnelMonitor struct {
 
 // extStatus is a tunnel's own word on itself (BackPack, BackPack Premium).
 type extStatus struct {
-	up  bool
-	rtt float64
+	up       bool
+	rtt      float64
+	endpoint string // host:port to time a TCP connection to (BackPack)
 }
 
 const (
@@ -134,7 +137,15 @@ func (m *TunnelMonitor) Probe(ctx context.Context) {
 					results <- res{key, 0, 100, errors.New("not connected")}
 					return
 				}
-				results <- res{key, st.rtt, 0, nil}
+				rtt := st.rtt
+				if rtt == 0 && st.endpoint != "" {
+					dial := m.Dial
+					if dial == nil {
+						dial = dialRTT
+					}
+					rtt = dial(pctx, st.endpoint) // its own word says up; this says how far
+				}
+				results <- res{key, rtt, 0, nil}
 				return
 			}
 			if name, ok := strings.CutPrefix(t.Iface, mdtPrefix); ok {
@@ -174,6 +185,7 @@ func (m *TunnelMonitor) Probe(ctx context.Context) {
 			m.state[r.key] = s
 		}
 		s.t.Name, s.t.Remote = t.Name, t.Remote
+		s.t.Transport, s.t.Endpoint, s.t.PoolLive, s.t.PoolTarget, s.t.UpSec, s.t.Fails = t.Transport, t.Endpoint, t.PoolLive, t.PoolTarget, t.UpSec, t.Fails
 		s.t.RTTms, s.t.Loss = r.rtt, r.loss
 		if r.err != nil || r.loss >= 100 {
 			s.fails++
@@ -399,8 +411,19 @@ func (m *TunnelMonitor) discoverBackpack(ctx context.Context) []wire.Tunnel {
 			var st struct {
 				Name      string    `json:"name"`
 				Peer      string    `json:"peer"`
+				Transport string    `json:"transport"`
+				Uptime    string    `json:"uptime"`
 				Connected bool      `json:"connected"`
 				Taken     time.Time `json:"taken"`
+				Pool      struct {
+					Live   int `json:"live"`
+					Target int `json:"target"`
+				} `json:"pool"`
+				Mux struct {
+					Routes []struct {
+						Failures int `json:"failures"`
+					} `json:"routes"`
+				} `json:"wsmux_data"`
 			}
 			b, err := os.ReadFile(f)
 			if err != nil || json.Unmarshal(b, &st) != nil {
@@ -419,9 +442,17 @@ func (m *TunnelMonitor) discoverBackpack(ctx context.Context) []wire.Tunnel {
 				name = strings.TrimSuffix(filepath.Base(f), ".metrics.json")
 			}
 			iface := bpPrefix + name
-			m.ext[iface] = extStatus{up: st.Connected}
+			m.ext[iface] = extStatus{up: st.Connected, endpoint: st.Peer}
 			host := hostOnly(st.Peer)
-			out = append(out, wire.Tunnel{Name: name, Iface: iface, Peer: host, Remote: host})
+			t := wire.Tunnel{Name: name, Iface: iface, Peer: host, Remote: host, Transport: st.Transport, Endpoint: st.Peer,
+				PoolLive: st.Pool.Live, PoolTarget: st.Pool.Target}
+			if d, err := time.ParseDuration(st.Uptime); err == nil {
+				t.UpSec = int64(d / time.Second)
+			}
+			for _, r := range st.Mux.Routes {
+				t.Fails += r.Failures
+			}
+			out = append(out, t)
 		}
 	}
 	if m.BPPList != nil {
@@ -509,4 +540,19 @@ func hostOnly(a string) string {
 		return h
 	}
 	return a
+}
+
+// dialRTT is the time to open a TCP connection to addr (host:port), in ms;
+// 0 when it cannot be opened within a few seconds.
+func dialRTT(ctx context.Context, addr string) float64 {
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	start := time.Now()
+	c, err := (&net.Dialer{}).DialContext(ctx, "tcp", addr)
+	if err != nil {
+		return 0
+	}
+	ms := float64(time.Since(start).Microseconds()) / 1000
+	c.Close()
+	return ms
 }

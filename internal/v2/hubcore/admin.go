@@ -641,6 +641,7 @@ func AdminHandlerWith(s *Store, adminToken, subBase string, ui http.Handler, ext
 	s.booksRoutes(mux.ServeMux, guard)                                                                    // the owner's books: income, costs, connected shops' traffic (books.go)
 	s.soldByRoutes(mux.ServeMux, guard)                                                                   // the seller a free-standing panel is topped up from (soldby.go)
 	s.repGroupRoutes(mux.ServeMux, guard)                                                                 // the resellers page: groups, moving, debts by hand (repgroupsweb.go)
+	s.tunnelRoutes(mux.ServeMux, guard)                                                                   // tunnels by far end (tunnelpage.go)
 	s.groupStatsRoutes(mux.ServeMux, guard)                                                               // one group's statistics (groupstats.go)
 	s.repDomainRoutes(mux.ServeMux, guard, repOnly, func(r *http.Request) string { return who(r).RepID }) // resellers' own domains (repdomain.go)
 	s.routeMoveRoutes(mux.ServeMux, guard)                                                                // move a node between inbounds (routemove.go)

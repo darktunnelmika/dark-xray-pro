@@ -49,7 +49,8 @@ type Bot struct {
 	want       map[int64]string    // what a chat was after when the channel gate stopped it
 	lastNotify time.Time
 	nodeState  map[string]bool
-	tunState   map[string]bool // node|tunnel -> up (alerts on change)
+	tunState   map[string]bool  // node|tunnel -> up (alerts on change)
+	poolLow    map[string]int64 // node|tunnel -> since when its pool is below half (0 = alert sent)
 	lastDaily  string
 	schedBusy  bool
 	menuURL    string // Mini App address the menu button points at
@@ -1536,6 +1537,7 @@ func (b *Bot) watchNodes(ctx context.Context) {
 	if first {
 		b.nodeState = map[string]bool{} // node -> a down alert went out
 		b.tunState = map[string]bool{}  // node|tunnel -> a down alert went out
+		b.poolLow = map[string]int64{}
 	}
 	var changes []string
 	mins := func(sec int64) string { return faInt((sec + 59) / 60) }
@@ -1568,6 +1570,23 @@ func (b *Bot) watchNodes(ctx context.Context) {
 			case t.Up && b.tunState[key]:
 				delete(b.tunState, key)
 				changes = append(changes, fmt.Sprintf("🟢 تونل <b>%s</b> به نود <b>%s</b> دوباره وصل شد%s.", esc(t.Name), esc(n.ID), tunRTT(" (%.0fms)", t.RTTms)))
+			}
+			// A BackPack tunnel that is up with less than half of its pooled
+			// connections carries users slowly: say so after alertGrace.
+			low := t.Up && t.PoolTarget > 0 && t.PoolLive*2 < t.PoolTarget
+			switch since, seen := b.poolLow[key]; {
+			case low && !seen:
+				b.poolLow[key] = now
+			case low && since > 0 && now-since >= alertGrace:
+				b.poolLow[key] = 0
+				if !first {
+					changes = append(changes, fmt.Sprintf("🟠 تونل <b>%s</b> به نود <b>%s</b> فقط %s از %s اتصالش برقرار است؛ کاربرانش کند می‌شوند.", esc(t.Name), esc(n.ID), faInt(int64(t.PoolLive)), faInt(int64(t.PoolTarget))))
+				}
+			case !low && seen:
+				delete(b.poolLow, key)
+				if since == 0 && t.Up {
+					changes = append(changes, fmt.Sprintf("🟢 اتصال‌های تونل <b>%s</b> به نود <b>%s</b> دوباره کامل شد (%s/%s).", esc(t.Name), esc(n.ID), faInt(int64(t.PoolLive)), faInt(int64(t.PoolTarget))))
+				}
 			}
 		}
 	}

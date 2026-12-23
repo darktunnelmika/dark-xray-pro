@@ -141,6 +141,7 @@ type Store struct {
 	panelC   panelCache       // the dashboard's overview and insights, a few seconds
 	tlinks   tenantLinksCache // shop clients' links by links_version (tenantlinks.go)
 	live     liveStats        // the statistics page's live figures (livestats.go)
+	tunLast  tunnelLast       // tunnels' last state and names resolved (tunnelpage.go)
 }
 
 // tmpDir is next to the database, so snapshots stay on the same disk.
@@ -387,6 +388,10 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	if err := st.ensureRepGrowthSchema(); err != nil {
+		st.Close()
+		return nil, err
+	}
+	if err := st.ensureTunnelEventsSchema(); err != nil {
 		st.Close()
 		return nil, err
 	}

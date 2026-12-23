@@ -57,6 +57,9 @@ spooled=?, reported_revision=?, config_revision=?, config_sha256=? WHERE id=?`,
 		if _, err := tx.ExecContext(ctx, `UPDATE nodes SET host_json=? WHERE id=?`, string(hj), nodeID); err != nil {
 			return wire.SyncResponse{}, err
 		}
+		if err := s.recordTunnelsTx(ctx, tx, nodeID, req.Host.Tunnels, now); err != nil {
+			return wire.SyncResponse{}, err
+		}
 		bucket := now - now%300
 		ramPct := 0.0
 		if req.Host.RAMTotal > 0 {

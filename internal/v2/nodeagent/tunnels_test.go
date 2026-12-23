@@ -179,6 +179,10 @@ func TestTunnelMonitorBackpack(t *testing.T) {
 			name, time.Now().Add(-age).UTC().Format(time.RFC3339Nano), peer, connected)), 0o644)
 	}
 	writeBP("server-2443-kharej", "192.0.2.30:2443", true, 5*time.Second)
+	_ = os.WriteFile(filepath.Join(bp, "server-3054-kharej.metrics.json"), []byte(fmt.Sprintf(
+		`{"name":"server-3054-kharej","transport":"wssmux","role":"client","taken":%q,"uptime":"21h11m0s","peer":"192.0.2.67:3054","connected":true,`+
+			`"pool":{"live":22,"target":64,"configured":64},"wsmux_data":{"routes":[{"endpoint":"a","failures":3},{"endpoint":"b","failures":2}]},"runtime":{}}`,
+		time.Now().UTC().Format(time.RFC3339Nano))), 0o644)
 	writeBP("server-9000-kharej", "203.0.113.9:9000", false, 5*time.Second)
 	writeBP("gone", "203.0.113.8:1", true, time.Hour) // its service no longer writes
 	bpp := `[
@@ -192,13 +196,19 @@ func TestTunnelMonitorBackpack(t *testing.T) {
 		Ping: func(ctx context.Context, iface, peer string) (float64, float64, error) {
 			t.Fatalf("a BackPack tunnel is never pinged: %s", iface)
 			return 0, 0, nil
+		},
+		Dial: func(ctx context.Context, addr string) float64 {
+			if addr == "192.0.2.67:3054" {
+				return 31.5
+			}
+			return 0
 		}}
 	m.Probe(context.Background())
 	got := map[string]wire.Tunnel{}
 	for _, x := range m.Snapshot() {
 		got[x.Iface] = x
 	}
-	want := map[string]bool{"bp:server-2443-kharej": true, "bp:server-9000-kharej": false, "bpp:fanland": true, "bpp:broken": false, "bpp:failed": false}
+	want := map[string]bool{"bp:server-3054-kharej": true, "bp:server-2443-kharej": true, "bp:server-9000-kharej": false, "bpp:fanland": true, "bpp:broken": false, "bpp:failed": false}
 	if len(got) != len(want) {
 		t.Fatalf("tunnels %+v", got)
 	}
@@ -212,6 +222,10 @@ func TestTunnelMonitorBackpack(t *testing.T) {
 	}
 	if x := got["bp:server-2443-kharej"]; x.Remote != "192.0.2.30" {
 		t.Fatalf("backpack %+v", x)
+	}
+	if x := got["bp:server-3054-kharej"]; x.Transport != "wssmux" || x.Endpoint != "192.0.2.67:3054" || x.PoolLive != 22 || x.PoolTarget != 64 ||
+		x.UpSec != 21*3600+11*60 || x.Fails != 5 || x.RTTms != 31.5 {
+		t.Fatalf("backpack details %+v", x)
 	}
 	// fanland drops: still listed under the same far end, down after two misses.
 	bpp = `[{"name":"fanland","service":"active","enabled":true,"live":null}]`

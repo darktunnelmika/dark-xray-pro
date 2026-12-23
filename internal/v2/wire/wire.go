@@ -136,6 +136,16 @@ type Tunnel struct {
 	RTTms  float64 `json:"rtt_ms"`
 	Loss   float64 `json:"loss"`  // percent lost in the last probe
 	Since  int64   `json:"since"` // unix time of the last up/down change
+	// BackPack tunnels also say (agent v2.16+): their transport, the far
+	// end's address and port, how many of their pooled connections are up,
+	// how long they have been connected and how often reconnecting failed.
+	// RTTms is then the time to open a TCP connection to the far end.
+	Transport  string `json:"transport,omitempty"`
+	Endpoint   string `json:"endpoint,omitempty"`
+	PoolLive   int    `json:"pool_live,omitempty"`
+	PoolTarget int    `json:"pool_target,omitempty"`
+	UpSec      int64  `json:"up_sec,omitempty"`
+	Fails      int    `json:"fails,omitempty"`
 }
 
 // SyncResponse carries the desired state. Config is only present when
