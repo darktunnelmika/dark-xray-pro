@@ -1253,11 +1253,13 @@ function helloHead() {
     h("div", { class: "hello-b" }, h("span", {}, state.title || (state.reseller ? "فروشگاه" : "Dark VPN")), brandMark()),
     h("button", { class: "hello-sup", "aria-label": "پشتیبانی", onclick: () => { tap(); support(); } }, icon(IC_HEAD)));
 }
+const IC_BAG = "M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4zM3 6h18M16 10a4 4 0 0 1-8 0"; // «خرید» on the bar
 function layoutTabs() {
   const have = {};
   for (const b of tabs.querySelectorAll("button[data-tab]")) have[b.dataset.tab] = b;
   const make = (id, label, d, mid) => {
     const b = have[id] || (have[id] = h("button", { "data-tab": id }, icon(d), h("span", {}, label)));
+    const pth = b.querySelector("svg path"); if (pth && pth.getAttribute("d") !== d) pth.setAttribute("d", d);
     const sp = b.querySelector("span:not(.mid-ic)"); if (sp && sp.textContent !== label) sp.textContent = label;
     b.className = mid ? "mid" : "";
     b.setAttribute("aria-label", label);
@@ -1283,7 +1285,7 @@ function layoutTabs() {
     order = [
       make("services", "خانه", IC.home),
       make("svcs", "سرویس‌ها", IC_LAYERS),
-      make("shop", "خرید", IC.bolt, true),
+      make("shop", "خرید", IC_BAG, true),
       wh ? badge(make("wheel", "گردونه", IC_WHEEL), wheel.today || wheel.need_service ? "" : "۱", "gold") : make("guide", "راهنما", TAB_GUIDE),
       badge(make("set", "تنظیمات", IC_GEAR), !role.manage && panelSale && panelSale.on && panelSale.trial ? "•" : "", "gold dot"),
     ];
@@ -1530,15 +1532,42 @@ function celebrate(msg) {
   setTimeout(() => box.remove(), 1600);
 }
 
-// avatar: the customer's Telegram photo, else a coloured initial.
+// avatar: the customer's own Telegram photo, else a coloured initial. The
+// photo comes through the hub (api/avatar): the link Telegram gives is on
+// t.me, which a phone in Iran cannot open without a VPN, so it never showed.
+// The phone keeps the photo for a day (as a data: address) and shows it at
+// once the next time; Telegram's own link is the second choice.
+const AV = { url: "", asked: false };
+function avatarFetch() {
+  if (AV.asked) return;
+  AV.asked = true;
+  const key = "dk_av:" + ((state && state.user && state.user.id) || (tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.id) || "");
+  let c = null;
+  try { c = JSON.parse(localStorage.getItem(key) || "null"); } catch {}
+  if (c && c.d) AV.url = c.d;
+  if (c && Date.now() - c.t < 864e5) return; // asked today (photo or none)
+  fetch("api/avatar", { headers: { "X-Init-Data": initData } }).then(async (r) => {
+    let d = "";
+    if (r.ok) {
+      const blob = await r.blob();
+      d = await new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result || "")); fr.onerror = () => res(""); fr.readAsDataURL(blob); });
+      if (!/^data:image\//.test(d)) return;
+    } else if (r.status !== 404) return; // a passing failure: ask again next time
+    try { localStorage.setItem(key, JSON.stringify({ t: Date.now(), d })); } catch {}
+    if (d === AV.url) return;
+    AV.url = d;
+    for (const el of document.querySelectorAll(".av[data-av]")) el.replaceWith(avatar(null, el.dataset.av));
+  }).catch(() => {});
+}
 function avatar(u, initials) {
-  const url = (tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.photo_url) || u.photo_url || "";
-  if (/^https:\/\/t\.me\//.test(url)) {
-    const img = h("img", { class: "av photo", src: url, alt: "" });
-    img.addEventListener("error", () => img.replaceWith(h("div", { class: "av" }, initials)));
-    return img;
-  }
-  return h("div", { class: "av" }, initials);
+  avatarFetch();
+  const plain = () => h("div", { class: "av", "data-av": initials }, initials);
+  const tme = (tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.photo_url) || "";
+  const url = AV.url || (/^https:\/\/t\.me\//.test(tme) ? tme : "");
+  if (!url) return plain();
+  const img = h("img", { class: "av photo", "data-av": initials, src: url, alt: "" });
+  img.addEventListener("error", () => img.replaceWith(plain()));
+  return img;
 }
 
 // ---------- live server status (GET status) ----------

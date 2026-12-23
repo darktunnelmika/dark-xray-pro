@@ -407,7 +407,7 @@ func tgFile(ctx context.Context, token, fileID string) ([]byte, error) {
 		}
 		return cl.Do(req)
 	}
-	res, err := get("https://api.telegram.org/bot" + token + "/getFile?file_id=" + fileID)
+	res, err := get(tgAPIBase + "/bot" + token + "/getFile?file_id=" + fileID)
 	if err != nil {
 		return nil, errors.New("telegram: request failed") // never echo the URL: it holds the token
 	}
@@ -422,7 +422,7 @@ func tgFile(ctx context.Context, token, fileID string) ([]byte, error) {
 	if err != nil || !r.OK || r.Result.Path == "" {
 		return nil, ErrNotFound
 	}
-	res, err = get("https://api.telegram.org/file/bot" + token + "/" + r.Result.Path)
+	res, err = get(tgAPIBase + "/file/bot" + token + "/" + r.Result.Path)
 	if err != nil {
 		return nil, errors.New("telegram: request failed")
 	}
@@ -434,6 +434,7 @@ func tgFile(ctx context.Context, token, fileID string) ([]byte, error) {
 }
 
 func registerMiniAdmin(mux *http.ServeMux, s *Store, base func(*http.Request) string) {
+	registerMiniAvatar(mux, s) // the user's own Telegram photo (miniavatar.go)
 	mgr := func(w http.ResponseWriter, r *http.Request) (miniMgr, bool) {
 		m, _, err := s.miniManager(r.Context(), r.Header.Get("X-Init-Data"))
 		if err != nil {
