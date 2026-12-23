@@ -1253,7 +1253,7 @@ function helloHead() {
     h("div", { class: "hello-b" }, h("span", {}, state.title || (state.reseller ? "فروشگاه" : "Dark VPN")), brandMark()),
     h("button", { class: "hello-sup", "aria-label": "پشتیبانی", onclick: () => { tap(); support(); } }, icon(IC_HEAD)));
 }
-const IC_BAG = "M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4zM3 6h18M16 10a4 4 0 0 1-8 0"; // «خرید» on the bar
+const IC_BUY = "M6 6h15l-1.6 9H7.4zM6 6 5.2 3H2M9.5 20.5a1.2 1.2 0 1 0 0-2.4 1.2 1.2 0 0 0 0 2.4zM17.5 20.5a1.2 1.2 0 1 0 0-2.4 1.2 1.2 0 0 0 0 2.4z"; // «خرید» on the bar: a cart
 function layoutTabs() {
   const have = {};
   for (const b of tabs.querySelectorAll("button[data-tab]")) have[b.dataset.tab] = b;
@@ -1285,7 +1285,7 @@ function layoutTabs() {
     order = [
       make("services", "خانه", IC.home),
       make("svcs", "سرویس‌ها", IC_LAYERS),
-      make("shop", "خرید", IC_BAG, true),
+      make("shop", "خرید", IC_BUY, true),
       wh ? badge(make("wheel", "گردونه", IC_WHEEL), wheel.today || wheel.need_service ? "" : "۱", "gold") : make("guide", "راهنما", TAB_GUIDE),
       badge(make("set", "تنظیمات", IC_GEAR), !role.manage && panelSale && panelSale.on && panelSale.trial ? "•" : "", "gold dot"),
     ];
