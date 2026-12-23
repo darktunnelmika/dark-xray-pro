@@ -392,6 +392,7 @@ func TestClientQueriesAreReviewed(t *testing.T) {
 		// resellers' online clients (rep_id not '' nor a shop's '~'), and the
 		// clients a group's resellers made this month (rep_id IN the group)
 		"hubcore/groupstats.go": 2,
+		"hubcore/livestats.go":  2, // rep_id not "~": shops are not counted
 		"hubcore/hotcache.go":   1, // every routed inbound's clients for node configs: shops' clients are served too
 		"hubcore/growth.go":     5, // a group's resellers (never shops), or rep_id not "~": shops are not counted
 	}

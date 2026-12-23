@@ -7870,12 +7870,13 @@ async function viewGroupStats() {
   const kpi = (ic, k, val, extra, sub) => h("div", { class: "card kpi gs-kpi" }, h("div", { class: "k" }, icon(ic), k),
     h("div", { class: "v" }, h("span", { dir: "ltr" }, val), extra || null), sub ? h("div", { class: "small muted" }, sub) : null);
   const peakToday = Math.max(0, ...(v.online || []).filter((p) => p.hour >= Math.floor(Date.now() / 1000) - 86400).map((p) => p.peak));
-  const kpis = h("div", { class: "kpis gs-kpis" },
+  const mkKpis = () => h("div", { class: "kpis gs-kpis" },
     kpi("activity", T("مصرف امروز", "Today"), bytes(tt.today), null, tt.yesterday ? h("span", {}, T("دیروز ", "Yesterday "), h("b", { dir: "ltr" }, bytes(tt.yesterday))) : null),
     kpi("activity", T("این هفته", "This week"), bytes(tt.week), tt.week_done ? delta(tt.week_done, tt.prev_week, T("همین روزها در هفتهٔ قبل", "Same days last week")) : null, T("از شنبه · روزهای کامل در برابر هفتهٔ قبل", "Since Saturday · whole days vs. last week")),
     kpi("activity", T("این ماه", "This month"), bytes(tt.month), tt.month_done ? delta(tt.month_done, tt.prev_month, T("همین روزها در ماه قبل", "Same days last month")) : null, T("روزهای کامل در برابر همین روزهای ماه قبل", "Whole days vs. the same days last month")),
     kpi("online", T("آنلاین الان", "Online now"), fmtNum(tt.online), null, peakToday ? h("span", {}, T("اوج ۲۴ ساعت ", "24 h peak "), h("b", {}, fmtNum(peakToday))) : null),
     kpi("clients", T("کاربر فعال / کل", "Active / all"), `${fmtNum(tt.active)} / ${fmtNum(tt.clients)}`, null, T(`${fmtNum(tt.active_today)} نفر امروز وصل شدند`, `${fmtNum(tt.active_today)} used it today`)));
+  let kpis = mkKpis();
   const strip = h("div", { class: "gs-strip" },
     h("span", {}, "👥 ", T("نماینده", "Resellers"), " ", h("b", {}, fmtNum(tt.reps)), tt.under ? h("span", { class: "muted" }, T(` (${fmtNum(tt.under)} زیرمجموعه)`, ` (${fmtNum(tt.under)} under others)`)) : null),
     h("span", {}, "🆕 ", T("کاربر جدید این ماه", "New clients this month"), " ", h("b", {}, fmtNum(tt.new_month))),
@@ -8098,18 +8099,57 @@ async function viewGroupStats() {
   const repTable = reps.length ? h("section", { class: "card gs-card" },
     h("div", { class: "gs-head" }, h("h2", {}, "👥 ", T("نماینده‌ها", "Resellers")), tSub, tChips), tWrap) : h("div", { class: "card gs-empty" }, t("empty"));
 
-  // Live: the page refreshes itself (the interval at the end of this file);
-  // this says how fresh it is, and turns amber when refreshes stop arriving.
-  const at = Date.now(), liveTxt = h("span", {}), live = h("span", { class: "gs-live", role: "status" }, h("span", { class: "live-dot" }), liveTxt);
-  const ago = () => {
-    if (!live.isConnected && Date.now() - at > 2000) return clearInterval(tick);
-    const sec = Math.round((Date.now() - at) / 1000), stale = sec > 75;
+  // Live: today's usage, the week's, the month's and who is online come
+  // every 2 s from the hub's memory (livestats.go) and are drawn in place;
+  // the rest of the page refreshes itself once a minute (end of this file).
+  let lastOk = Date.now();
+  const liveTxt = h("span", {}), live = h("span", { class: "gs-live", role: "status" }, h("span", { class: "live-dot" }), liveTxt);
+  const showLive = () => {
+    const stale = Date.now() - lastOk > 10000;
     live.classList.toggle("stale", stale);
-    liveTxt.textContent = stale ? T("به‌روز نمی‌شود؛ تلاش دوباره…", "Not updating; retrying…")
-      : sec < 5 ? T("زنده · همین الان", "Live · just now") : T(`زنده · ${fmtNum(sec)} ثانیه پیش`, `Live · ${sec}s ago`);
+    liveTxt.textContent = stale ? T("قطع؛ تلاش دوباره…", "Offline; retrying…") : T("زنده", "Live");
   };
-  const tick = setInterval(ago, 1000);
-  ago();
+  const applyLive = (x) => {
+    const per = x.reps || {};
+    for (const r of reps) {
+      const p = per[r.id];
+      if (!p) continue;
+      const d = p.t - r.today;
+      if (d > 0) {
+        r.today += d; r.week += d; r.month += d;
+        if (r.days?.length) r.days[r.days.length - 1] += d;
+        if (r.weeks?.length) r.weeks[r.weeks.length - 1] += d;
+        if (r.months?.length) r.months[r.months.length - 1] += d;
+      }
+      r.online = p.o;
+    }
+    const moved = x.today !== tt.today || x.online !== tt.online;
+    if (x.today > tt.today) {
+      const d = x.today - tt.today;
+      tt.today = x.today; tt.week += d; tt.month += d;
+      v.days[v.days.length - 1].bytes += d; v.weeks[v.weeks.length - 1].bytes += d; v.months[v.months.length - 1].bytes += d;
+    }
+    tt.online = x.online;
+    if (!moved) return;
+    const k = mkKpis(); kpis.replaceWith(k); kpis = k;
+    kpis.classList.add("gs-tick");
+    // Not under the pointer: a chart being read, or the table being used.
+    if (!useBox.matches(":hover")) drawUse();
+    if (!tWrap.matches(":hover")) drawTable();
+  };
+  let busy = false;
+  const poll = async () => {
+    if (!live.isConnected && Date.now() - lastOk > 3000) return clearInterval(timer);
+    showLive();
+    if (document.hidden || busy || !live.isConnected) return;
+    busy = true;
+    try {
+      applyLive(await api("GET", `/api/v2/admin/rep-groups/live?group=${encodeURIComponent(group)}`));
+      lastOk = Date.now();
+    } catch {} finally { busy = false; showLive(); }
+  };
+  const timer = setInterval(poll, 2000);
+  showLive();
   return h("div", { class: "gstats" },
     h("div", { class: "gs-top" }, h("a", { href: "#/reps", class: "gs-back" }, fa ? "→" : "←", " ", t("reps")),
       h("h1", {}, T("آمار", "Statistics"), h("span", { class: "gs-title" }, title)), live, h("span", { class: "spacer" }), pick),
@@ -9896,8 +9936,8 @@ setInterval(() => {
   loadNotifs().then(() => showBell(document.querySelector("header .dotcount")));
   if (!busyUI() && !document.querySelector("#app main")?.firstElementChild?.live) route(true);
 }, 15000);
-// The statistics page refreshes itself every 20 s while it is on screen, and
-// at once when the tab comes back (the hub keeps the answer 20 s).
+// The statistics page's full refresh: once a minute while it is on screen,
+// and when the tab comes back (its live figures come every 2 s on their own).
 let statsAt = 0;
 const statsLive = () => /^#\/repstats\b/.test(location.hash);
 const statsRefresh = () => {
@@ -9905,8 +9945,8 @@ const statsRefresh = () => {
   statsAt = Date.now();
   route(true);
 };
-setInterval(statsRefresh, 20000);
-document.addEventListener("visibilitychange", () => { if (!document.hidden && statsLive() && Date.now() - statsAt > 20000) statsRefresh(); });
+setInterval(statsRefresh, 60000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && statsLive() && Date.now() - statsAt > 60000) statsRefresh(); });
 window.addEventListener("hashchange", () => { if (!/^#\/clients?\b/.test(location.hash)) clientsMem = null; });
 
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});

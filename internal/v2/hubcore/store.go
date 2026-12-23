@@ -140,6 +140,7 @@ type Store struct {
 	hot      hotCache         // inbounds' clients, addresses and node health, shared (hotcache.go)
 	panelC   panelCache       // the dashboard's overview and insights, a few seconds
 	tlinks   tenantLinksCache // shop clients' links by links_version (tenantlinks.go)
+	live     liveStats        // the statistics page's live figures (livestats.go)
 }
 
 // tmpDir is next to the database, so snapshots stay on the same disk.

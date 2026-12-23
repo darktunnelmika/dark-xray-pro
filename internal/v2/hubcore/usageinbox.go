@@ -243,6 +243,7 @@ func (s *Store) applyUsageChunk(ctx context.Context, nodeID string, b wire.Usage
 	}
 	prep := func(q string) (*sql.Stmt, error) { return tx.PrepareContext(ctx, q) }
 	renamed := renamedNow(ctx, tx)
+	var live []liveAdd // for the live statistics, once committed (livestats.go)
 	if done < nT {
 		// One revision for the chunk: connected shops read "usage changed
 		// since my cursor" from it (tenantbulk.go).
@@ -295,6 +296,7 @@ ON CONFLICT(email,node_id,day) DO UPDATE SET up=up+excluded.up, down=down+exclud
 			if _, err := stSeller.ExecContext(ctx, t.Email, nodeID, day, t.Up+t.Down); err != nil {
 				return 0, false, err
 			}
+			live = append(live, liveAdd{t.Email, t.Up + t.Down})
 		}
 	}
 	if b.Online != nil && end > nT && !last {
@@ -338,7 +340,11 @@ ON CONFLICT(email,ip,node_id) DO UPDATE SET last_unix=MAX(last_unix,excluded.las
 		}
 	}
 	if !last {
-		return end, false, tx.Commit()
+		if err := tx.Commit(); err != nil {
+			return 0, false, err
+		}
+		s.liveAddUsage(day, live)
+		return end, false, nil
 	}
 	// The last part: small totals and events, then the batch is closed.
 	if b.Online != nil && nO == 0 {
