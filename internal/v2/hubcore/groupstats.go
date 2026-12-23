@@ -544,7 +544,8 @@ func (s *Store) groupStatsRoutes(mux routeMux, guard func(http.HandlerFunc) http
 		if g == "" {
 			g = "special"
 		}
-		v, err := s.GroupStatsOf(r.Context(), g)
+		// The page refreshes itself every 20 s: every open copy shares one read.
+		v, err := s.cachedPanel(r.Context(), "gstats:"+g, 20*time.Second, func(ctx context.Context) (any, error) { return s.GroupStatsOf(ctx, g) })
 		reply(w, v, err)
 	}))
 }

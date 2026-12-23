@@ -1656,3 +1656,7 @@ fieldset.scopes legend { padding: 0 4px; font-size: 13px; }
 .gs-down { color: var(--bad); }
 .gs-note { margin: 8px 0 0; }
 .gs-head .chips + .chips { margin-inline-start: 0; }
+
+.gs-live { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; color: var(--muted); padding: 3px 10px; border-radius: 999px; border: 1px solid var(--glass-line); white-space: nowrap; }
+.gs-live.stale { color: var(--warn); border-color: color-mix(in oklab, var(--warn) 40%, transparent); }
+.gs-live.stale .live-dot { background: var(--warn); animation: none; }

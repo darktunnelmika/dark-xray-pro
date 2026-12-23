@@ -8098,9 +8098,21 @@ async function viewGroupStats() {
   const repTable = reps.length ? h("section", { class: "card gs-card" },
     h("div", { class: "gs-head" }, h("h2", {}, "👥 ", T("نماینده‌ها", "Resellers")), tSub, tChips), tWrap) : h("div", { class: "card gs-empty" }, t("empty"));
 
+  // Live: the page refreshes itself (the interval at the end of this file);
+  // this says how fresh it is, and turns amber when refreshes stop arriving.
+  const at = Date.now(), liveTxt = h("span", {}), live = h("span", { class: "gs-live", role: "status" }, h("span", { class: "live-dot" }), liveTxt);
+  const ago = () => {
+    if (!live.isConnected && Date.now() - at > 2000) return clearInterval(tick);
+    const sec = Math.round((Date.now() - at) / 1000), stale = sec > 75;
+    live.classList.toggle("stale", stale);
+    liveTxt.textContent = stale ? T("به‌روز نمی‌شود؛ تلاش دوباره…", "Not updating; retrying…")
+      : sec < 5 ? T("زنده · همین الان", "Live · just now") : T(`زنده · ${fmtNum(sec)} ثانیه پیش`, `Live · ${sec}s ago`);
+  };
+  const tick = setInterval(ago, 1000);
+  ago();
   return h("div", { class: "gstats" },
     h("div", { class: "gs-top" }, h("a", { href: "#/reps", class: "gs-back" }, fa ? "→" : "←", " ", t("reps")),
-      h("h1", {}, T("آمار", "Statistics"), h("span", { class: "gs-title" }, title)), h("span", { class: "spacer" }), pick),
+      h("h1", {}, T("آمار", "Statistics"), h("span", { class: "gs-title" }, title)), live, h("span", { class: "spacer" }), pick),
     kpis, strip, useCard, growthCard, h("div", { class: "gs-two" }, onCard, nodeCard), repTable);
 }
 
@@ -9884,6 +9896,17 @@ setInterval(() => {
   loadNotifs().then(() => showBell(document.querySelector("header .dotcount")));
   if (!busyUI() && !document.querySelector("#app main")?.firstElementChild?.live) route(true);
 }, 15000);
+// The statistics page refreshes itself every 20 s while it is on screen, and
+// at once when the tab comes back (the hub keeps the answer 20 s).
+let statsAt = 0;
+const statsLive = () => /^#\/repstats\b/.test(location.hash);
+const statsRefresh = () => {
+  if (document.hidden || routing || !statsLive() || busyUI()) return;
+  statsAt = Date.now();
+  route(true);
+};
+setInterval(statsRefresh, 20000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && statsLive() && Date.now() - statsAt > 20000) statsRefresh(); });
 window.addEventListener("hashchange", () => { if (!/^#\/clients?\b/.test(location.hash)) clientsMem = null; });
 
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
