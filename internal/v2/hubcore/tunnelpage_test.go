@@ -70,7 +70,7 @@ func TestTunnelsPage(t *testing.T) {
 	if len(a.Uses) != 1 || a.Uses[0].Inbound != "de-vless" || a.Uses[0].To != 2083 || a.Uses[0].Port != 443 {
 		t.Fatalf("uses %+v", a.Uses)
 	}
-	if !a.Up || a.Flaps24 != 1 || len(a.Timeline) != 48 || a.Timeline[47] != 1 || a.PoolLive != 64 || a.Transport != "wssmux" {
+	if !a.Up || a.Flaps24 != 1 || len(a.Timeline) != 48 || a.Timeline[47] != 2 || a.Timeline[46] != 1 || a.PoolLive != 64 || a.Transport != "wssmux" {
 		t.Fatalf("tunnel %+v", a)
 	}
 	if len(g.Tunnels[1].Uses) != 0 {
