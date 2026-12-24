@@ -124,3 +124,61 @@ func (s *Store) HubEmojiTheme(ctx context.Context) map[string]string {
 	}
 	return m
 }
+
+// Button icons of the hub's own bot are a set of their own ("tg_emoji_hub_btn"):
+// empty (the default) leaves every button its plain emoji, because not every
+// Telegram app draws an icon and a button with an icon loses the emoji in
+// its text. The owner's hand-picked emoji (/emoji) are always used.
+
+var hubBtnCache struct {
+	sync.Mutex
+	at  time.Time
+	val map[string]string
+}
+
+func (s *Store) hubEmojiButtonPack(ctx context.Context) map[string]string {
+	hubBtnCache.Lock()
+	defer hubBtnCache.Unlock()
+	if time.Since(hubBtnCache.at) < 20*time.Second && hubBtnCache.val != nil {
+		return hubBtnCache.val
+	}
+	m := map[string]string{}
+	_ = json.Unmarshal([]byte(s.Setting(ctx, "tg_emoji_hub_btn")), &m)
+	hubBtnCache.val, hubBtnCache.at = m, time.Now()
+	return m
+}
+
+// SetHubEmojiButtons stores the icons for the hub bot's buttons; an empty
+// map gives the buttons their plain emoji back.
+func (s *Store) SetHubEmojiButtons(ctx context.Context, pack map[string]string) error {
+	m := map[string]string{}
+	for k, v := range pack {
+		if len(k) > 0 && len(k) <= 40 && len(v) > 0 && len(v) <= 32 {
+			m[k] = v
+		}
+	}
+	if len(m) > 400 {
+		return ErrInvalid
+	}
+	raw, _ := json.Marshal(m)
+	if err := s.SetSetting(ctx, "tg_emoji_hub_btn", string(raw)); err != nil {
+		return err
+	}
+	hubBtnCache.Lock()
+	hubBtnCache.val, hubBtnCache.at = m, time.Now()
+	hubBtnCache.Unlock()
+	return nil
+}
+
+// HubEmojiButtons is what the hub's own bot puts on its buttons.
+func (s *Store) HubEmojiButtons(ctx context.Context) map[string]string {
+	pack, own := s.hubEmojiButtonPack(ctx), s.EmojiTheme(ctx)
+	m := make(map[string]string, len(pack)+len(own))
+	for k, v := range pack {
+		m[k] = v
+	}
+	for k, v := range own {
+		m[k] = v
+	}
+	return m
+}

@@ -96,7 +96,7 @@ func (a *HTTPAPI) SendKeyboard(ctx context.Context, chat int64, text, placeholde
 	}
 	send := func(theme map[string]string) error {
 		return a.callJSON(ctx, "sendMessage", map[string]any{"chat_id": chat, "text": text, "parse_mode": "HTML",
-			"reply_markup": map[string]any{"keyboard": build(theme), "resize_keyboard": true, "is_persistent": true, "input_field_placeholder": placeholder}}, nil)
+			"reply_markup": map[string]any{"keyboard": build(a.buttonTheme(theme)), "resize_keyboard": true, "is_persistent": true, "input_field_placeholder": placeholder}}, nil)
 	}
 	theme := a.emojiTheme()
 	err := send(theme)

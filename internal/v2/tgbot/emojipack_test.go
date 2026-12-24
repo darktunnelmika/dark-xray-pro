@@ -423,3 +423,88 @@ func TestUploadedCardWearsEmoji(t *testing.T) {
 		t.Fatalf("plain: caption %q markup %q", c, m)
 	}
 }
+
+// The hub bot's buttons keep their plain emoji while the texts wear the
+// pack; the owner can put the animated or the still pack on the buttons and
+// take it off again.
+func TestDarkPackButtons(t *testing.T) {
+	text := map[string]string{"🔄": "live-renew", "📦": "live-box"}
+	var btn map[string]string
+	a := &HTTPAPI{Token: "T", Emoji: func() map[string]string { return text }, EmojiButtons: func() map[string]string { return btn }}
+	kb := &Keyboard{Rows: [][]Button{{{Text: "🔄 تمدید", Data: "renew"}}}}
+	if got := styleKeyboard(kb, a.buttonTheme(a.emojiTheme())); got.Rows[0][0].Icon != "" || got.Rows[0][0].Text != "🔄 تمدید" || a.EmojiSig() != "" {
+		t.Fatalf("plain buttons: %+v sig %q", got.Rows[0][0], a.EmojiSig())
+	}
+	btn = map[string]string{"🔄": "still-renew"}
+	if got := styleKeyboard(kb, a.buttonTheme(a.emojiTheme())); got.Rows[0][0].Icon != "still-renew" || got.Rows[0][0].Text != "تمدید" || a.EmojiSig() == "" {
+		t.Fatalf("icons on: %+v", got.Rows[0][0])
+	}
+	// A bot without a set of its own for buttons uses the emoji of its texts.
+	plain := &HTTPAPI{Token: "T", Emoji: func() map[string]string { return text }}
+	if got := styleKeyboard(kb, plain.buttonTheme(plain.emojiTheme())); got.Rows[0][0].Icon != "live-renew" {
+		t.Fatalf("same as texts: %+v", got.Rows[0][0])
+	}
+
+	defer func(d time.Duration) { darkPackPause = d }(darkPackPause)
+	darkPackPause = 0
+	s, err := hubcore.Open(filepath.Join(t.TempDir(), "v2.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx := context.Background()
+	defer func() {
+		_ = s.SetHubEmojiPack(ctx, nil)
+		_ = s.SetHubEmojiButtons(ctx, nil)
+		_, _ = s.AddEmoji(ctx, nil, true)
+	}()
+	_ = s.SetHubEmojiPack(ctx, nil)
+	_ = s.SetHubEmojiButtons(ctx, nil)
+	_, _ = s.AddEmoji(ctx, nil, true)
+	sets := &fakeSets{sets: map[string][]SetSticker{"dark_v1_by_test_bot": {{Emoji: "🛍️", ID: "v1-buy"}, {Emoji: "✅", ID: "v1-check"}}}}
+	api := &packAPI{&fakeAPI{}, sets}
+	b := &Bot{Store: s, API: api, Owners: map[int64]bool{ownerID: true}, SubBase: "https://sub.example", Now: time.Now, Logf: t.Logf}
+
+	b.Handle(ctx, msg(ownerID, "/darkemoji_btn_live"))
+	find(t, api.take(), ownerID, "اول پک دارک را روشن کنید")
+	_ = s.SetHubEmojiPack(ctx, map[string]string{"🛍": "v2-buy", "👛": "v2-wallet"})
+	if len(s.HubEmojiButtons(ctx)) != 0 {
+		t.Fatal("the pack alone puts nothing on the buttons")
+	}
+	b.Handle(ctx, msg(ownerID, "/darkemoji_btn_live"))
+	find(t, api.take(), ownerID, "آیکون متحرک")
+	if m := s.HubEmojiButtons(ctx); m["🛍"] != "v2-buy" || m["👛"] != "v2-wallet" {
+		t.Fatalf("live: %v", m)
+	}
+	b.Handle(ctx, msg(ownerID, "/darkemoji_btn_still"))
+	find(t, api.take(), ownerID, "آیکون ثابت")
+	if m := s.HubEmojiButtons(ctx); m["🛍"] != "v1-buy" || m["✅"] != "v1-check" || m["☑"] != "v1-check" || m["👛"] != "" {
+		t.Fatalf("still: %v", m)
+	}
+	// The owner's own /emoji choice is on the buttons in every mode.
+	_, _ = s.AddEmoji(ctx, map[string]string{"🦄": "mine"}, false)
+	b.Handle(ctx, msg(ownerID, "/darkemoji_btn_off"))
+	find(t, api.take(), ownerID, "ایموجی معمولی")
+	if m := s.HubEmojiButtons(ctx); len(m) != 1 || m["🦄"] != "mine" || s.Setting(ctx, "tg_emoji_hub_btn_mode") != "" {
+		t.Fatalf("off: %v", m)
+	}
+	// Live buttons follow a new pack; turning the pack off clears them.
+	b.Handle(ctx, msg(ownerID, "/darkemoji_btn_live"))
+	api.take()
+	b.darkButtonsFollow(ctx, map[string]string{"🛍": "v3-buy"})
+	if s.HubEmojiButtons(ctx)["🛍"] != "v3-buy" {
+		t.Fatal("live buttons take the new ids")
+	}
+	b.Handle(ctx, msg(ownerID, "/darkemoji_off"))
+	find(t, api.take(), ownerID, "خاموش شد")
+	if m := s.HubEmojiButtons(ctx); len(m) != 1 || m["🦄"] != "mine" {
+		t.Fatalf("pack off: %v", m)
+	}
+	// Not on a reseller's bot.
+	rb := &Bot{Store: s, API: api, Owners: map[int64]bool{ownerID: true}, Seller: "milo", SubBase: "https://sub.example", Now: time.Now, Logf: t.Logf}
+	rb.Handle(ctx, msg(ownerID, "/darkemoji_btn_still"))
+	api.take()
+	if m := s.HubEmojiButtons(ctx); len(m) != 1 {
+		t.Fatalf("a reseller's bot changed the hub's buttons: %v", m)
+	}
+}

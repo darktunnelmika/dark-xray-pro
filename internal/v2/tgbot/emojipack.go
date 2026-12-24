@@ -213,6 +213,16 @@ func installDarkPack(ctx context.Context, api emojiSetAPI, owner int64, botUser 
 			return nil, name, nil, err
 		}
 	}
+	out := darkPackMap(icons, have)
+	if len(out) == 0 {
+		return nil, name, skipped, errors.New("the pack came back empty")
+	}
+	return out, name, skipped, nil
+}
+
+// darkPackMap turns a pack's emoji into plain emoji → custom emoji id, the
+// icons' other emoji (aliases) included.
+func darkPackMap(icons []packIcon, have []SetSticker) map[string]string {
 	ids := map[string]string{}
 	for _, s := range have {
 		if s.ID != "" {
@@ -232,13 +242,48 @@ func installDarkPack(ctx context.Context, api emojiSetAPI, owner int64, botUser 
 			}
 		}
 	}
-	if len(out) == 0 {
-		return nil, name, skipped, errors.New("the pack came back empty")
-	}
-	return out, name, skipped, nil
+	return out
 }
 
 var darkPackBusy atomic.Bool
+
+// darkButtons is the owner's choice for the buttons of the hub's bot: plain
+// emoji (off, the default — not every Telegram app draws a button icon, and
+// a button with an icon has no emoji left in its text), the animated pack
+// (live) or the still pack of v1 (still).
+func (b *Bot) darkButtons(ctx context.Context, chat int64, mode string) {
+	var pack map[string]string
+	switch mode {
+	case "live":
+		pack = b.Store.HubEmojiPack(ctx)
+		if len(pack) == 0 {
+			b.send(ctx, chat, "اول پک دارک را روشن کنید: /darkemoji", nil)
+			return
+		}
+	case "still":
+		api, ok := b.API.(emojiSetAPI)
+		user, err := b.API.Me(ctx)
+		if !ok || err != nil {
+			b.send(ctx, chat, "پک ثابت خوانده نشد.", nil)
+			return
+		}
+		have, err := api.EmojiSet(ctx, "dark_v1_by_"+strings.TrimPrefix(user, "@"))
+		if pack = darkPackMap(darkPackIcons(), have); err != nil || len(pack) == 0 {
+			b.send(ctx, chat, "پک ثابت دارک در این حساب پیدا نشد.", nil)
+			return
+		}
+	default:
+		mode = ""
+	}
+	if err := b.Store.SetHubEmojiButtons(ctx, pack); err != nil {
+		b.send(ctx, chat, "ذخیره نشد: "+esc(faErr(err)), nil)
+		return
+	}
+	_ = b.Store.SetSetting(ctx, "tg_emoji_hub_btn_mode", mode)
+	text := map[string]string{"": "دکمه‌ها دوباره ایموجی معمولی دارند.", "live": "دکمه‌ها آیکون متحرک دارک گرفتند.", "still": "دکمه‌ها آیکون ثابت دارک گرفتند."}[mode]
+	b.send(ctx, chat, "✅ "+text+"\n\nاگر کنار دکمه‌های زیر آیکون نمی‌بینید، تلگرام شما آیکون دکمه را نشان نمی‌دهد: /darkemoji_btn_off\n\nحالت‌ها: /darkemoji_btn_live · /darkemoji_btn_still · /darkemoji_btn_off",
+		&Keyboard{Rows: [][]Button{{{Text: "🛒 خرید سرویس", Data: "shop"}, {Text: "📊 سرویس‌های من", Data: "mine"}}}})
+}
 
 // darkEmoji is the owner's /darkemoji on the hub's own bot: build or
 // refresh the Dark pack and put it on, or (off) take it off again.
@@ -248,6 +293,8 @@ func (b *Bot) darkEmoji(ctx context.Context, chat int64, off bool) {
 			b.send(ctx, chat, "خاموش نشد: "+esc(faErr(err)), nil)
 			return
 		}
+		_ = b.Store.SetHubEmojiButtons(ctx, nil)
+		_ = b.Store.SetSetting(ctx, "tg_emoji_hub_btn_mode", "")
 		b.send(ctx, chat, "پک ایموجی دارک خاموش شد؛ ربات دوباره ایموجی معمولی نشان می‌دهد.\nبرای روشن‌کردن دوباره: /darkemoji", nil)
 		return
 	}
@@ -277,6 +324,7 @@ func (b *Bot) darkEmoji(ctx context.Context, chat int64, off bool) {
 		}
 		if err == nil {
 			_ = b.Store.SetSetting(wctx, "tg_emoji_hub_ver", darkPackVersion)
+			b.darkButtonsFollow(wctx, pack)
 		}
 		if err != nil {
 			b.send(wctx, chat, "❌ پک دارک ساخته نشد: "+esc(faErr(err))+"\n\nاگر حساب صاحب ربات تلگرام پریمیوم ندارد، ربات نمی‌تواند ایموجی اختصاصی نشان دهد.", nil)
@@ -326,10 +374,18 @@ func (b *Bot) upgradeDarkPack(ctx context.Context) {
 			return
 		}
 		_ = b.Store.SetSetting(wctx, "tg_emoji_hub_ver", darkPackVersion)
+		b.darkButtonsFollow(wctx, pack)
 		note := ""
 		if len(skipped) > 0 {
 			note = "\n" + fmt.Sprintf("⚠️ %d آیکون اضافه نشد: %s", len(skipped), strings.Join(skipped, " "))
 		}
 		b.send(wctx, owner, fmt.Sprintf("✨ پک ایموجی دارک به‌روز شد: آیکون‌ها حالا متحرک‌اند (%d ایموجی).%s\n\nنمونه: 🛍 خرید · 📦 سرویس‌ها · 👛 کیف پول · 🔄 تمدید · 🔔 اعلان · ⚡ سرعت\n\nپک: https://t.me/addemoji/%s", len(pack), note, name), nil)
 	}()
+}
+
+// darkButtonsFollow gives buttons that wear the animated pack its new ids.
+func (b *Bot) darkButtonsFollow(ctx context.Context, pack map[string]string) {
+	if b.Store.Setting(ctx, "tg_emoji_hub_btn_mode") == "live" {
+		_ = b.Store.SetHubEmojiButtons(ctx, pack)
+	}
 }

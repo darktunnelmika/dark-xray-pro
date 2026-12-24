@@ -496,7 +496,8 @@ func (c *tgController) start(token string, owners []int64) {
 	hubcore.SetTelegramToken(token)
 	st := c.store
 	// The hub's own bot also wears the Dark emoji pack; resellers' bots do not.
-	api := &tgbot.HTTPAPI{Token: token, Emoji: func() map[string]string { return st.HubEmojiTheme(context.Background()) }}
+	api := &tgbot.HTTPAPI{Token: token, Emoji: func() map[string]string { return st.HubEmojiTheme(context.Background()) },
+		EmojiButtons: func() map[string]string { return st.HubEmojiButtons(context.Background()) }}
 	hubcore.SetInvoiceLinker(api.InvoiceLink) // Mini App: pay with Telegram Stars
 	ctx, cancel := context.WithCancel(c.parent)
 	c.bot, c.cancel = &tgbot.Bot{Store: c.store, API: api, Owners: set, SubBase: c.subBase}, cancel

@@ -65,14 +65,28 @@ func (a *HTTPAPI) emojiTheme() map[string]string {
 	return a.Emoji()
 }
 
-// EmojiSig is a short fingerprint of the custom emoji this bot wears ("" for
-// none), so a keyboard already on a customer's screen is sent again when
-// the emoji change.
+// buttonTheme is the custom emoji put on buttons as icons, given the emoji
+// used in texts: the same ones, unless the bot has its own set for buttons.
+// Some Telegram apps draw no icon at all, and a button with an icon has its
+// plain emoji taken out of the text — so a bot may keep its buttons plain.
+func (a *HTTPAPI) buttonTheme(text map[string]string) map[string]string {
+	if len(text) == 0 {
+		return nil // none, or Telegram refused custom emoji for now
+	}
+	if a.EmojiButtons == nil {
+		return text
+	}
+	return a.EmojiButtons()
+}
+
+// EmojiSig is a short fingerprint of the custom emoji on this bot's buttons
+// ("" for none), so a keyboard already on a customer's screen is sent again
+// when they change.
 func (a *HTTPAPI) EmojiSig() string {
 	if a.Emoji == nil {
 		return ""
 	}
-	theme := a.Emoji()
+	theme := a.buttonTheme(a.Emoji())
 	if len(theme) == 0 {
 		return ""
 	}

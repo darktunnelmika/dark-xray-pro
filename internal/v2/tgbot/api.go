@@ -199,7 +199,10 @@ type HTTPAPI struct {
 	Client *http.Client
 	// Emoji is the custom emoji theme (plain emoji → custom emoji id).
 	Emoji func() map[string]string
-	es    emojiState
+	// EmojiButtons, when set, is the custom emoji used as button icons
+	// instead of Emoji; an empty map leaves the buttons their plain emoji.
+	EmojiButtons func() map[string]string
+	es           emojiState
 	// longData shortens a button's data over Telegram's 64 bytes (a whole
 	// message is refused otherwise); nil leaves it.
 	longData func(string) string
@@ -236,7 +239,7 @@ func (a *HTTPAPI) sendStyled(ctx context.Context, method, textKey string, p map[
 		p[textKey] = decorate(raw, theme)
 	}
 	if kb != nil {
-		p["reply_markup"] = styleKeyboard(kb, theme)
+		p["reply_markup"] = styleKeyboard(kb, a.buttonTheme(theme))
 	}
 	if fx := effectOf(ctx); fx != "" && method != "editMessageText" {
 		p["message_effect_id"] = fx
@@ -383,7 +386,7 @@ func (a *HTTPAPI) UploadPhoto(ctx context.Context, chat int64, name string, img 
 		_ = w.WriteField("caption", decorate(caption, theme))
 		_ = w.WriteField("parse_mode", "HTML")
 		if kb != nil {
-			if m, err := json.Marshal(styleKeyboard(a.fit(kb), theme)); err == nil {
+			if m, err := json.Marshal(styleKeyboard(a.fit(kb), a.buttonTheme(theme))); err == nil {
 				_ = w.WriteField("reply_markup", string(m))
 			}
 		}
