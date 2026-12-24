@@ -72,6 +72,31 @@ func (b *Bot) skin(ctx context.Context) skin {
 	return sk
 }
 
+// How many letters fit beside an icon when two buttons share a row: read
+// off a wide iPhone (eleven letters sat well, a Mini App button was cut
+// after eight) and kept on the safe side. A Mini App button also carries
+// Telegram's own mark in its corner.
+const iconRoom, iconRoomApp = 12, 7
+
+// crowded reports whether a button that gets an icon has words too long for
+// half a row: Telegram cuts them off instead of shrinking them.
+func crowded(btn Button, icons map[string]string) bool {
+	if !hasIcon(btn.Text, icons) {
+		return false
+	}
+	words := strings.TrimLeftFunc(btn.Text, func(r rune) bool { return r > 0x2000 || r == ' ' || r == '️' })
+	n := 0
+	for _, r := range words {
+		if r != '\u200c' && r != '\u200d' && r != '\ufe0f' {
+			n++
+		}
+	}
+	if btn.WebApp != nil {
+		return n > iconRoomApp
+	}
+	return n > iconRoom
+}
+
 // hasIcon reports whether s starts with an emoji the set has an icon for.
 func hasIcon(s string, set map[string]string) bool {
 	rs := []rune(s)
@@ -134,12 +159,21 @@ func (k skin) dress(kb *Keyboard) *Keyboard {
 	if kb == nil || (len(k.icons) == 0 && !k.plain) {
 		return kb
 	}
-	out := &Keyboard{Rows: make([][]Button, len(kb.Rows))}
-	for i, r := range kb.Rows {
-		out.Rows[i] = append([]Button(nil), r...)
-		for j := range out.Rows[i] {
-			out.Rows[i][j].Text = k.label(out.Rows[i][j].Text)
+	out := &Keyboard{}
+	for _, r := range kb.Rows {
+		// Two to a row with an icon and long words: one under the other.
+		if len(r) == 2 && (crowded(r[0], k.btnIcons) || crowded(r[1], k.btnIcons)) {
+			for _, btn := range r {
+				btn.Text = k.label(btn.Text)
+				out.Rows = append(out.Rows, []Button{btn})
+			}
+			continue
 		}
+		row := append([]Button(nil), r...)
+		for j := range row {
+			row[j].Text = k.label(row[j].Text)
+		}
+		out.Rows = append(out.Rows, row)
 	}
 	return out
 }

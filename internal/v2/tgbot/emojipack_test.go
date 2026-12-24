@@ -575,3 +575,61 @@ func TestPlainSkinKeepsIconedEmoji(t *testing.T) {
 		t.Fatal("a bot without custom emoji keeps the skin plain")
 	}
 }
+
+// Beside an icon, words too long for half a row get a row of their own (a
+// Mini App button sooner), and the buttons after them pair up again.
+func TestIconedLongButtonsTakeARow(t *testing.T) {
+	icons := map[string]string{"🌐": "i1", "🤝": "i2", "📦": "i3", "💬": "i4", "👤": "i5", "➕": "i6"}
+	app := &WebApp{URL: "https://x.example/app/"}
+	status := Button{Text: "🌐 وضعیت سرورها", WebApp: app}
+	panel := Button{Text: "🤝 پنل نمایندگی (خرید)", Data: "panel"}
+	mine := Button{Text: "📦 سرویس‌های من", Data: "mine"}
+	for _, c := range []struct {
+		btn  Button
+		want bool
+	}{
+		{status, true}, {panel, true}, {mine, false},
+		{Button{Text: "🌐 سرورها", WebApp: app}, false},
+		{Button{Text: "🌐 وضعیت سرورها", Data: "status"}, false},       // not a Mini App button: twelve letters fit
+		{Button{Text: "🦄 یک دکمهٔ خیلی خیلی بلند", Data: "x"}, false}, // no icon for it: left alone
+		{Button{Text: "وضعیت سرورهای ما در جهان", Data: "x"}, false},
+	} {
+		if got := crowded(c.btn, icons); got != c.want {
+			t.Fatalf("%q: crowded = %v", c.btn.Text, got)
+		}
+	}
+	if crowded(status, nil) {
+		t.Fatal("no icons, nothing is crowded")
+	}
+	list := []menuButton{{"mine", mine, false}, {"status", status, false}, {"support", Button{Text: "💬 پشتیبانی", Data: "support"}, false},
+		{"me", Button{Text: "👤 حساب من", Data: "me"}, false}, {"panel", panel, false}, {"more", Button{Text: "➕ بیشتر", Data: "more"}, false}}
+	shape := func(rows [][]Button) string {
+		var out []string
+		for _, r := range rows {
+			var keys []string
+			for _, b := range r {
+				keys = append(keys, strings.Fields(b.Text)[1])
+			}
+			out = append(out, strings.Join(keys, "+"))
+		}
+		return strings.Join(out, " | ")
+	}
+	long := func(b Button) bool { return crowded(b, icons) }
+	if got := shape(layoutMenu(list, hubcore.BotLook{}, long)); got != "سرویس‌های | وضعیت | پشتیبانی+حساب | پنل | بیشتر" {
+		t.Fatalf("with icons: %s", got)
+	}
+	if got := shape(layoutMenu(list, hubcore.BotLook{})); got != "سرویس‌های+وضعیت | پشتیبانی+حساب | پنل+بیشتر" {
+		t.Fatalf("without icons the layout is the old one: %s", got)
+	}
+	// Other screens of the Dark skin: a crowded pair goes one under the other.
+	sk := skins["signature"]
+	sk.btnIcons = icons
+	kb := sk.dress(&Keyboard{Rows: [][]Button{{mine, panel}, {Button{Text: "💬 پشتیبانی", Data: "s"}, Button{Text: "👤 حساب من", Data: "me"}}}})
+	if len(kb.Rows) != 3 || len(kb.Rows[0]) != 1 || len(kb.Rows[1]) != 1 || len(kb.Rows[2]) != 2 || kb.Rows[1][0].Text != "🤝 پنل نمایندگی (خرید)" {
+		t.Fatalf("dressed rows: %+v", kb.Rows)
+	}
+	sk.btnIcons = nil
+	if kb := sk.dress(&Keyboard{Rows: [][]Button{{mine, panel}}}); len(kb.Rows) != 1 || kb.Rows[0][1].Text != "پنل نمایندگی (خرید)" {
+		t.Fatalf("no icons: %+v", kb.Rows)
+	}
+}

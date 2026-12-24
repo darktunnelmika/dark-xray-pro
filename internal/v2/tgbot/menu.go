@@ -364,8 +364,10 @@ type menuButton struct {
 
 // layoutMenu applies the seller's look (order, names, colours, hidden,
 // width) to the buttons this customer gets, and lays them out: a wide button
-// takes a row, the others go two to a row.
-func layoutMenu(list []menuButton, look hubcore.BotLook) [][]Button {
+// takes a row, the others go two to a row. long (optional) names buttons
+// that need a row of their own whatever the look says (an icon beside words
+// too long for half a row).
+func layoutMenu(list []menuButton, look hubcore.BotLook, long ...func(Button) bool) [][]Button {
 	if len(look.Buttons) > 0 {
 		at := map[string]int{}
 		for i, lb := range look.Buttons {
@@ -407,7 +409,7 @@ func layoutMenu(list []menuButton, look hubcore.BotLook) [][]Button {
 		}
 	}
 	for _, m := range list {
-		if m.wide {
+		if m.wide || (len(long) > 0 && long[0](m.btn)) {
 			flush()
 			rows = append(rows, row(m.btn))
 			continue
@@ -484,8 +486,8 @@ func (b *Bot) menuKB(ctx context.Context, chat int64, services int, ended []stri
 		// The less used ones wait behind one button (moreMenu).
 		add("more", cbBtn("➕ بیشتر", "more"), false)
 	}
-	rows := layoutMenu(list, look)
 	sk := b.skin(ctx)
+	rows := layoutMenu(list, look, func(btn Button) bool { return crowded(btn, sk.btnIcons) })
 	for _, r := range rows {
 		for i := range r {
 			r[i].Text = sk.label(r[i].Text)
