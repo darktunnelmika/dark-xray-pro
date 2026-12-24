@@ -483,9 +483,12 @@ func (b *Bot) menuKB(ctx context.Context, chat int64, services int, ended []stri
 		add("coupon", cbBtn("🎟 کد تخفیف", "cpn:"), false)
 		add("link", cbBtn("🔗 افزودن با لینک", "link"), false)
 	} else {
-		// A menu the seller did not arrange keeps to the main actions:
-		// account, guide, server status, the reseller panel and the rest
-		// wait behind one button (moreMenu).
+		// A menu the seller did not arrange keeps to the main actions (the
+		// reseller panel is one: it is sold from here); account, guide,
+		// server status and the rest wait behind one button (moreMenu).
+		if btn, ok := b.repSaleButton(ctx, chat); ok {
+			add("panel", btn, false)
+		}
 		add("support", cbBtn("💬 پشتیبانی", "support"), false)
 		add("more", cbBtn("➕ بیشتر", "more"), false)
 	}
@@ -570,9 +573,6 @@ func (b *Bot) moreMenu(ctx context.Context, chat int64) {
 	add(cbBtn("👤 حساب من", "me"))
 	add(cbBtn("📚 آموزش اتصال", "guide"))
 	add(b.statusBtn(ctx)) // the live page in the Mini App (statuspage.go)
-	if btn, ok := b.repSaleButton(ctx, chat); ok {
-		add(btn)
-	}
 	list = append(list, b.growButtons(ctx, chat)...) // trial panel, reseller request (repgrow.go)
 	add(cbBtn("🎟 کد تخفیف", "cpn:"))
 	add(cbBtn("🔗 افزودن با لینک", "link"))
