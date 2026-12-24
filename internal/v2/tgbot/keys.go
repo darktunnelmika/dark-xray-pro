@@ -96,7 +96,7 @@ func (a *HTTPAPI) SendKeyboard(ctx context.Context, chat int64, text, placeholde
 	}
 	send := func(theme map[string]string) error {
 		return a.callJSON(ctx, "sendMessage", map[string]any{"chat_id": chat, "text": text, "parse_mode": "HTML",
-			"reply_markup": map[string]any{"keyboard": build(a.buttonTheme(theme)), "resize_keyboard": true, "is_persistent": true, "input_field_placeholder": placeholder}}, nil)
+			"reply_markup": map[string]any{"keyboard": build(a.buttonTheme(theme)), "resize_keyboard": true, "input_field_placeholder": placeholder}}, nil)
 	}
 	theme := a.emojiTheme()
 	err := send(theme)
@@ -125,14 +125,16 @@ func (b *Bot) ensureCustomerKeys(ctx context.Context, chat int64) bool {
 	}
 	rows := b.customerKeys(ctx, chat)
 	key := fmt.Sprintf("tg_kb3:%s:%d", b.Seller, chat)
-	sig := keysSig(rows)
+	// "·2": the keyboard is no longer pinned open (the customer can close
+	// it), so the ones already out go once more.
+	sig := keysSig(rows) + "·2"
 	if es, ok := b.API.(interface{ EmojiSig() string }); ok {
 		sig += es.EmojiSig() // new emoji on the buttons: the keyboard goes out once more
 	}
 	if b.Store.Setting(ctx, key) == sig {
 		return true
 	}
-	if err := kb.SendKeyboard(ctx, chat, "👇 منوی ربات پایین صفحه است؛ هر وقت خواستید از همان‌جا انتخاب کنید.", "از منوی پایین انتخاب کنید 👇", rows); err == nil {
+	if err := kb.SendKeyboard(ctx, chat, "👇 منوی ربات پایین صفحه است؛ با دکمهٔ صفحه‌کلید کنار جای نوشتن بسته و باز می‌شود.", "از منوی پایین انتخاب کنید 👇", rows); err == nil {
 		_ = b.Store.SetSetting(ctx, key, sig)
 	}
 	return true

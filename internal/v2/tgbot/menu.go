@@ -468,22 +468,25 @@ func (b *Bot) menuKB(ctx context.Context, chat int64, services int, ended []stri
 	if b.wheelOn(ctx) {
 		add("wheel", styled(cbBtn("🎡 گردونهٔ شانس", "spin"), "primary"), false)
 	}
-	add("guide", cbBtn("📚 آموزش اتصال", "guide"), false)
-	add("status", b.statusBtn(ctx), false) // the live page in the Mini App (statuspage.go)
-	add("support", cbBtn("💬 پشتیبانی", "support"), false)
-	add("me", cbBtn("👤 حساب من", "me"), false)
-	if btn, ok := b.repSaleButton(ctx, chat); ok {
-		add("panel", btn, false)
-	}
-	list = append(list, b.growButtons(ctx, chat)...) // trial panel, reseller request (repgrow.go)
 	if custom {
+		add("guide", cbBtn("📚 آموزش اتصال", "guide"), false)
+		add("status", b.statusBtn(ctx), false) // the live page in the Mini App (statuspage.go)
+		add("support", cbBtn("💬 پشتیبانی", "support"), false)
+		add("me", cbBtn("👤 حساب من", "me"), false)
+		if btn, ok := b.repSaleButton(ctx, chat); ok {
+			add("panel", btn, false)
+		}
+		list = append(list, b.growButtons(ctx, chat)...) // trial panel, reseller request (repgrow.go)
 		if b.Seller == "" && b.Store.ReferralPolicy(ctx).Enabled {
 			add("invite", cbBtn("👥 دعوت دوستان", "invite"), false)
 		}
 		add("coupon", cbBtn("🎟 کد تخفیف", "cpn:"), false)
 		add("link", cbBtn("🔗 افزودن با لینک", "link"), false)
 	} else {
-		// The less used ones wait behind one button (moreMenu).
+		// A menu the seller did not arrange keeps to the main actions:
+		// account, guide, server status, the reseller panel and the rest
+		// wait behind one button (moreMenu).
+		add("support", cbBtn("💬 پشتیبانی", "support"), false)
 		add("more", cbBtn("➕ بیشتر", "more"), false)
 	}
 	sk := b.skin(ctx)
@@ -562,16 +565,27 @@ func (b *Bot) menuSummary(views []hubcore.ClientView) string {
 
 // moreMenu holds the menu's less used buttons.
 func (b *Bot) moreMenu(ctx context.Context, chat int64) {
-	kb := &Keyboard{}
-	r := []Button{cbBtn("🎟 کد تخفیف", "cpn:"), cbBtn("🔗 افزودن با لینک", "link")}
+	var list []menuButton
+	add := func(btn Button) { list = append(list, menuButton{btn: btn}) }
+	add(cbBtn("👤 حساب من", "me"))
+	add(cbBtn("📚 آموزش اتصال", "guide"))
+	add(b.statusBtn(ctx)) // the live page in the Mini App (statuspage.go)
+	if btn, ok := b.repSaleButton(ctx, chat); ok {
+		add(btn)
+	}
+	list = append(list, b.growButtons(ctx, chat)...) // trial panel, reseller request (repgrow.go)
+	add(cbBtn("🎟 کد تخفیف", "cpn:"))
+	add(cbBtn("🔗 افزودن با لینک", "link"))
 	if b.Seller == "" && b.Store.ReferralPolicy(ctx).Enabled {
-		r = append(r, cbBtn("👥 دعوت دوستان", "invite"))
+		add(cbBtn("👥 دعوت دوستان", "invite"))
 	}
-	if len(r) > 2 {
-		kb.Rows = append(kb.Rows, r[:2], r[2:])
-	} else {
-		kb.Rows = append(kb.Rows, r)
+	sk := b.skin(ctx)
+	rows := layoutMenu(list, hubcore.BotLook{}, func(btn Button) bool { return crowded(btn, sk.btnIcons) })
+	for _, r := range rows {
+		for i := range r {
+			r[i].Text = sk.label(r[i].Text)
+		}
 	}
-	kb.Rows = append(kb.Rows, row(cbBtn("« منوی اصلی", "home")))
-	b.send(ctx, chat, "➕ <b>بیشتر</b>\n"+line+"\n🎟 کد تخفیف: اگر کد دارید، اینجا بزنید\n🔗 افزودن با لینک: سرویسی که از جای دیگر گرفته‌اید را به این حساب وصل کنید", kb)
+	rows = append(rows, row(cbBtn("« منوی اصلی", "home")))
+	b.send(ctx, chat, "➕ <b>بیشتر</b>\n"+line+"\n🎟 کد تخفیف: اگر کد دارید، اینجا بزنید\n🔗 افزودن با لینک: سرویسی که از جای دیگر گرفته‌اید را به این حساب وصل کنید", &Keyboard{Rows: rows})
 }

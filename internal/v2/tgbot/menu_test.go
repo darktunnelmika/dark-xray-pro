@@ -35,11 +35,12 @@ func TestMenuLeadsWithWhatTheCustomerNeeds(t *testing.T) {
 	}
 	first := func(m sent) string { return m.kb.Rows[0][0].Text }
 
-	// A new customer: a greeting, the pitch, and buying first; the server
-	// status is in the menu, the less used buttons wait behind "more".
+	// A new customer: a greeting, the pitch, and buying first; the menu
+	// keeps to the main actions, the rest waits behind "more".
 	m := menu()
 	if !strings.Contains(m.text, "خوش آمدید") || !strings.Contains(m.text, "✨ <b>Dark VPN</b>") || first(m) != "🛍 خرید اشتراک" || hasButton(m.kb, "سرویس من") ||
-		!hasButton(m.kb, "بیشتر") || !hasButton(m.kb, "وضعیت سرورها") || m.kb.Rows[0][0].Style != "success" {
+		!hasButton(m.kb, "بیشتر") || !hasButton(m.kb, "پشتیبانی") || hasButton(m.kb, "وضعیت سرورها") || hasButton(m.kb, "حساب من") || hasButton(m.kb, "آموزش اتصال") ||
+		len(m.kb.Rows) > 3 || m.kb.Rows[0][0].Style != "success" {
 		t.Fatalf("new customer: %q %+v", m.text, m.kb.Rows)
 	}
 	// The Mini App, when on, is the first and widest button.
@@ -47,9 +48,10 @@ func TestMenuLeadsWithWhatTheCustomerNeeds(t *testing.T) {
 	if m = menu(); m.kb.Rows[0][0].WebApp == nil || m.kb.Rows[0][0].WebApp.URL != "https://x/app/?h=1" || len(m.kb.Rows[0]) != 1 {
 		t.Fatalf("app button: %+v", m.kb.Rows)
 	}
-	// ... and the server status opens its live page there.
+	// ... and the server status, behind "more", opens its live page there.
+	b.Handle(ctx, cb(cust, "more"))
 	live := false
-	for _, r := range m.kb.Rows {
+	for _, r := range find(t, api.take(), cust, "بیشتر").kb.Rows {
 		for _, x := range r {
 			live = live || (strings.Contains(x.Text, "وضعیت سرورها") && x.WebApp != nil && x.WebApp.URL == "https://x/app/?h=1&v=status")
 		}
@@ -59,7 +61,8 @@ func TestMenuLeadsWithWhatTheCustomerNeeds(t *testing.T) {
 	}
 	_ = s.SetSetting(ctx, "miniapp", "")
 	b.Handle(ctx, cb(cust, "more"))
-	if mm := find(t, api.take(), cust, "بیشتر"); hasButton(mm.kb, "وضعیت سرورها") || !hasButton(mm.kb, "کد تخفیف") {
+	if mm := find(t, api.take(), cust, "بیشتر"); !hasButton(mm.kb, "وضعیت سرورها") || !hasButton(mm.kb, "حساب من") || !hasButton(mm.kb, "آموزش اتصال") ||
+		!hasButton(mm.kb, "کد تخفیف") || !hasButton(mm.kb, "افزودن با لینک") || !hasButton(mm.kb, "منوی اصلی") {
 		t.Fatalf("more: %+v", mm.kb)
 	}
 	_ = s.PutTrialPolicy(ctx, hubcore.TrialPolicy{Enabled: true, GB: 1, Hours: 24, MaxIPs: 1})

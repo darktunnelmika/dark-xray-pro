@@ -471,9 +471,9 @@ func (b *Bot) ensureKeyboard(ctx context.Context, chat int64) {
 	}
 	if b.Owners[chat] {
 		// The owner's bottom row switches between managing and the customer's view.
-		key := fmt.Sprintf("tg_kbo1:%s:%d", b.Seller, chat)
+		key := fmt.Sprintf("tg_kbo2:%s:%d", b.Seller, chat) // kbo2: can be closed
 		if b.Store.Setting(ctx, key) != "1" {
-			if err := kb.SendReplyKeyboard(ctx, chat, "⌨️ «پنل مدیریت» و «نمای مشتری» همیشه پایین صفحه‌اند.", ownerReplyRows); err == nil {
+			if err := kb.SendReplyKeyboard(ctx, chat, "⌨️ «پنل مدیریت» و «نمای مشتری» پایین صفحه‌اند؛ با دکمهٔ صفحه‌کلید بسته و باز می‌شوند.", ownerReplyRows); err == nil {
 				_ = b.Store.SetSetting(ctx, key, "1")
 			}
 		}
@@ -486,16 +486,19 @@ func (b *Bot) ensureKeyboard(ctx context.Context, chat int64) {
 	if b.ensureCustomerKeys(ctx, chat) { // the full menu keyboard (keys.go)
 		return
 	}
-	key := fmt.Sprintf("tg_kb2:%s:%d", b.Seller, chat) // kb2: the one-row keyboard
+	key := fmt.Sprintf("tg_kb4:%s:%d", b.Seller, chat) // the one-row keyboard (kb4: can be closed)
 	if b.Store.Setting(ctx, key) == "1" {
 		return
 	}
-	if err := kb.SendReplyKeyboard(ctx, chat, "⌨️ دکمهٔ «منوی اصلی» همیشه پایین صفحه است.", replyRows); err == nil {
+	if err := kb.SendReplyKeyboard(ctx, chat, "⌨️ دکمهٔ «منوی اصلی» پایین صفحه است.", replyRows); err == nil {
 		_ = b.Store.SetSetting(ctx, key, "1")
 	}
 }
 
-// SendReplyKeyboard sends a message carrying a persistent bottom keyboard.
+// SendReplyKeyboard sends a message carrying a bottom keyboard. It is not
+// pinned open (is_persistent): pinned, there is always a keyboard on half the
+// screen — hiding the phone's own brings the bot's back — and no way to see
+// the whole chat.
 func (a *HTTPAPI) SendReplyKeyboard(ctx context.Context, chat int64, text string, rows [][]string) error {
 	kb := make([][]map[string]string, len(rows))
 	for i, r := range rows {
@@ -504,5 +507,5 @@ func (a *HTTPAPI) SendReplyKeyboard(ctx context.Context, chat int64, text string
 		}
 	}
 	return a.callJSON(ctx, "sendMessage", map[string]any{"chat_id": chat, "text": text,
-		"reply_markup": map[string]any{"keyboard": kb, "resize_keyboard": true, "is_persistent": true}}, nil)
+		"reply_markup": map[string]any{"keyboard": kb, "resize_keyboard": true}}, nil)
 }

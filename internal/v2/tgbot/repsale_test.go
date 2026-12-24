@@ -29,6 +29,7 @@ func TestSellingResellerPanels(t *testing.T) {
 	const cust = int64(6100)
 	menuHas := func(chat int64, label string) bool {
 		b.Handle(ctx, msg(chat, "/start"))
+		b.Handle(ctx, cb(chat, "more")) // the panel's button waits behind «بیشتر»
 		for _, m := range api.take() {
 			if hasButton(m.kb, label) {
 				return true

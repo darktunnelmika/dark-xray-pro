@@ -1049,7 +1049,7 @@ func (b *Bot) refreshRepKeyboard(ctx context.Context, chat int64) {
 // ensureRepKeyboard puts the reseller keyboard on once (it replaces the
 // customer keyboard and the old panel's).
 func (b *Bot) ensureRepKeyboard(ctx context.Context, chat int64) {
-	key := fmt.Sprintf("tg_kbrep2:%s:%d", b.Seller, chat)
+	key := fmt.Sprintf("tg_kbrep3:%s:%d", b.Seller, chat) // kbrep3: can be closed
 	if b.Store.Setting(ctx, key) == "1" {
 		return
 	}

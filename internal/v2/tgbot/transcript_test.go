@@ -107,8 +107,10 @@ func TestCustomerTranscript(t *testing.T) {
 	photo(me)
 	press(ownerID, "تأیید")
 	say(me, "/start")
+	press(me, "بیشتر")
 	press(me, "حساب من")
 	say(me, "/start")
+	press(me, "بیشتر")
 	press(me, "آموزش")
 	_ = os.WriteFile(out, []byte(sb.String()), 0o644)
 }
