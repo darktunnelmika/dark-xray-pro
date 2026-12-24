@@ -572,7 +572,7 @@ func (b *Bot) moreMenu(ctx context.Context, chat int64) {
 	add := func(btn Button) { list = append(list, menuButton{btn: btn}) }
 	add(cbBtn("👤 حساب من", "me"))
 	add(cbBtn("📚 آموزش اتصال", "guide"))
-	add(b.statusBtn(ctx)) // the live page in the Mini App (statuspage.go)
+	add(b.statusBtn(ctx))                            // the live page in the Mini App (statuspage.go)
 	list = append(list, b.growButtons(ctx, chat)...) // trial panel, reseller request (repgrow.go)
 	add(cbBtn("🎟 کد تخفیف", "cpn:"))
 	add(cbBtn("🔗 افزودن با لینک", "link"))
