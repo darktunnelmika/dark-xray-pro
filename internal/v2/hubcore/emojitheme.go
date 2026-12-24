@@ -63,3 +63,64 @@ func (s *Store) DelEmoji(ctx context.Context, key string) error {
 	emojiCache.Unlock()
 	return s.SetSetting(ctx, "tg_emoji", string(raw))
 }
+
+// The hub's own bot also wears the Dark pack: a second map kept under
+// "tg_emoji_hub". Resellers' bots never see it, and whatever the owner set
+// by hand (/emoji) wins over the pack.
+
+var hubEmojiCache struct {
+	sync.Mutex
+	at  time.Time
+	val map[string]string
+}
+
+// HubEmojiPack is the Dark pack as stored: plain emoji → custom emoji id.
+func (s *Store) HubEmojiPack(ctx context.Context) map[string]string {
+	hubEmojiCache.Lock()
+	defer hubEmojiCache.Unlock()
+	if time.Since(hubEmojiCache.at) < 20*time.Second && hubEmojiCache.val != nil {
+		return hubEmojiCache.val
+	}
+	m := map[string]string{}
+	_ = json.Unmarshal([]byte(s.Setting(ctx, "tg_emoji_hub")), &m)
+	hubEmojiCache.val, hubEmojiCache.at = m, time.Now()
+	return m
+}
+
+// SetHubEmojiPack stores the Dark pack; an empty map takes it off.
+func (s *Store) SetHubEmojiPack(ctx context.Context, pack map[string]string) error {
+	m := map[string]string{}
+	for k, v := range pack {
+		if len(k) > 0 && len(k) <= 40 && len(v) > 0 && len(v) <= 32 {
+			m[k] = v
+		}
+	}
+	if len(m) > 400 {
+		return ErrInvalid
+	}
+	raw, _ := json.Marshal(m)
+	if err := s.SetSetting(ctx, "tg_emoji_hub", string(raw)); err != nil {
+		return err
+	}
+	hubEmojiCache.Lock()
+	hubEmojiCache.val, hubEmojiCache.at = m, time.Now()
+	hubEmojiCache.Unlock()
+	return nil
+}
+
+// HubEmojiTheme is what the hub's own bot uses: the Dark pack with the
+// owner's hand-picked emoji on top.
+func (s *Store) HubEmojiTheme(ctx context.Context) map[string]string {
+	pack, own := s.HubEmojiPack(ctx), s.EmojiTheme(ctx)
+	if len(pack) == 0 {
+		return own
+	}
+	m := make(map[string]string, len(pack)+len(own))
+	for k, v := range pack {
+		m[k] = v
+	}
+	for k, v := range own {
+		m[k] = v
+	}
+	return m
+}

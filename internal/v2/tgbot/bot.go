@@ -1317,6 +1317,11 @@ func (b *Bot) ownerMessage(ctx context.Context, m *Message, text string) bool {
 			return false
 		}
 		b.darkpayStatus(ctx, m.Chat.ID)
+	case "/darkemoji", "/darkemoji_off":
+		if b.Seller != "" {
+			return false
+		}
+		b.darkEmoji(ctx, m.Chat.ID, strings.HasPrefix(cmd, "/darkemoji_off") || arg == "off")
 	case "/emoji":
 		if arg == "reset" {
 			_, _ = b.Store.AddEmoji(ctx, nil, true)
@@ -1359,6 +1364,7 @@ const ownerHelp = `دستورهای مدیر:
 /welcome متن — متن خوش‌آمد
 /wallet شناسه ±استارز — هدیه یا اصلاح کیف پول مشتری
 /emoji — ایموجی‌های متحرک پرمیوم برای ربات
+/darkemoji — پک ایموجی اختصاصی دارک برای همین ربات (خاموش: /darkemoji_off)
 برای پاسخ به تیکت، روی پیام تیکت Reply کنید.`
 
 func orderButtons(id int64) *Keyboard {
