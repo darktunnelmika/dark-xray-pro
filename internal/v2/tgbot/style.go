@@ -2,9 +2,12 @@ package tgbot
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -60,6 +63,29 @@ func (a *HTTPAPI) emojiTheme() map[string]string {
 		return nil
 	}
 	return a.Emoji()
+}
+
+// EmojiSig is a short fingerprint of the custom emoji this bot wears ("" for
+// none), so a keyboard already on a customer's screen is sent again when
+// the emoji change.
+func (a *HTTPAPI) EmojiSig() string {
+	if a.Emoji == nil {
+		return ""
+	}
+	theme := a.Emoji()
+	if len(theme) == 0 {
+		return ""
+	}
+	keys := make([]string, 0, len(theme))
+	for k := range theme {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	h := sha256.New()
+	for _, k := range keys {
+		h.Write([]byte(k + "=" + theme[k] + ";"))
+	}
+	return hex.EncodeToString(h.Sum(nil)[:4])
 }
 
 func (a *HTTPAPI) emojiRefused() {

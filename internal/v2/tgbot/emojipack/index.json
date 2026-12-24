@@ -1,6 +1,6 @@
 [
 {
-"f": "check.webp",
+"f": "check.webm",
 "e": "✅",
 "a": [
 "☑",
@@ -8,106 +8,106 @@
 ]
 },
 {
-"f": "service.webp",
+"f": "service.webm",
 "e": "📦",
 "a": []
 },
 {
-"f": "card.webp",
+"f": "card.webm",
 "e": "💳",
 "a": []
 },
 {
-"f": "plus.webp",
+"f": "plus.webm",
 "e": "➕",
 "a": []
 },
 {
-"f": "account.webp",
+"f": "account.webm",
 "e": "👤",
 "a": [
 "🙋"
 ]
 },
 {
-"f": "users.webp",
+"f": "users.webm",
 "e": "👥",
 "a": []
 },
 {
-"f": "pending.webp",
+"f": "pending.webm",
 "e": "⏳",
 "a": []
 },
 {
-"f": "warn.webp",
+"f": "warn.webm",
 "e": "⚠️",
 "a": []
 },
 {
-"f": "cross.webp",
+"f": "cross.webm",
 "e": "❌",
 "a": [
 "✖"
 ]
 },
 {
-"f": "support.webp",
+"f": "support.webm",
 "e": "💬",
 "a": []
 },
 {
-"f": "online.webp",
+"f": "online.webm",
 "e": "🟢",
 "a": []
 },
 {
-"f": "offline.webp",
+"f": "offline.webm",
 "e": "🔴",
 "a": []
 },
 {
-"f": "star.webp",
+"f": "star.webm",
 "e": "⭐",
 "a": []
 },
 {
-"f": "blocked.webp",
+"f": "blocked.webm",
 "e": "⛔",
 "a": []
 },
 {
-"f": "gift.webp",
+"f": "gift.webm",
 "e": "🎁",
 "a": []
 },
 {
-"f": "home.webp",
+"f": "home.webm",
 "e": "🏠",
 "a": []
 },
 {
-"f": "buy.webp",
+"f": "buy.webm",
 "e": "🛍️",
 "a": []
 },
 {
-"f": "cart.webp",
+"f": "cart.webm",
 "e": "🛒",
 "a": []
 },
 {
-"f": "link.webp",
+"f": "link.webm",
 "e": "🔗",
 "a": []
 },
 {
-"f": "bolt.webp",
+"f": "bolt.webm",
 "e": "⚡",
 "a": []
 },
 {
-"f": "renew.webp",
+"f": "renew.webm",
 "e": "🔄",
 "a": [
 "🔁",
@@ -115,26 +115,26 @@
 ]
 },
 {
-"f": "invoice.webp",
+"f": "invoice.webm",
 "e": "🧾",
 "a": [
 "📋"
 ]
 },
 {
-"f": "wallet.webp",
+"f": "wallet.webm",
 "e": "👛",
 "a": []
 },
 {
-"f": "stats.webp",
+"f": "stats.webm",
 "e": "📊",
 "a": [
 "📈"
 ]
 },
 {
-"f": "money.webp",
+"f": "money.webm",
 "e": "💰",
 "a": [
 "💸",
@@ -142,195 +142,195 @@
 ]
 },
 {
-"f": "servers.webp",
+"f": "servers.webm",
 "e": "🌐",
 "a": []
 },
 {
-"f": "reseller.webp",
+"f": "reseller.webm",
 "e": "🤝",
 "a": []
 },
 {
-"f": "app.webp",
+"f": "app.webm",
 "e": "📱",
 "a": []
 },
 {
-"f": "guide.webp",
+"f": "guide.webm",
 "e": "📚",
 "a": []
 },
 {
-"f": "wheel.webp",
+"f": "wheel.webm",
 "e": "🎡",
 "a": []
 },
 {
-"f": "bot.webp",
+"f": "bot.webm",
 "e": "🤖",
 "a": []
 },
 {
-"f": "key.webp",
+"f": "key.webm",
 "e": "🔑",
 "a": []
 },
 {
-"f": "time.webp",
+"f": "time.webm",
 "e": "⏰",
 "a": [
 "⏱"
 ]
 },
 {
-"f": "delete.webp",
+"f": "delete.webm",
 "e": "🗑️",
 "a": []
 },
 {
-"f": "secure.webp",
+"f": "secure.webm",
 "e": "🛡️",
 "a": []
 },
 {
-"f": "speed.webp",
+"f": "speed.webm",
 "e": "🚀",
 "a": []
 },
 {
-"f": "new.webp",
+"f": "new.webm",
 "e": "✨",
 "a": [
 "💫"
 ]
 },
 {
-"f": "settings.webp",
+"f": "settings.webm",
 "e": "⚙️",
 "a": [
 "🎛"
 ]
 },
 {
-"f": "signal.webp",
+"f": "signal.webm",
 "e": "📶",
 "a": []
 },
 {
-"f": "notify.webp",
+"f": "notify.webm",
 "e": "🔔",
 "a": []
 },
 {
-"f": "panel.webp",
+"f": "panel.webm",
 "e": "💼",
 "a": []
 },
 {
-"f": "unlimited.webp",
+"f": "unlimited.webm",
 "e": "♾️",
 "a": []
 },
 {
-"f": "coupon.webp",
+"f": "coupon.webm",
 "e": "🎟️",
 "a": []
 },
 {
-"f": "done.webp",
+"f": "done.webm",
 "e": "🎉",
 "a": []
 },
 {
-"f": "lock.webp",
+"f": "lock.webm",
 "e": "🔒",
 "a": [
 "🔐"
 ]
 },
 {
-"f": "store.webp",
+"f": "store.webm",
 "e": "🏪",
 "a": []
 },
 {
-"f": "broadcast.webp",
+"f": "broadcast.webm",
 "e": "📣",
 "a": [
 "📢"
 ]
 },
 {
-"f": "special.webp",
+"f": "special.webm",
 "e": "👑",
 "a": []
 },
 {
-"f": "pause.webp",
+"f": "pause.webm",
 "e": "⏸️",
 "a": []
 },
 {
-"f": "play.webp",
+"f": "play.webm",
 "e": "▶️",
 "a": []
 },
 {
-"f": "stop.webp",
+"f": "stop.webm",
 "e": "⏹️",
 "a": []
 },
 {
-"f": "edit.webp",
+"f": "edit.webm",
 "e": "✍️",
 "a": [
 "✏"
 ]
 },
 {
-"f": "folder.webp",
+"f": "folder.webm",
 "e": "📂",
 "a": [
 "🗂"
 ]
 },
 {
-"f": "photo.webp",
+"f": "photo.webm",
 "e": "📸",
 "a": [
 "📷"
 ]
 },
 {
-"f": "connect.webp",
+"f": "connect.webm",
 "e": "🔌",
 "a": []
 },
 {
-"f": "price.webp",
+"f": "price.webm",
 "e": "🏷️",
 "a": []
 },
 {
-"f": "save.webp",
+"f": "save.webm",
 "e": "💾",
 "a": []
 },
 {
-"f": "search.webp",
+"f": "search.webm",
 "e": "🔎",
 "a": [
 "🔍"
 ]
 },
 {
-"f": "date.webp",
+"f": "date.webm",
 "e": "📅",
 "a": []
 },
 {
-"f": "heart.webp",
+"f": "heart.webm",
 "e": "❤️",
 "a": []
 }

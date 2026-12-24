@@ -3,6 +3,7 @@ package tgbot
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/darktunnelmika/dark-xray-pro/internal/v2/hubcore"
 )
@@ -11,6 +12,17 @@ import (
 // (through their own bot when it runs, otherwise through the main bot) and
 // tells the owners when a reseller runs low.
 func (b *Bot) repAlerts(ctx context.Context) {
+	// Once a minute is plenty for credit warnings; every tick of every bot
+	// read all resellers twice per reseller.
+	b.mu.Lock()
+	due := b.now().Sub(b.lastRepAlerts) >= time.Minute
+	if due {
+		b.lastRepAlerts = b.now()
+	}
+	b.mu.Unlock()
+	if !due {
+		return
+	}
 	if b.Seller != "" {
 		b.repAlertsFor(ctx, b.Seller)
 		return

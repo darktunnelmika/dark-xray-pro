@@ -37,24 +37,25 @@ type Bot struct {
 	Logf   func(string, ...any)
 	Now    func() time.Time
 
-	mu         sync.Mutex
-	awaiting   map[int64]string           // chat -> expected input: "support" | "link" | owner prompts
-	rdraft     map[int64]*repDraft        // reseller chat -> client being created or renewed
-	mk         map[int64]*mkDraft         // special reseller chat -> panel being made or charged (repmake.go)
-	refs       map[string]string          // short reference -> client name (reseller buttons)
-	pdraft     map[int64]*hubcore.Product // chat -> product being made with buttons
-	draft      map[int64]*bcDraft         // owner chat -> broadcast being prepared
-	bcStop     bool
-	joined     map[int64]time.Time // chats confirmed in the required channels, until when
-	want       map[int64]string    // what a chat was after when the channel gate stopped it
-	lastNotify time.Time
-	nodeState  map[string]bool
-	tunState   map[string]bool  // node|tunnel -> up (alerts on change)
-	poolLow    map[string]int64 // node|tunnel -> since when its pool is below half (0 = alert sent)
-	lastDaily  string
-	schedBusy  bool
-	menuURL    string // Mini App address the menu button points at
-	menuSet    bool
+	mu            sync.Mutex
+	awaiting      map[int64]string           // chat -> expected input: "support" | "link" | owner prompts
+	rdraft        map[int64]*repDraft        // reseller chat -> client being created or renewed
+	mk            map[int64]*mkDraft         // special reseller chat -> panel being made or charged (repmake.go)
+	refs          map[string]string          // short reference -> client name (reseller buttons)
+	pdraft        map[int64]*hubcore.Product // chat -> product being made with buttons
+	draft         map[int64]*bcDraft         // owner chat -> broadcast being prepared
+	bcStop        bool
+	joined        map[int64]time.Time // chats confirmed in the required channels, until when
+	want          map[int64]string    // what a chat was after when the channel gate stopped it
+	lastNotify    time.Time
+	lastRepAlerts time.Time
+	nodeState     map[string]bool
+	tunState      map[string]bool  // node|tunnel -> up (alerts on change)
+	poolLow       map[string]int64 // node|tunnel -> since when its pool is below half (0 = alert sent)
+	lastDaily     string
+	schedBusy     bool
+	menuURL       string // Mini App address the menu button points at
+	menuSet       bool
 	// lastDebtCheck is when credit resellers' debts were last checked for
 	// reminders (repdebt.go).
 	lastDebtCheck time.Time
@@ -237,6 +238,7 @@ func (b *Bot) start(ctx context.Context) {
 		_ = b.API.SetCommands(ctx, id, [][2]string{{"admin", "پنل مدیریت"}, {"status", "وضعیت هاب و نودها"}, {"orders", "سفارش‌های در انتظار"},
 			{"report", "گزارش امروز"}, {"darkpay", "⚡️ DarkPay: گوشی، امروز، فاکتورهای باز"}, {"client", "اطلاعات یک کلاینت"}, {"broadcast", "پیام همگانی"}, {"help", "راهنما"}})
 	}
+	b.upgradeDarkPack(ctx)
 	go b.background(ctx)
 }
 

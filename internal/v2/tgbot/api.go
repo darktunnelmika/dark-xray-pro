@@ -371,32 +371,43 @@ func (a *HTTPAPI) ChatMember(ctx context.Context, channel string, user int64) (s
 // UploadPhoto sends an image with a caption and buttons and returns the file
 // id Telegram gave it, so later sends can reuse it without uploading again.
 func (a *HTTPAPI) UploadPhoto(ctx context.Context, chat int64, name string, img []byte, caption string, kb *Keyboard) (string, error) {
-	var buf bytes.Buffer
-	w := multipart.NewWriter(&buf)
-	_ = w.WriteField("chat_id", strconv.FormatInt(chat, 10))
-	_ = w.WriteField("caption", caption)
-	_ = w.WriteField("parse_mode", "HTML")
-	if kb != nil {
-		if m, err := json.Marshal(styleKeyboard(a.fit(kb), nil)); err == nil {
-			_ = w.WriteField("reply_markup", string(m))
-		}
-	}
-	fw, err := w.CreateFormFile("photo", name)
-	if err != nil {
-		return "", err
-	}
-	if _, err := fw.Write(img); err != nil {
-		return "", err
-	}
-	if err := w.Close(); err != nil {
-		return "", err
-	}
 	var out struct {
 		Photo []struct {
 			FileID string `json:"file_id"`
 		} `json:"photo"`
 	}
-	if err := a.call(ctx, "sendPhoto", &buf, w.FormDataContentType(), &out); err != nil {
+	send := func(theme map[string]string) error {
+		var buf bytes.Buffer
+		w := multipart.NewWriter(&buf)
+		_ = w.WriteField("chat_id", strconv.FormatInt(chat, 10))
+		_ = w.WriteField("caption", decorate(caption, theme))
+		_ = w.WriteField("parse_mode", "HTML")
+		if kb != nil {
+			if m, err := json.Marshal(styleKeyboard(a.fit(kb), theme)); err == nil {
+				_ = w.WriteField("reply_markup", string(m))
+			}
+		}
+		fw, err := w.CreateFormFile("photo", name)
+		if err != nil {
+			return err
+		}
+		if _, err := fw.Write(img); err != nil {
+			return err
+		}
+		if err := w.Close(); err != nil {
+			return err
+		}
+		return a.call(ctx, "sendPhoto", &buf, w.FormDataContentType(), &out)
+	}
+	// The caption and the buttons wear the custom emoji like every other
+	// message; refused, the card goes out plain.
+	theme := a.emojiTheme()
+	err := send(theme)
+	if err != nil && len(theme) > 0 && emojiError(err) {
+		a.emojiRefused()
+		err = send(nil)
+	}
+	if err != nil {
 		return "", err
 	}
 	if len(out.Photo) == 0 {

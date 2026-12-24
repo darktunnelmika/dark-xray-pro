@@ -126,6 +126,9 @@ func (b *Bot) ensureCustomerKeys(ctx context.Context, chat int64) bool {
 	rows := b.customerKeys(ctx, chat)
 	key := fmt.Sprintf("tg_kb3:%s:%d", b.Seller, chat)
 	sig := keysSig(rows)
+	if es, ok := b.API.(interface{ EmojiSig() string }); ok {
+		sig += es.EmojiSig() // new emoji on the buttons: the keyboard goes out once more
+	}
 	if b.Store.Setting(ctx, key) == sig {
 		return true
 	}

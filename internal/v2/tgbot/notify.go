@@ -26,7 +26,9 @@ func (b *Bot) notifyClients(ctx context.Context) {
 	if err != nil || len(links) == 0 {
 		return
 	}
-	all, err := b.Store.Clients(ctx)
+	// Only clients somebody is linked to (a reseller's bot: only its own),
+	// not the whole list every two minutes in every bot.
+	all, err := b.Store.ClientsLinked(ctx, b.Seller)
 	if err != nil {
 		return
 	}

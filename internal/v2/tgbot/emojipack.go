@@ -14,7 +14,8 @@ import (
 	"time"
 )
 
-// The Dark emoji pack: the hub's own custom emoji (dark tiles, red glyphs),
+// The Dark emoji pack: the hub's own animated custom emoji (dark tiles, red
+// glyphs that move),
 // made once in the owner's Telegram account and then worn by the hub's bot
 // in place of the plain emoji in its messages and buttons. Telegram shows
 // custom emoji from a bot only while the bot's owner has Premium; when it
@@ -24,7 +25,7 @@ import (
 var emojiPackFS embed.FS
 
 // darkPackVersion is part of the pack's name: a redrawn pack gets a new one.
-const darkPackVersion = "v1"
+const darkPackVersion = "v2" // v1: still pictures; v2: animated
 
 type packIcon struct {
 	File  string   `json:"f"`
@@ -46,7 +47,7 @@ func darkPackName(botUser string) string {
 // EmojiItem is one custom emoji to upload.
 type EmojiItem struct {
 	Name  string // file name
-	File  []byte // 100×100 WEBP or PNG
+	File  []byte // 100×100: WEBM (animated) or WEBP/PNG (still)
 	Emoji string // the plain emoji it stands for
 }
 
@@ -85,7 +86,11 @@ func emojiUpload(fields map[string]string, items []EmojiItem, listKey string) (*
 	}
 	list := make([]in, len(items))
 	for i, it := range items {
-		list[i] = in{Sticker: "attach://f" + strconv.Itoa(i), Format: "static", Emoji: []string{it.Emoji}}
+		format := "static"
+		if strings.HasSuffix(it.Name, ".webm") {
+			format = "video"
+		}
+		list[i] = in{Sticker: "attach://f" + strconv.Itoa(i), Format: format, Emoji: []string{it.Emoji}}
 	}
 	var raw []byte
 	if listKey == "sticker" {
@@ -270,6 +275,9 @@ func (b *Bot) darkEmoji(ctx context.Context, chat int64, off bool) {
 		if err == nil {
 			err = b.Store.SetHubEmojiPack(wctx, pack)
 		}
+		if err == nil {
+			_ = b.Store.SetSetting(wctx, "tg_emoji_hub_ver", darkPackVersion)
+		}
 		if err != nil {
 			b.send(wctx, chat, "❌ پک دارک ساخته نشد: "+esc(faErr(err))+"\n\nاگر حساب صاحب ربات تلگرام پریمیوم ندارد، ربات نمی‌تواند ایموجی اختصاصی نشان دهد.", nil)
 			return
@@ -280,5 +288,48 @@ func (b *Bot) darkEmoji(ctx context.Context, chat int64, off bool) {
 		}
 		b.send(wctx, chat, fmt.Sprintf("✅ پک ایموجی دارک روشن شد (%d ایموجی).%s\n\nنمونه: 🛍 خرید · 📦 سرویس‌ها · 👛 کیف پول · 🌐 سرورها · 💬 پشتیبانی · 🎁 هدیه\n\nپک: https://t.me/addemoji/%s\nخاموش‌کردن: /darkemoji_off", len(pack), note, name),
 			&Keyboard{Rows: [][]Button{{{Text: "🛒 خرید سرویس", Data: "shop"}, {Text: "📊 سرویس‌های من", Data: "mine"}}}})
+	}()
+}
+
+// upgradeDarkPack runs when the hub's bot starts: a hub that already wears
+// the pack moves to this version's pack by itself (new files, a new pack in
+// the owner's account); a failure leaves the pack it has on.
+func (b *Bot) upgradeDarkPack(ctx context.Context) {
+	if b.Seller != "" || len(b.Store.HubEmojiPack(ctx)) == 0 || b.Store.Setting(ctx, "tg_emoji_hub_ver") == darkPackVersion {
+		return
+	}
+	api, ok := b.API.(emojiSetAPI)
+	var owner int64
+	for id := range b.Owners {
+		if owner == 0 || id < owner {
+			owner = id
+		}
+	}
+	if !ok || owner == 0 || !darkPackBusy.CompareAndSwap(false, true) {
+		return
+	}
+	go func() {
+		defer darkPackBusy.Store(false)
+		wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 4*time.Minute)
+		defer cancel()
+		user, err := b.API.Me(wctx)
+		if err != nil {
+			b.logf("tgbot dark emoji: %v", err)
+			return
+		}
+		pack, name, skipped, err := installDarkPack(wctx, api, owner, user)
+		if err == nil {
+			err = b.Store.SetHubEmojiPack(wctx, pack)
+		}
+		if err != nil {
+			b.logf("tgbot dark emoji: the new pack was not made (the old one stays on): %v", err)
+			return
+		}
+		_ = b.Store.SetSetting(wctx, "tg_emoji_hub_ver", darkPackVersion)
+		note := ""
+		if len(skipped) > 0 {
+			note = "\n" + fmt.Sprintf("⚠️ %d آیکون اضافه نشد: %s", len(skipped), strings.Join(skipped, " "))
+		}
+		b.send(wctx, owner, fmt.Sprintf("✨ پک ایموجی دارک به‌روز شد: آیکون‌ها حالا متحرک‌اند (%d ایموجی).%s\n\nنمونه: 🛍 خرید · 📦 سرویس‌ها · 👛 کیف پول · 🔄 تمدید · 🔔 اعلان · ⚡ سرعت\n\nپک: https://t.me/addemoji/%s", len(pack), note, name), nil)
 	}()
 }

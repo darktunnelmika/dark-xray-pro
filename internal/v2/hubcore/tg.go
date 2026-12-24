@@ -407,16 +407,27 @@ o.created_unix,o.done_unix,o.done_by,o.method,o.stars,o.discount_code,o.discount
 
 // ClientByEmail returns one client with usage, or ErrNotFound.
 func (s *Store) ClientByEmail(ctx context.Context, email string) (ClientView, error) {
-	all, err := s.Clients(ctx)
+	// One row, not the whole list: the bot asks this for every service on
+	// every menu, and the list is tens of thousands of clients long.
+	list, err := s.clientViews(ctx, ownerWorld+" AND c.email=?", email)
 	if err != nil {
 		return ClientView{}, err
 	}
-	for _, c := range all {
-		if c.Email == email {
-			return c, nil
-		}
+	if len(list) == 0 {
+		return ClientView{}, ErrNotFound
 	}
-	return ClientView{}, ErrNotFound
+	return list[0], nil
+}
+
+// ClientsLinked is the clients a Telegram chat is linked to (by a link or
+// by a delivered order), the only ones the bots' notices are about; rep
+// narrows them to one seller's. The same rows Clients would give for them.
+func (s *Store) ClientsLinked(ctx context.Context, rep string) ([]ClientView, error) {
+	where := ownerWorld + ` AND (c.email IN (SELECT email FROM tg_links) OR c.email IN (SELECT client_email FROM orders WHERE buyer LIKE 'tg:%' AND status='fulfilled' AND client_email<>''))`
+	if rep != "" {
+		return s.clientViews(ctx, where+" AND c.rep_id=?", rep)
+	}
+	return s.clientViews(ctx, where)
 }
 
 // Representatives connect their Telegram with a one-time code from the

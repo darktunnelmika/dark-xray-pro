@@ -16,8 +16,8 @@ import (
 	"github.com/darktunnelmika/dark-xray-pro/internal/v2/hubcore"
 )
 
-// Every icon of the Dark pack is a small WEBP with one plain emoji of its
-// own; no emoji is claimed twice.
+// Every icon of the Dark pack is a small animated WEBM with one plain emoji
+// of its own; no emoji is claimed twice.
 func TestDarkPackFiles(t *testing.T) {
 	icons := darkPackIcons()
 	if len(icons) < 48 || len(icons) > 200 {
@@ -26,11 +26,11 @@ func TestDarkPackFiles(t *testing.T) {
 	seen := map[string]string{}
 	for _, ic := range icons {
 		raw, err := emojiPackFS.ReadFile("emojipack/" + ic.File)
-		if err != nil || len(raw) < 200 || len(raw) > 64<<10 {
+		if err != nil || len(raw) < 200 || len(raw) > 256<<10 || !strings.HasSuffix(ic.File, ".webm") {
 			t.Fatalf("%s: %d bytes, %v", ic.File, len(raw), err)
 		}
-		if string(raw[:4]) != "RIFF" || string(raw[8:12]) != "WEBP" {
-			t.Fatalf("%s is not a WEBP file", ic.File)
+		if string(raw[:4]) != "\x1a\x45\xdf\xa3" || !strings.Contains(string(raw[:64]), "webm") {
+			t.Fatalf("%s is not a WEBM file", ic.File)
 		}
 		for _, e := range append([]string{ic.Emoji}, ic.Alias...) {
 			k := emojiKey(e)
@@ -74,7 +74,7 @@ func (f *fakeSets) put(name string, items []EmojiItem) error {
 		}
 	}
 	for _, it := range items {
-		f.sets[name] = append(f.sets[name], SetSticker{Emoji: it.Emoji, ID: "id-" + strings.TrimSuffix(it.Name, ".webp")})
+		f.sets[name] = append(f.sets[name], SetSticker{Emoji: it.Emoji, ID: "id-" + strings.TrimSuffix(it.Name, ".webm")})
 	}
 	return nil
 }
@@ -282,8 +282,8 @@ func TestEmojiSetRequests(t *testing.T) {
 	if err != nil || len(s) != 2 || s[1].ID != "222" || emojiKey(s[1].Emoji) != "⚠" {
 		t.Fatalf("pack: %v %v", s, err)
 	}
-	items := []EmojiItem{{Name: "check.webp", File: []byte("RIFF1234WEBP"), Emoji: "✅"}, {Name: "warn.webp", File: []byte("RIFF12345WEBP"), Emoji: "⚠️"}}
-	if err := a.CreateEmojiSet(ctx, 42, "dark_v1_by_x", "Dark VPN", items); err != nil {
+	items := []EmojiItem{{Name: "check.webp", File: []byte("RIFF1234WEBP"), Emoji: "✅"}, {Name: "warn.webm", File: []byte("RIFF12345WEBP"), Emoji: "⚠️"}}
+	if err := a.CreateEmojiSet(ctx, 42, "dark_v2_by_x", "Dark VPN", items); err != nil {
 		t.Fatal(err)
 	}
 	var list []struct {
@@ -292,24 +292,134 @@ func TestEmojiSetRequests(t *testing.T) {
 		Emoji   []string `json:"emoji_list"`
 	}
 	_ = json.Unmarshal([]byte(got.fields["stickers"]), &list)
-	if got.fields["user_id"] != "42" || got.fields["name"] != "dark_v1_by_x" || got.fields["sticker_type"] != "custom_emoji" || got.fields["title"] != "Dark VPN" {
+	if got.fields["user_id"] != "42" || got.fields["name"] != "dark_v2_by_x" || got.fields["sticker_type"] != "custom_emoji" || got.fields["title"] != "Dark VPN" {
 		t.Fatalf("fields: %v", got.fields)
 	}
-	if len(list) != 2 || list[0].Sticker != "attach://f0" || list[1].Sticker != "attach://f1" || list[0].Format != "static" || list[1].Emoji[0] != "⚠️" || got.files["f0"] != 12 || got.files["f1"] != 13 {
+	if len(list) != 2 || list[0].Sticker != "attach://f0" || list[1].Sticker != "attach://f1" || list[0].Format != "static" || list[1].Format != "video" || list[1].Emoji[0] != "⚠️" || got.files["f0"] != 12 || got.files["f1"] != 13 {
 		t.Fatalf("stickers: %v files: %v", list, got.files)
 	}
-	if err := a.AddEmojiToSet(ctx, 42, "dark_v1_by_x", items[1]); err != nil {
+	if err := a.AddEmojiToSet(ctx, 42, "dark_v2_by_x", items[1]); err != nil {
 		t.Fatal(err)
 	}
 	var one struct {
 		Sticker string   `json:"sticker"`
+		Format  string   `json:"format"`
 		Emoji   []string `json:"emoji_list"`
 	}
 	_ = json.Unmarshal([]byte(got.fields["sticker"]), &one)
-	if one.Sticker != "attach://f0" || one.Emoji[0] != "⚠️" || got.files["f0"] != 13 || got.fields["sticker_type"] != "" {
+	if one.Sticker != "attach://f0" || one.Format != "video" || one.Emoji[0] != "⚠️" || got.files["f0"] != 13 || got.fields["sticker_type"] != "" {
 		t.Fatalf("add: %v %v", got.fields, got.files)
 	}
 	if err := a.CreateEmojiSet(ctx, 42, "x", "y", nil); err == nil {
 		t.Fatal("an empty pack is refused before asking Telegram")
+	}
+}
+
+// A hub that wears an older pack moves to this version's by itself when its
+// bot starts, and tells the owner; a hub without the pack is left alone.
+func TestDarkPackUpgradesAtStart(t *testing.T) {
+	defer func(d time.Duration) { darkPackPause = d }(darkPackPause)
+	darkPackPause = 0
+	s, err := hubcore.Open(filepath.Join(t.TempDir(), "v2.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx := context.Background()
+	defer func() { _ = s.SetHubEmojiPack(ctx, nil) }()
+	_ = s.SetHubEmojiPack(ctx, nil)
+	api := &packAPI{&fakeAPI{}, &fakeSets{sets: map[string][]SetSticker{}}}
+	b := &Bot{Store: s, API: api, Owners: map[int64]bool{ownerID: true}, SubBase: "https://sub.example", Now: time.Now, Logf: t.Logf}
+
+	b.upgradeDarkPack(ctx) // no pack on: nothing happens
+	time.Sleep(50 * time.Millisecond)
+	if len(api.creates) != 0 || len(s.HubEmojiPack(ctx)) != 0 {
+		t.Fatal("a hub without the pack does not get one by itself")
+	}
+
+	_ = s.SetHubEmojiPack(ctx, map[string]string{"🛍": "old-id"}) // the still pack of v1
+	b.upgradeDarkPack(ctx)
+	var told bool
+	for i := 0; i < 300 && !told; i++ {
+		for _, m := range api.take() {
+			told = told || m.chat == ownerID && strings.Contains(m.text, "متحرک") && strings.Contains(m.text, "dark_"+darkPackVersion+"_by_test_bot")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !told {
+		t.Fatal("the owner is told about the new pack")
+	}
+	if p := s.HubEmojiPack(ctx); p["🛍"] != "id-buy" || len(p) < 60 || s.Setting(ctx, "tg_emoji_hub_ver") != darkPackVersion || api.owner != ownerID {
+		t.Fatalf("after the upgrade: %v %d %q", p["🛍"], len(p), s.Setting(ctx, "tg_emoji_hub_ver"))
+	}
+	creates := len(api.creates)
+	b.upgradeDarkPack(ctx) // already this version
+	time.Sleep(50 * time.Millisecond)
+	if len(api.creates) != creates {
+		t.Fatal("no second upgrade")
+	}
+	// A reseller's bot never does this.
+	_ = s.SetSetting(ctx, "tg_emoji_hub_ver", "")
+	rb := &Bot{Store: s, API: api, Owners: map[int64]bool{ownerID: true}, Seller: "milo", SubBase: "https://sub.example", Now: time.Now, Logf: t.Logf}
+	rb.upgradeDarkPack(ctx)
+	time.Sleep(50 * time.Millisecond)
+	if len(api.creates) != creates {
+		t.Fatal("not from a reseller's bot")
+	}
+}
+
+// A card uploaded for the first time wears the custom emoji too (caption and
+// buttons), and the fingerprint of the emoji changes with them.
+func TestUploadedCardWearsEmoji(t *testing.T) {
+	var mu sync.Mutex
+	var caption, markup string
+	refuse := false
+	last := func() (string, string) {
+		mu.Lock()
+		defer mu.Unlock()
+		return caption, markup
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = r.ParseMultipartForm(1 << 20)
+		mu.Lock()
+		caption, markup = r.FormValue("caption"), r.FormValue("reply_markup")
+		no := refuse && strings.Contains(caption+markup, "emoji")
+		mu.Unlock()
+		if no {
+			w.WriteHeader(400)
+			_, _ = io.WriteString(w, `{"ok":false,"error_code":400,"description":"Bad Request: custom emoji are not allowed"}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"ok":true,"result":{"message_id":1,"photo":[{"file_id":"P1"}]}}`)
+	}))
+	defer srv.Close()
+	theme := map[string]string{"📦": "777", "🔄": "888"}
+	a := &HTTPAPI{Token: "T", Base: srv.URL, Emoji: func() map[string]string { return theme }}
+	kb := &Keyboard{Rows: [][]Button{{{Text: "🔄 تمدید", Data: "renew"}}}}
+	id, err := a.UploadPhoto(context.Background(), 5, "card.jpg", []byte("jpg"), "📦 سرویس شما", kb)
+	if err != nil || id != "P1" {
+		t.Fatalf("upload: %q %v", id, err)
+	}
+	if c, m := last(); !strings.Contains(c, `<tg-emoji emoji-id="777">📦</tg-emoji>`) || !strings.Contains(m, `"icon_custom_emoji_id":"888"`) {
+		t.Fatalf("caption %q markup %q", c, m)
+	}
+	sig := a.EmojiSig()
+	theme = map[string]string{"📦": "999", "🔄": "888"}
+	if sig == "" || a.EmojiSig() == sig {
+		t.Fatalf("the fingerprint follows the emoji: %q %q", sig, a.EmojiSig())
+	}
+	if (&HTTPAPI{}).EmojiSig() != "" {
+		t.Fatal("no emoji, no fingerprint")
+	}
+	// Telegram refuses custom emoji: the same card goes out plain.
+	mu.Lock()
+	refuse = true
+	mu.Unlock()
+	if id, err := a.UploadPhoto(context.Background(), 5, "card.jpg", []byte("jpg"), "📦 سرویس شما", kb); err != nil || id != "P1" {
+		t.Fatalf("plain fallback: %q %v", id, err)
+	}
+	if c, m := last(); strings.Contains(c, "tg-emoji") || strings.Contains(m, "icon_custom_emoji_id") || !strings.Contains(m, "تمدید") {
+		t.Fatalf("plain: caption %q markup %q", c, m)
 	}
 }
