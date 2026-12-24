@@ -22,7 +22,11 @@ type skin struct {
 	bar       [4]string         // full, low (under a quarter), last (under a tenth), empty
 	icons     map[string]string // a button's leading emoji → this skin's
 	plain     bool              // no emoji in front of buttons at all
-	banner    string            // file under banners/ ("" = none)
+	// A plain skin on a bot that wears custom emoji (the Dark pack): an
+	// emoji the bot has an icon for stays, because it is shown as that icon
+	// and not as the usual emoji. Filled in by Bot.skin.
+	textIcons, btnIcons map[string]string
+	banner              string // file under banners/ ("" = none)
 }
 
 var skins = map[string]skin{
@@ -56,11 +60,34 @@ func (b *Bot) skinName(ctx context.Context) string {
 	return t
 }
 
-func (b *Bot) skin(ctx context.Context) skin { return skins[b.skinName(ctx)] }
+func (b *Bot) skin(ctx context.Context) skin {
+	sk := skins[b.skinName(ctx)]
+	if sk.plain {
+		if es, ok := b.API.(interface {
+			EmojiSets() (text, buttons map[string]string)
+		}); ok {
+			sk.textIcons, sk.btnIcons = es.EmojiSets()
+		}
+	}
+	return sk
+}
+
+// hasIcon reports whether s starts with an emoji the set has an icon for.
+func hasIcon(s string, set map[string]string) bool {
+	rs := []rune(s)
+	if len(set) == 0 || len(rs) == 0 {
+		return false
+	}
+	_, n := matchEmoji(rs, set)
+	return n > 0
+}
 
 // label puts the skin's emoji in front of a button's words.
 func (k skin) label(label string) string {
 	if k.plain {
+		if hasIcon(label, k.btnIcons) {
+			return label // becomes the button's own icon
+		}
 		if words := strings.TrimLeftFunc(label, func(r rune) bool { return r > 0x2000 || r == ' ' || r == '️' }); words != "" {
 			return words
 		}
@@ -120,6 +147,9 @@ func (k skin) dress(kb *Keyboard) *Keyboard {
 // head is the skin's mark in front of a screen's title ("" in the plain one).
 func (k skin) head(usual string) string {
 	if k.plain {
+		if hasIcon(usual, k.textIcons) {
+			return usual + " "
+		}
 		return ""
 	}
 	if m := strings.TrimSpace(k.pre); m != "" && m != "✨" {

@@ -125,10 +125,10 @@ func (s *Store) HubEmojiTheme(ctx context.Context) map[string]string {
 	return m
 }
 
-// Button icons of the hub's own bot are a set of their own ("tg_emoji_hub_btn"):
-// empty (the default) leaves every button its plain emoji, because not every
-// Telegram app draws an icon and a button with an icon loses the emoji in
-// its text. The owner's hand-picked emoji (/emoji) are always used.
+// Button icons of the hub's own bot are a set of their own ("tg_emoji_hub_btn"),
+// so the owner can have the animated pack, the still one or plain emoji on
+// the buttons; empty leaves every button its plain emoji. The owner's
+// hand-picked emoji (/emoji) are always used.
 
 var hubBtnCache struct {
 	sync.Mutex

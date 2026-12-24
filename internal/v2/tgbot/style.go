@@ -67,8 +67,8 @@ func (a *HTTPAPI) emojiTheme() map[string]string {
 
 // buttonTheme is the custom emoji put on buttons as icons, given the emoji
 // used in texts: the same ones, unless the bot has its own set for buttons.
-// Some Telegram apps draw no icon at all, and a button with an icon has its
-// plain emoji taken out of the text — so a bot may keep its buttons plain.
+// A button with an icon has its plain emoji taken out of the text, so a bot
+// may also keep its buttons plain.
 func (a *HTTPAPI) buttonTheme(text map[string]string) map[string]string {
 	if len(text) == 0 {
 		return nil // none, or Telegram refused custom emoji for now
@@ -77,6 +77,13 @@ func (a *HTTPAPI) buttonTheme(text map[string]string) map[string]string {
 		return text
 	}
 	return a.EmojiButtons()
+}
+
+// EmojiSets is the custom emoji this bot can use right now: in texts and as
+// button icons (nil when it has none or Telegram refused them).
+func (a *HTTPAPI) EmojiSets() (text, buttons map[string]string) {
+	text = a.emojiTheme()
+	return text, a.buttonTheme(text)
 }
 
 // EmojiSig is a short fingerprint of the custom emoji on this bot's buttons

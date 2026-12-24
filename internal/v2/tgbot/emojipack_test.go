@@ -485,10 +485,15 @@ func TestDarkPackButtons(t *testing.T) {
 	_, _ = s.AddEmoji(ctx, map[string]string{"🦄": "mine"}, false)
 	b.Handle(ctx, msg(ownerID, "/darkemoji_btn_off"))
 	find(t, api.take(), ownerID, "ایموجی معمولی")
-	if m := s.HubEmojiButtons(ctx); len(m) != 1 || m["🦄"] != "mine" || s.Setting(ctx, "tg_emoji_hub_btn_mode") != "" {
+	if m := s.HubEmojiButtons(ctx); len(m) != 1 || m["🦄"] != "mine" || s.Setting(ctx, "tg_emoji_hub_btn_mode") != "off" {
 		t.Fatalf("off: %v", m)
 	}
-	// Live buttons follow a new pack; turning the pack off clears them.
+	// Buttons the owner made plain stay plain when a new pack arrives; live
+	// ones (and a hub that never chose) follow it; the pack off clears them.
+	b.darkButtonsFollow(ctx, map[string]string{"🛍": "v3-buy"})
+	if s.HubEmojiButtons(ctx)["🛍"] != "" {
+		t.Fatal("plain buttons do not follow a new pack")
+	}
 	b.Handle(ctx, msg(ownerID, "/darkemoji_btn_live"))
 	api.take()
 	b.darkButtonsFollow(ctx, map[string]string{"🛍": "v3-buy"})
@@ -500,11 +505,73 @@ func TestDarkPackButtons(t *testing.T) {
 	if m := s.HubEmojiButtons(ctx); len(m) != 1 || m["🦄"] != "mine" {
 		t.Fatalf("pack off: %v", m)
 	}
+	if s.Setting(ctx, "tg_emoji_hub_btn_mode") != "" {
+		t.Fatal("the pack off forgets the choice")
+	}
+	b.darkButtonsFollow(ctx, map[string]string{"🛍": "v4-buy"})
+	if s.HubEmojiButtons(ctx)["🛍"] != "v4-buy" {
+		t.Fatal("a hub that never chose gets the pack on its buttons")
+	}
+	_ = s.SetHubEmojiButtons(ctx, nil)
 	// Not on a reseller's bot.
 	rb := &Bot{Store: s, API: api, Owners: map[int64]bool{ownerID: true}, Seller: "milo", SubBase: "https://sub.example", Now: time.Now, Logf: t.Logf}
 	rb.Handle(ctx, msg(ownerID, "/darkemoji_btn_still"))
 	api.take()
 	if m := s.HubEmojiButtons(ctx); len(m) != 1 {
 		t.Fatalf("a reseller's bot changed the hub's buttons: %v", m)
+	}
+}
+
+// The Dark skin shows no emoji on buttons — except the ones the bot has an
+// icon for: those stay in the label and become the button's icon, and a
+// screen's title gets its mark back the same way.
+func TestPlainSkinKeepsIconedEmoji(t *testing.T) {
+	sk := skins["signature"]
+	if !sk.plain || sk.label("🛍 خرید اشتراک") != "خرید اشتراک" || sk.head("🛍") != "" {
+		t.Fatalf("without icons the skin is plain: %q %q", sk.label("🛍 خرید اشتراک"), sk.head("🛍"))
+	}
+	sk.btnIcons = map[string]string{"🛍": "b1", "⚠": "b2"}
+	sk.textIcons = map[string]string{"🛍": "t1"}
+	if got := sk.label("🛍 خرید اشتراک"); got != "🛍 خرید اشتراک" {
+		t.Fatalf("an emoji with an icon stays: %q", got)
+	}
+	if got := sk.label("⚠️ هشدار"); got != "⚠️ هشدار" {
+		t.Fatalf("with a variation selector: %q", got)
+	}
+	if got := sk.label("🦄 چیز دیگر"); got != "چیز دیگر" {
+		t.Fatalf("an emoji without an icon still goes: %q", got)
+	}
+	if sk.label("بیشتر") != "بیشتر" || sk.label("") != "" {
+		t.Fatal("labels without emoji are untouched")
+	}
+	if sk.head("🛍") != "🛍 " || sk.head("🦄") != "" {
+		t.Fatalf("titles: %q %q", sk.head("🛍"), sk.head("🦄"))
+	}
+	kb := sk.dress(&Keyboard{Rows: [][]Button{{{Text: "🛍 خرید", Data: "shop"}, {Text: "🦄 دیگر", Data: "x"}}}})
+	out := styleKeyboard(kb, sk.btnIcons)
+	if out.Rows[0][0].Icon != "b1" || out.Rows[0][0].Text != "خرید" || out.Rows[0][1].Icon != "" || out.Rows[0][1].Text != "دیگر" {
+		t.Fatalf("dressed and styled: %+v", out.Rows[0])
+	}
+
+	// The bot hands the skin what its API can show right now.
+	s, err := hubcore.Open(filepath.Join(t.TempDir(), "v2.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx := context.Background()
+	_ = s.SetSetting(ctx, "theme:", "signature")
+	text := map[string]string{"🛍": "t1"}
+	b := &Bot{Store: s, API: &HTTPAPI{Token: "T", Emoji: func() map[string]string { return text }, EmojiButtons: func() map[string]string { return nil }}, Owners: map[int64]bool{}}
+	if got := b.skin(ctx); got.label("🛍 خرید") != "خرید" || got.head("🛍") != "🛍 " {
+		t.Fatalf("icons in texts only: %q %q", got.label("🛍 خرید"), got.head("🛍"))
+	}
+	b.API = &HTTPAPI{Token: "T", Emoji: func() map[string]string { return text }}
+	if got := b.skin(ctx); got.label("🛍 خرید") != "🛍 خرید" {
+		t.Fatalf("icons on buttons: %q", got.label("🛍 خرید"))
+	}
+	b.API = &fakeAPI{}
+	if got := b.skin(ctx); got.label("🛍 خرید") != "خرید" || got.head("🛍") != "" {
+		t.Fatal("a bot without custom emoji keeps the skin plain")
 	}
 }

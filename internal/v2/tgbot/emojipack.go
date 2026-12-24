@@ -247,10 +247,9 @@ func darkPackMap(icons []packIcon, have []SetSticker) map[string]string {
 
 var darkPackBusy atomic.Bool
 
-// darkButtons is the owner's choice for the buttons of the hub's bot: plain
-// emoji (off, the default — not every Telegram app draws a button icon, and
-// a button with an icon has no emoji left in its text), the animated pack
-// (live) or the still pack of v1 (still).
+// darkButtons is the owner's choice for the buttons of the hub's bot: the
+// animated pack (live, what a new pack gets), the still pack of v1 (still)
+// or the plain emoji (off).
 func (b *Bot) darkButtons(ctx context.Context, chat int64, mode string) {
 	var pack map[string]string
 	switch mode {
@@ -273,14 +272,14 @@ func (b *Bot) darkButtons(ctx context.Context, chat int64, mode string) {
 			return
 		}
 	default:
-		mode = ""
+		mode = "off"
 	}
 	if err := b.Store.SetHubEmojiButtons(ctx, pack); err != nil {
 		b.send(ctx, chat, "ذخیره نشد: "+esc(faErr(err)), nil)
 		return
 	}
 	_ = b.Store.SetSetting(ctx, "tg_emoji_hub_btn_mode", mode)
-	text := map[string]string{"": "دکمه‌ها دوباره ایموجی معمولی دارند.", "live": "دکمه‌ها آیکون متحرک دارک گرفتند.", "still": "دکمه‌ها آیکون ثابت دارک گرفتند."}[mode]
+	text := map[string]string{"off": "دکمه‌ها دوباره ایموجی معمولی دارند.", "live": "دکمه‌ها آیکون متحرک دارک گرفتند.", "still": "دکمه‌ها آیکون ثابت دارک گرفتند."}[mode]
 	b.send(ctx, chat, "✅ "+text+"\n\nاگر کنار دکمه‌های زیر آیکون نمی‌بینید، تلگرام شما آیکون دکمه را نشان نمی‌دهد: /darkemoji_btn_off\n\nحالت‌ها: /darkemoji_btn_live · /darkemoji_btn_still · /darkemoji_btn_off",
 		&Keyboard{Rows: [][]Button{{{Text: "🛒 خرید سرویس", Data: "shop"}, {Text: "📊 سرویس‌های من", Data: "mine"}}}})
 }
@@ -334,7 +333,7 @@ func (b *Bot) darkEmoji(ctx context.Context, chat int64, off bool) {
 		if len(skipped) > 0 {
 			note = "\n" + fmt.Sprintf("⚠️ %d آیکون اضافه نشد: %s", len(skipped), strings.Join(skipped, " "))
 		}
-		b.send(wctx, chat, fmt.Sprintf("✅ پک ایموجی دارک روشن شد (%d ایموجی).%s\n\nنمونه: 🛍 خرید · 📦 سرویس‌ها · 👛 کیف پول · 🌐 سرورها · 💬 پشتیبانی · 🎁 هدیه\n\nپک: https://t.me/addemoji/%s\nخاموش‌کردن: /darkemoji_off", len(pack), note, name),
+		b.send(wctx, chat, fmt.Sprintf("✅ پک ایموجی دارک روشن شد (%d ایموجی).%s\n\nنمونه: 🛍 خرید · 📦 سرویس‌ها · 👛 کیف پول · 🌐 سرورها · 💬 پشتیبانی · 🎁 هدیه\n\nپک: https://t.me/addemoji/%s\nخاموش‌کردن: /darkemoji_off\nآیکون دکمه‌ها: /darkemoji_btn_live · /darkemoji_btn_still · /darkemoji_btn_off", len(pack), note, name),
 			&Keyboard{Rows: [][]Button{{{Text: "🛒 خرید سرویس", Data: "shop"}, {Text: "📊 سرویس‌های من", Data: "mine"}}}})
 	}()
 }
@@ -383,9 +382,10 @@ func (b *Bot) upgradeDarkPack(ctx context.Context) {
 	}()
 }
 
-// darkButtonsFollow gives buttons that wear the animated pack its new ids.
+// darkButtonsFollow puts a new pack on the buttons too, unless the owner
+// chose the still pack or plain emoji for them.
 func (b *Bot) darkButtonsFollow(ctx context.Context, pack map[string]string) {
-	if b.Store.Setting(ctx, "tg_emoji_hub_btn_mode") == "live" {
+	if m := b.Store.Setting(ctx, "tg_emoji_hub_btn_mode"); m == "live" || m == "" {
 		_ = b.Store.SetHubEmojiButtons(ctx, pack)
 	}
 }
