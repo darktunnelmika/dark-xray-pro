@@ -7,6 +7,7 @@ import (
 	"net"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -306,15 +307,15 @@ func onNode(nodes []string, id string) bool {
 // addresses and are exempt from the private and own-address blocks.
 func (s *Store) nodeRouting(ctx context.Context, nodeID string, swapTags []string) (outbounds []any, routing map[string]any, dns map[string]any, routeOnly bool) {
 	r := s.Routing(ctx)
-	var publicIP, assets string
-	_ = s.ro.QueryRowContext(ctx, `SELECT public_ip,agent_assets FROM nodes WHERE id=?`, nodeID).Scan(&publicIP, &assets)
+	var publicIP, assets, xrayVer string
+	_ = s.ro.QueryRowContext(ctx, `SELECT public_ip,agent_assets,xray_version FROM nodes WHERE id=?`, nodeID).Scan(&publicIP, &assets, &xrayVer)
 	hasGeo := strings.Contains(assets, "geoip.dat") && strings.Contains(assets, "geosite.dat")
 
 	freedom := map[string]any{"tag": "direct", "protocol": "freedom"}
 	if r.DomainStrategy != "" && r.DomainStrategy != "AsIs" {
 		freedom["settings"] = map[string]any{"domainStrategy": r.DomainStrategy}
 	}
-	outbounds = []any{freedom, map[string]any{"tag": "block", "protocol": "blackhole"}}
+	outbounds = []any{freedom, blockOutbound(xrayVer)}
 	present := map[string]bool{"direct": true, "block": true}
 	warpTag := ""
 	for _, o := range r.Outbounds {
@@ -589,4 +590,37 @@ func flatOutbound(m map[string]any) {
 			}
 		}
 	}
+}
+
+// blockOutbound is the "block" outbound in the form the node's Xray reads.
+// Xray v26.12.22 deprecated "blackhole" (to be removed) for a freedom
+// outbound with a blocking firewall rule; that rule with no delay and no log
+// is exactly what blackhole now builds. Older Xray, or one not reported yet,
+// keeps blackhole: an older freedom may ignore "firewall" and let the traffic
+// out. A node's Xray version is part of its config generation, so changing
+// it either way renders the right form again.
+func blockOutbound(xrayVersion string) map[string]any {
+	if xrayAtLeast(xrayVersion, 26, 12, 22) {
+		return map[string]any{"tag": "block", "protocol": "freedom", "settings": map[string]any{
+			"firewall": []any{map[string]any{"action": "block", "delay": 0, "logLevel": "none"}}}}
+	}
+	return map[string]any{"tag": "block", "protocol": "blackhole"}
+}
+
+// xrayAtLeast compares an Xray version such as "26.12.22" or "v26.12.22".
+func xrayAtLeast(v string, want ...int) bool {
+	parts := strings.Split(strings.TrimPrefix(strings.TrimSpace(v), "v"), ".")
+	for i, w := range want {
+		if i >= len(parts) {
+			return false
+		}
+		n, err := strconv.Atoi(parts[i])
+		if err != nil {
+			return false
+		}
+		if n != w {
+			return n > w
+		}
+	}
+	return true
 }

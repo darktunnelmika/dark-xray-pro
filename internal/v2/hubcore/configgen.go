@@ -31,7 +31,7 @@ var configGenTables = []string{"inbounds", "inbound_routes", "inbound_hosts", "c
 // (usage, last seen) many times a minute: only these columns count.
 var configGenColumns = map[string][]string{
 	"clients": {"email", "uuid", "secret", "created_unix"},
-	"nodes":   {"agent_version", "public_ip", "agent_assets"},
+	"nodes":   {"agent_version", "public_ip", "agent_assets", "xray_version"}, // xray_version: the block outbound's form (routing.go)
 }
 
 // configGenSettings are the settings keys a render reads.

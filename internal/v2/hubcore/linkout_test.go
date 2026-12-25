@@ -70,3 +70,21 @@ func TestFlatOutbound(t *testing.T) {
 		}
 	}
 }
+
+// The block outbound follows each node's Xray: blackhole up to v26.11.x, a
+// blocking freedom firewall from v26.12.22 (blackhole is deprecated there).
+func TestBlockOutbound(t *testing.T) {
+	for v, want := range map[string]string{"": "blackhole", "26.11.9": "blackhole", "v26.12.1": "blackhole", "junk": "blackhole",
+		"26.12.22": "freedom", "v26.12.22": "freedom", "26.12.30": "freedom", "27.1.2": "freedom", "26.13": "freedom"} {
+		o := blockOutbound(v)
+		if o["protocol"] != want || o["tag"] != "block" {
+			t.Fatalf("%q: %v", v, o)
+		}
+		if want == "freedom" {
+			b, _ := json.Marshal(o)
+			if string(b) != `{"protocol":"freedom","settings":{"firewall":[{"action":"block","delay":0,"logLevel":"none"}]},"tag":"block"}` {
+				t.Fatalf("%q: %s", v, b)
+			}
+		}
+	}
+}
