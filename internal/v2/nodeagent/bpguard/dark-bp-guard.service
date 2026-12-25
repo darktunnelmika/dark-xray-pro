@@ -1,0 +1,6 @@
+[Unit]
+Description=BackPack tunnel memory guard
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/dark-bp-guard guard

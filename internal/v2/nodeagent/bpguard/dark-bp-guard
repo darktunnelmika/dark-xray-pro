@@ -1,0 +1,57 @@
+#!/bin/bash
+# dark-bp-guard: keeps BackPack tunnels (backpack-server-*.service) from
+# filling a server's memory, without restarting them for nothing.
+#
+#   dark-bp-guard guard   every 5 min (dark-bp-guard.timer): restart a tunnel
+#                         whose memory is over LIMIT_MB, or the biggest one when
+#                         the server's available RAM falls under MIN_FREE_PCT.
+#                         A tunnel is never restarted twice within COOLDOWN s.
+#   dark-bp-guard daily   once a day at a quiet hour (dark-bp-daily.timer):
+#                         restart every tunnel, one at a time.
+#   dark-bp-guard status  show each tunnel's memory and the limits in use.
+#
+# LIMIT_MB defaults to 20% of the server's RAM (at least 1000 MB): a busy
+# tunnel normally uses 300-800 MB, so a fixed low limit restarts it every
+# COOLDOWN and drops its users each time. Override any value in
+# /etc/default/dark-bp-guard (KEY=value lines). Restarts are logged with the
+# tag dark-bp-guard: journalctl -t dark-bp-guard
+set -u
+[ -r /etc/default/dark-bp-guard ] && . /etc/default/dark-bp-guard
+mem_total_mb=$(( $(awk '/MemTotal/{print $2}' /proc/meminfo) / 1024 ))
+auto_limit=$(( mem_total_mb / 5 )); [ "$auto_limit" -lt 1000 ] && auto_limit=1000
+LIMIT_MB=${LIMIT_MB:-$auto_limit}
+MIN_FREE_PCT=${MIN_FREE_PCT:-8}
+COOLDOWN=${COOLDOWN:-1800}
+mode=${1:-guard}
+
+units=$(systemctl list-units --plain --no-legend --state=active 'backpack-server-*' | awk '{print $1}')
+rss() { local pid; pid=$(systemctl show -p MainPID --value "$1"); [ "${pid:-0}" -gt 0 ] || { echo 0; return; }
+        echo $(( $(awk '/VmRSS/{print $2}' /proc/"$pid"/status 2>/dev/null || echo 0) / 1024 )); }
+age() { local t; t=$(systemctl show -p ActiveEnterTimestamp --value "$1"); [ -n "$t" ] || { echo 999999; return; }
+        echo $(( $(date +%s) - $(date -d "$t" +%s) )); }
+restart() { logger -t dark-bp-guard "restart $1: $2, rss $(rss "$1") MB"; systemctl restart "$1"; sleep 20; }
+
+case "$mode" in
+status)
+  echo "limit ${LIMIT_MB} MB, min free ${MIN_FREE_PCT}%, cooldown ${COOLDOWN}s, RAM ${mem_total_mb} MB"
+  for u in $units; do echo "$u rss $(rss "$u") MB up $(( $(age "$u") / 60 )) min"; done
+  exit 0 ;;
+daily)
+  for u in $units; do restart "$u" daily; done
+  exit 0 ;;
+guard) ;;
+*) echo "usage: dark-bp-guard guard|daily|status" >&2; exit 2 ;;
+esac
+
+for u in $units; do
+  r=$(rss "$u")
+  if [ "$r" -gt "$LIMIT_MB" ] && [ "$(age "$u")" -gt "$COOLDOWN" ]; then restart "$u" "over $LIMIT_MB MB"; fi
+done
+ma=$(awk '/MemAvailable/{print $2}' /proc/meminfo); mt=$(awk '/MemTotal/{print $2}' /proc/meminfo)
+if [ $(( ma * 100 / mt )) -lt "$MIN_FREE_PCT" ]; then
+  big=""; bigr=0
+  for u in $units; do r=$(rss "$u"); if [ "$r" -gt "$bigr" ]; then big=$u; bigr=$r; fi; done
+  if [ -n "$big" ] && [ "$bigr" -gt 300 ] && [ "$(age "$big")" -gt "$COOLDOWN" ]; then
+    restart "$big" "available RAM $(( ma * 100 / mt ))%"
+  fi
+fi

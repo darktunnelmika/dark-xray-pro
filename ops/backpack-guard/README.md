@@ -17,6 +17,11 @@ busy tunnels every 30 minutes; `install.sh` replaces it.
 
 ## Install or update
 
+Foreign nodes need nothing: **dark-node v2.17.0+ carries this guard and
+installs or updates it on start** (`internal/v2/nodeagent/bpguard/` is a copy
+of this folder, checked by a test; turn it off with `DXP_BPGUARD=off` in the
+node's environment). Servers without dark-node, such as the Iran relays:
+
 ```sh
 curl -fsSL https://raw.githubusercontent.com/darktunnelmika/dark-xray-pro/release/v2/ops/backpack-guard/install.sh | sudo bash
 ```
@@ -41,4 +46,4 @@ systemctl list-timers 'dark-bp-*'
 
 ---
 
-**فارسی:** این نگهبان روی هر سروری که تونل بک‌پک دارد نصب می‌شود و بدون نیاز به هاب یا کسی کار می‌کند. هر ۵ دقیقه اگر رم یک تونل از ۲۰٪ رم سرور (حداقل ۱۰۰۰ مگ) بیشتر شود یا رم آزاد سرور زیر ۸٪ برود، آن تونل را ری‌استارت می‌کند؛ هر روز ساعت ۵:۱۰ صبح هم همه‌ی تونل‌ها یکی‌یکی ری‌استارت می‌شوند. نصب یا آپدیت با همان دستور بالا. وضعیت: `dark-bp-guard status`.
+**فارسی:** این نگهبان روی هر سروری که تونل بک‌پک دارد نصب می‌شود و بدون نیاز به هاب یا کسی کار می‌کند. هر ۵ دقیقه اگر رم یک تونل از ۲۰٪ رم سرور (حداقل ۱۰۰۰ مگ) بیشتر شود یا رم آزاد سرور زیر ۸٪ برود، آن تونل را ری‌استارت می‌کند؛ هر روز ساعت ۵:۱۰ صبح هم همه‌ی تونل‌ها یکی‌یکی ری‌استارت می‌شوند. روی نودهای خارج، ایجنت dark-node از نسخه‌ی v2.17.0 خودش نگهبان را نصب و به‌روز می‌کند؛ روی سرورهای ایران (بدون ایجنت) نصب یا آپدیت با همان دستور بالا. وضعیت: `dark-bp-guard status`.

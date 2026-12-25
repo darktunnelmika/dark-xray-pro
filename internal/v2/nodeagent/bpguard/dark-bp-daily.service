@@ -1,0 +1,6 @@
+[Unit]
+Description=Daily restart of the BackPack tunnels
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/dark-bp-guard daily

@@ -1,0 +1,9 @@
+[Unit]
+Description=Daily restart of the BackPack tunnels (05:10 Tehran, the quietest hour)
+
+[Timer]
+OnCalendar=*-*-* 01:40:00 UTC
+Persistent=false
+
+[Install]
+WantedBy=timers.target
