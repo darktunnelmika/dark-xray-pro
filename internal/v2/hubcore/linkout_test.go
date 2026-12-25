@@ -28,6 +28,11 @@ func TestOutboundFromLink(t *testing.T) {
 		if cfg["protocol"] != c.proto || cfg["tag"] != o.Tag || o.Tag == "" || !strings.Contains(string(o.Config), c.want) {
 			t.Fatalf("%s → %s %s", c.link, o.Tag, o.Config)
 		}
+		// Xray v26.12.22 accepts only the flat settings form.
+		set, _ := cfg["settings"].(map[string]any)
+		if set == nil || set["address"] == nil || set["port"] == nil || set["vnext"] != nil || set["servers"] != nil || set["users"] != nil {
+			t.Fatalf("%s: not the flat form: %s", c.link, o.Config)
+		}
 		if err := validateRouting(Routing{Outbounds: []RouteOutbound{o}}); err != nil {
 			t.Fatalf("%s: routing refuses it: %v", c.link, err)
 		}
@@ -38,6 +43,30 @@ func TestOutboundFromLink(t *testing.T) {
 	for _, bad := range []string{"hello", "vless://@1.2.3.4:443", "vless://u@host", "ss://zz"} {
 		if _, err := OutboundFromLink(bad, ""); err == nil {
 			t.Fatal("must refuse", bad)
+		}
+	}
+}
+
+// Outbounds saved before v2.149 in Xray's nested form come out flat.
+func TestFlatOutbound(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{`{"protocol":"vless","settings":{"vnext":[{"address":"a","port":443,"users":[{"id":"u","encryption":"none","flow":"xtls-rprx-vision"}]}]}}`,
+			`{"protocol":"vless","settings":{"address":"a","encryption":"none","flow":"xtls-rprx-vision","id":"u","port":443}}`},
+		{`{"protocol":"socks","settings":{"servers":[{"address":"b","port":1080,"users":[{"user":"x","pass":"y"}]}]}}`,
+			`{"protocol":"socks","settings":{"address":"b","pass":"y","port":1080,"user":"x"}}`},
+		{`{"protocol":"shadowsocks","settings":{"servers":[{"address":"c","port":8388,"method":"aes-128-gcm","password":"p"}]}}`,
+			`{"protocol":"shadowsocks","settings":{"address":"c","method":"aes-128-gcm","password":"p","port":8388}}`},
+		// already flat, and WireGuard's peers: untouched
+		{`{"protocol":"vmess","settings":{"address":"d","id":"u","port":443}}`, `{"protocol":"vmess","settings":{"address":"d","id":"u","port":443}}`},
+		{`{"protocol":"wireguard","settings":{"peers":[{"endpoint":"e:2408"}]}}`, `{"protocol":"wireguard","settings":{"peers":[{"endpoint":"e:2408"}]}}`},
+	}
+	for _, c := range cases {
+		var m map[string]any
+		_ = json.Unmarshal([]byte(c.in), &m)
+		flatOutbound(m)
+		got, _ := json.Marshal(m)
+		if string(got) != c.want {
+			t.Fatalf("%s\n got %s\nwant %s", c.in, got, c.want)
 		}
 	}
 }

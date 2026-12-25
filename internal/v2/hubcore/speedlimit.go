@@ -59,8 +59,7 @@ func speedRouting(agentVer string, ins []nodeInbound, outbounds []any, routing m
 		}
 		tag := "dark-limit-" + strconv.Itoa(idx)
 		outbounds = append(outbounds, map[string]any{"tag": tag, "protocol": "socks", "settings": map[string]any{
-			"servers": []any{map[string]any{"address": "127.0.0.1", "port": limiterPort,
-				"users": []any{map[string]any{"user": "inbound:" + in.tag, "pass": strconv.Itoa(in.speedKbps)}}}}}})
+			"address": "127.0.0.1", "port": limiterPort, "user": "inbound:" + in.tag, "pass": strconv.Itoa(in.speedKbps)}})
 		rules = append(rules, map[string]any{"type": "field", "inboundTag": tags, "outboundTag": tag})
 	}
 	routing["rules"] = rules

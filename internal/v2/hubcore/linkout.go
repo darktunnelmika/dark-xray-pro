@@ -91,16 +91,17 @@ func uriOut(link string) (map[string]any, string, error) {
 	if id == "" {
 		return nil, "", fmt.Errorf("%w: the link has no user id/password", ErrInvalid)
 	}
-	var settings map[string]any
+	// Xray's flat outbound settings: the server and its user in one object.
+	// The nested vnext/servers form was removed in Xray v26.12.22.
+	settings := map[string]any{"address": host, "port": port}
 	proto := strings.ToLower(u.Scheme)
 	if proto == "vless" {
-		user := map[string]any{"id": id, "encryption": or(q.Get("encryption"), "none")}
+		settings["id"], settings["encryption"] = id, or(q.Get("encryption"), "none")
 		if f := q.Get("flow"); f != "" {
-			user["flow"] = f
+			settings["flow"] = f
 		}
-		settings = map[string]any{"vnext": []any{map[string]any{"address": host, "port": port, "users": []any{user}}}}
 	} else {
-		settings = map[string]any{"servers": []any{map[string]any{"address": host, "port": port, "password": id}}}
+		settings["password"] = id
 	}
 	get := func(k string) string { return q.Get(k) }
 	return map[string]any{"protocol": proto, "settings": settings, "streamSettings": stream(get, host)}, u.Fragment, nil
@@ -201,8 +202,8 @@ func vmessOut(link string) (map[string]any, string, error) {
 		keys["mode"] = str("type")
 	}
 	get := func(k string) string { return keys[k] }
-	user := map[string]any{"id": str("id"), "security": or(str("scy"), "auto")}
-	cfg := map[string]any{"protocol": "vmess", "settings": map[string]any{"vnext": []any{map[string]any{"address": str("add"), "port": port, "users": []any{user}}}}, "streamSettings": stream(get, str("add"))}
+	settings := map[string]any{"address": str("add"), "port": port, "id": str("id"), "security": or(str("scy"), "auto")}
+	cfg := map[string]any{"protocol": "vmess", "settings": settings, "streamSettings": stream(get, str("add"))}
 	return cfg, str("ps"), nil
 }
 
@@ -241,7 +242,7 @@ func ssOut(link string) (map[string]any, string, error) {
 	if !ok || err != nil || port < 1 || port > 65535 {
 		return nil, "", fmt.Errorf("%w: bad ss link", ErrInvalid)
 	}
-	cfg := map[string]any{"protocol": "shadowsocks", "settings": map[string]any{"servers": []any{map[string]any{"address": host, "port": port, "method": method, "password": pass}}}}
+	cfg := map[string]any{"protocol": "shadowsocks", "settings": map[string]any{"address": host, "port": port, "method": method, "password": pass}}
 	return cfg, remark, nil
 }
 
@@ -257,13 +258,13 @@ func proxyOut(link string) (map[string]any, string, error) {
 	server := map[string]any{"address": host, "port": port}
 	if u.User != nil {
 		pw, _ := u.User.Password()
-		server["users"] = []any{map[string]any{"user": u.User.Username(), "pass": pw}}
+		server["user"], server["pass"] = u.User.Username(), pw
 	}
 	proto := "socks"
 	if strings.HasPrefix(strings.ToLower(u.Scheme), "http") {
 		proto = "http"
 	}
-	cfg := map[string]any{"protocol": proto, "settings": map[string]any{"servers": []any{server}}}
+	cfg := map[string]any{"protocol": proto, "settings": server}
 	if strings.ToLower(u.Scheme) == "https" {
 		cfg["streamSettings"] = map[string]any{"security": "tls", "tlsSettings": map[string]any{"serverName": host}}
 	}

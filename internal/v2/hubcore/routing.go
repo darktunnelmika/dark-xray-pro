@@ -337,6 +337,7 @@ func (s *Store) nodeRouting(ctx context.Context, nodeID string, swapTags []strin
 				warpTag = o.Tag
 			}
 		}
+		flatOutbound(m)
 		m["tag"] = o.Tag
 		outbounds = append(outbounds, m)
 		present[o.Tag] = true
@@ -550,4 +551,42 @@ func (s *Store) NodePaths(ctx context.Context) map[string]map[string]bool {
 		}
 	}
 	return out
+}
+
+// flatOutbound rewrites an outbound saved in Xray's old nested form
+// (settings.vnext[0].users[0] or settings.servers[0].users[0]) into the flat
+// form, the only one Xray v26.12.22 accepts and one older Xray reads too.
+// WireGuard keeps its own "peers"; DNS and freedom have no servers list.
+func flatOutbound(m map[string]any) {
+	set, _ := m["settings"].(map[string]any)
+	if set == nil {
+		return
+	}
+	var list []any
+	for _, k := range []string{"vnext", "servers"} {
+		if l, ok := set[k].([]any); ok {
+			list = l
+			delete(set, k)
+			break
+		}
+	}
+	if len(list) == 0 {
+		return
+	}
+	srv, _ := list[0].(map[string]any)
+	for k, v := range srv {
+		if k == "users" {
+			continue
+		}
+		set[k] = v
+	}
+	if users, ok := srv["users"].([]any); ok && len(users) > 0 {
+		if u, ok := users[0].(map[string]any); ok {
+			for k, v := range u {
+				if _, taken := set[k]; !taken {
+					set[k] = v
+				}
+			}
+		}
+	}
 }
