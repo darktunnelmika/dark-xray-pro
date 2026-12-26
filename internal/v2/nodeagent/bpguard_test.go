@@ -10,7 +10,10 @@ import (
 
 // The guard in the agent is the repo's ops/backpack-guard, byte for byte.
 func TestBPGuardMatchesOps(t *testing.T) {
-	for _, f := range bpGuardTargets {
+	for _, f := range append(bpGuardTargets, struct {
+		name, path string
+		mode       os.FileMode
+	}{name: "install.sh"}) {
 		ops, err := os.ReadFile(filepath.Join("..", "..", "..", "ops", "backpack-guard", f.name))
 		if err != nil {
 			t.Fatal(err)
@@ -23,9 +26,9 @@ func TestBPGuardMatchesOps(t *testing.T) {
 }
 
 func TestBPGuardEnsure(t *testing.T) {
-	root := t.TempDir()
+	root, state := t.TempDir(), t.TempDir()
 	var cmds []string
-	g := BPGuard{Root: root, Run: func(name string, args ...string) error {
+	g := BPGuard{Root: root, StateDir: state, Run: func(name string, args ...string) error {
 		cmds = append(cmds, name+" "+strings.Join(args, " "))
 		return nil
 	}}
@@ -40,42 +43,42 @@ func TestBPGuardEnsure(t *testing.T) {
 		t.Fatal("no tunnels", ch, err, cmds)
 	}
 	write("/etc/systemd/system/backpack-server-2443-kharej.service", "x")
-	write("/etc/systemd/system/claude-bp-guard.timer", "old")
-	write("/usr/local/sbin/claude-bp-guard", "old")
-	write("/etc/default/claude-bp-guard", "LIMIT_MB=493")
 	ch, err := g.Ensure()
-	if !ch || err != nil {
-		t.Fatal(ch, err)
+	if !ch || err != nil || len(cmds) != 1 {
+		t.Fatal(ch, err, cmds)
 	}
+	// The install runs as a transient systemd job from the state folder,
+	// with every file it needs next to it (no download).
+	if !strings.HasPrefix(cmds[0], "systemd-run --unit=dark-bp-guard-install-") || !strings.HasSuffix(cmds[0], "--collect --wait --quiet /bin/bash "+filepath.Join(state, "bpguard", "install.sh")) {
+		t.Fatal(cmds[0])
+	}
+	for _, n := range []string{"install.sh", "dark-bp-guard", "dark-bp-guard.service", "dark-bp-guard.timer", "dark-bp-daily.service", "dark-bp-daily.timer"} {
+		b, err := os.ReadFile(filepath.Join(state, "bpguard", n))
+		want, _ := bpGuardFiles.ReadFile("bpguard/" + n)
+		if err != nil || !bytes.Equal(b, want) {
+			t.Fatal(n, err)
+		}
+	}
+	// Installed and identical: nothing runs.
 	for _, f := range bpGuardTargets {
-		st, err := os.Stat(filepath.Join(root, f.path))
-		if err != nil || st.Mode().Perm() != f.mode {
-			t.Fatalf("%s: %v %v", f.path, err, st)
-		}
+		b, _ := bpGuardFiles.ReadFile("bpguard/" + f.name)
+		write(f.path, string(b))
 	}
-	for _, gone := range []string{"/etc/systemd/system/claude-bp-guard.timer", "/usr/local/sbin/claude-bp-guard", "/etc/default/claude-bp-guard"} {
-		if _, err := os.Stat(filepath.Join(root, gone)); err == nil {
-			t.Fatal("still there:", gone)
-		}
-	}
-	if _, err := os.Stat(filepath.Join(root, "/etc/default/claude-bp-guard.old")); err != nil {
-		t.Fatal("old settings kept aside", err)
-	}
-	if got := strings.Join(cmds, "|"); got != "systemctl disable --now claude-bp-guard.timer|systemctl daemon-reload|systemctl enable --now dark-bp-guard.timer dark-bp-daily.timer" {
-		t.Fatal(got)
-	}
-	// Up to date: nothing changes, nothing runs.
 	cmds = nil
 	if ch, err := g.Ensure(); ch || err != nil || len(cmds) != 0 {
-		t.Fatal("second run", ch, err, cmds)
+		t.Fatal("up to date", ch, err, cmds)
 	}
-	// A changed script is put back.
+	// The old guard still there, or an edited script: install again.
+	write("/etc/systemd/system/claude-bp-guard.timer", "old")
+	if ch, _ := g.Ensure(); !ch {
+		t.Fatal("old guard present")
+	}
+	_ = os.Remove(filepath.Join(root, "/etc/systemd/system/claude-bp-guard.timer"))
 	write("/usr/local/sbin/dark-bp-guard", "edited")
 	if ch, _ := g.Ensure(); !ch {
-		t.Fatal("restores the script")
+		t.Fatal("edited script")
 	}
 	t.Setenv("DXP_BPGUARD", "off")
-	write("/usr/local/sbin/dark-bp-guard", "edited")
 	if ch, _ := g.Ensure(); ch {
 		t.Fatal("DXP_BPGUARD=off")
 	}

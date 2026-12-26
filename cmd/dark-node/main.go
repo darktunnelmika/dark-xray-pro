@@ -98,7 +98,7 @@ func main() {
 	go tunnels.Run(ctx)
 	// The BackPack tunnel guard (ops/backpack-guard) shipped in this binary.
 	go func() {
-		if _, err := (nodeagent.BPGuard{Logf: log.Printf}).Ensure(); err != nil {
+		if _, err := (nodeagent.BPGuard{StateDir: *stateDir, Logf: log.Printf}).Ensure(); err != nil {
 			log.Printf("backpack guard: %v", err)
 		}
 	}()

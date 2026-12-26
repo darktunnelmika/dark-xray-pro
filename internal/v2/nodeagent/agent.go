@@ -18,7 +18,7 @@ import (
 )
 
 // Version is reported to the HUB.
-var Version = "v2.17.0"
+var Version = "v2.17.1"
 
 // Applier is the part of Supervisor the agent uses.
 type Applier interface {

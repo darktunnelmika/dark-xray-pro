@@ -7,13 +7,15 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"time"
 )
 
 // The BackPack tunnel guard (ops/backpack-guard in the repo; bpguard/ holds
 // the same files, checked by a test) ships inside the agent, so every node
 // with BackPack tunnels keeps the repo's guard without anyone installing it:
-// on start the agent installs it, updates it when it differs, and replaces
-// the older claude-bp-guard. Nothing else is run: no command from the HUB.
+// on start the agent installs it (through the repo's install.sh), updates it
+// when it differs, and replaces the older claude-bp-guard. Nothing else is
+// run: no command comes from the HUB.
 //
 //go:embed bpguard/*
 var bpGuardFiles embed.FS
@@ -32,12 +34,16 @@ var bpGuardTargets = []struct {
 
 var bpGuardOld = []string{"claude-bp-guard.timer", "claude-bp-daily.timer", "claude-bp-guard.service", "claude-bp-daily.service"}
 
-// BPGuard installs the guard. Root is "" on a real node (tests use a temp
-// folder); Run runs systemctl (nil: the real one).
+// BPGuard installs the guard. dark-node runs sandboxed (ProtectSystem=strict:
+// only its state folder is writable), so it does not write system files
+// itself: it puts the embedded files and install.sh in StateDir/bpguard and
+// runs that install.sh as a short transient systemd job. Root is "" on a
+// real node (tests use a temp folder); Run runs a command (nil: the real one).
 type BPGuard struct {
-	Root string
-	Run  func(name string, args ...string) error
-	Logf func(string, ...any)
+	Root     string
+	StateDir string
+	Run      func(name string, args ...string) error
+	Logf     func(string, ...any)
 }
 
 func (g BPGuard) p(path string) string { return filepath.Join(g.Root, path) }
@@ -54,10 +60,11 @@ func (g BPGuard) run(name string, args ...string) error {
 }
 
 // Ensure installs or updates the guard on a systemd server that has BackPack
-// tunnels, and removes claude-bp-guard. It reports whether it changed
-// anything. Off with DXP_BPGUARD=off.
+// tunnels when it is missing, differs from the embedded copy, or the older
+// claude-bp-guard is still there. It reports whether it ran the install.
+// Off with DXP_BPGUARD=off.
 func (g BPGuard) Ensure() (bool, error) {
-	if os.Getenv("DXP_BPGUARD") == "off" {
+	if os.Getenv("DXP_BPGUARD") == "off" || g.StateDir == "" {
 		return false, nil
 	}
 	if g.Root == "" {
@@ -69,41 +76,43 @@ func (g BPGuard) Ensure() (bool, error) {
 	if len(tunnels) == 0 {
 		return false, nil
 	}
-	changed := false
+	need := false
 	for _, u := range bpGuardOld {
 		if _, err := os.Stat(g.p("/etc/systemd/system/" + u)); err == nil {
-			_ = g.run("systemctl", "disable", "--now", u)
-			if err := os.Remove(g.p("/etc/systemd/system/" + u)); err != nil {
-				return changed, err
-			}
-			changed = true
+			need = true
 		}
-	}
-	_ = os.Remove(g.p("/usr/local/sbin/claude-bp-guard"))
-	// Its fixed limit caused the needless restarts: not carried over.
-	if _, err := os.Stat(g.p("/etc/default/claude-bp-guard")); err == nil {
-		_ = os.Rename(g.p("/etc/default/claude-bp-guard"), g.p("/etc/default/claude-bp-guard.old"))
 	}
 	for _, t := range bpGuardTargets {
 		want, err := bpGuardFiles.ReadFile("bpguard/" + t.name)
 		if err != nil {
-			return changed, err
+			return false, err
 		}
-		if have, err := os.ReadFile(g.p(t.path)); err == nil && bytes.Equal(have, want) {
-			continue
+		if have, err := os.ReadFile(g.p(t.path)); err != nil || !bytes.Equal(have, want) {
+			need = true
 		}
-		if err := writeModeFile(g.p(t.path), want, t.mode); err != nil {
-			return changed, err
-		}
-		changed = true
 	}
-	if !changed {
+	if !need {
 		return false, nil
 	}
-	if err := g.run("systemctl", "daemon-reload"); err != nil {
-		return true, err
+	dir := filepath.Join(g.StateDir, "bpguard")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return false, err
 	}
-	if err := g.run("systemctl", "enable", "--now", "dark-bp-guard.timer", "dark-bp-daily.timer"); err != nil {
+	names := []string{"install.sh"}
+	for _, t := range bpGuardTargets {
+		names = append(names, t.name)
+	}
+	for _, n := range names {
+		b, err := bpGuardFiles.ReadFile("bpguard/" + n)
+		if err != nil {
+			return false, err
+		}
+		if err := writeModeFile(filepath.Join(dir, n), b, 0o700); err != nil {
+			return false, err
+		}
+	}
+	unit := fmt.Sprintf("dark-bp-guard-install-%d", time.Now().Unix())
+	if err := g.run("systemd-run", "--unit="+unit, "--collect", "--wait", "--quiet", "/bin/bash", filepath.Join(dir, "install.sh")); err != nil {
 		return true, err
 	}
 	if g.Logf != nil {
@@ -113,9 +122,6 @@ func (g BPGuard) Ensure() (bool, error) {
 }
 
 func writeModeFile(path string, data []byte, mode os.FileMode) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, data, mode); err != nil {
 		return err
