@@ -510,17 +510,25 @@ func (s *Store) RepBotsAll(ctx context.Context) []RepBotConf {
 	if err != nil {
 		return nil
 	}
-	defer rows.Close()
-	var out []RepBotConf
+	// Read every row first and ask about each reseller afterwards: a query
+	// made while these rows are open needs a second connection of the small
+	// read pool, and four callers doing that at once stopped the whole hub.
+	var all []RepBotConf
 	for rows.Next() {
 		var k, v string
 		if rows.Scan(&k, &v) != nil {
 			continue
 		}
 		var b RepBot
-		rep := strings.TrimPrefix(k, "rep_bot:")
-		if json.Unmarshal([]byte(v), &b) == nil && b.Token != "" && b.Enabled && !s.MirzaMode(ctx, rep) {
-			out = append(out, RepBotConf{Rep: rep, Token: b.Token})
+		if json.Unmarshal([]byte(v), &b) == nil && b.Token != "" && b.Enabled {
+			all = append(all, RepBotConf{Rep: strings.TrimPrefix(k, "rep_bot:"), Token: b.Token})
+		}
+	}
+	rows.Close()
+	var out []RepBotConf
+	for _, c := range all {
+		if !s.MirzaMode(ctx, c.Rep) {
+			out = append(out, c)
 		}
 	}
 	return out

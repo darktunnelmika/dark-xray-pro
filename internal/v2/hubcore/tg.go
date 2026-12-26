@@ -293,8 +293,12 @@ func (s *Store) TgLink(ctx context.Context, chat int64, email string) error {
 // TgClients lists the clients a chat owns: linked ones plus those delivered
 // from its bot orders.
 func (s *Store) TgClients(ctx context.Context, chat int64) ([]string, error) {
-	rows, err := s.ro.QueryContext(ctx, `SELECT email FROM tg_links WHERE chat_id=?
-UNION SELECT client_email FROM orders WHERE buyer=? AND status='fulfilled' AND client_email<>''`, chat, TgBuyer(chat))
+	// One query: only clients that still exist. (Asking about each inside
+	// the loop took a second connection of the read pool while the first
+	// was still held.)
+	rows, err := s.ro.QueryContext(ctx, `SELECT e FROM (SELECT email AS e FROM tg_links WHERE chat_id=?
+UNION SELECT client_email FROM orders WHERE buyer=? AND status='fulfilled' AND client_email<>'')
+WHERE EXISTS (SELECT 1 FROM clients c WHERE c.email=e)`, chat, TgBuyer(chat))
 	if err != nil {
 		return nil, err
 	}
@@ -305,10 +309,7 @@ UNION SELECT client_email FROM orders WHERE buyer=? AND status='fulfilled' AND c
 		if err := rows.Scan(&e); err != nil {
 			return nil, err
 		}
-		var x int
-		if s.ro.QueryRowContext(ctx, `SELECT 1 FROM clients WHERE email=?`, e).Scan(&x) == nil {
-			out = append(out, e)
-		}
+		out = append(out, e)
 	}
 	return out, rows.Err()
 }

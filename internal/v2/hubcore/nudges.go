@@ -117,17 +117,19 @@ ORDER BY t.id LIMIT 30`, seller, seller, s.now().Unix()-age, level)
 	if err != nil {
 		return nil
 	}
-	defer rows.Close()
 	var out []WaitingTicket
 	for rows.Next() {
 		var t WaitingTicket
 		if rows.Scan(&t.ID, &t.Seller, &t.Chat, &t.Name, &t.Text, &t.Updated) == nil {
-			// The newest message from the customer, for the reminder.
-			var last string
-			if s.ro.QueryRowContext(ctx, `SELECT text FROM tg_ticket_msgs WHERE ticket_id=? AND staff=0 ORDER BY id DESC LIMIT 1`, t.ID).Scan(&last) == nil && strings.TrimSpace(last) != "" {
-				t.Text = last
-			}
 			out = append(out, t)
+		}
+	}
+	rows.Close() // before the next query: one connection of the read pool at a time
+	for i := range out {
+		// The newest message from the customer, for the reminder.
+		var last string
+		if s.ro.QueryRowContext(ctx, `SELECT text FROM tg_ticket_msgs WHERE ticket_id=? AND staff=0 ORDER BY id DESC LIMIT 1`, out[i].ID).Scan(&last) == nil && strings.TrimSpace(last) != "" {
+			out[i].Text = last
 		}
 	}
 	return out

@@ -514,9 +514,16 @@ func (s *Store) DarkPayRecent(ctx context.Context, limit int) ([]DarkPayInvoice,
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, s.darkpayDecorate(ctx, i))
+		out = append(out, i)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close() // before darkpayDecorate reads the settings: one connection at a time
+	for n := range out {
+		out[n] = s.darkpayDecorate(ctx, out[n])
+	}
+	return out, nil
 }
 
 // ---- reading the bank's SMS ----
