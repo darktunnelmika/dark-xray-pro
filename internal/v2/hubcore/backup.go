@@ -94,7 +94,47 @@ func (s *Store) AutoBackup(ctx context.Context, dir string, keep int) (string, e
 		os.Remove(filepath.Join(dir, names[0]))
 		names = names[1:]
 	}
+	prunePreInstall(dir, entries, preInstallKeep)
 	return path, nil
+}
+
+// preInstallKeep is how many of the copies an install makes of the database
+// (pre-v<version>-<time>.sqlite, as large as the database itself) stay.
+const preInstallKeep = 10
+
+// prunePreInstall removes the oldest pre-install copies beyond keep, and
+// the -wal/-shm leftovers of copies that are gone. Nothing removed them
+// before: 39 of them had taken 10 GB of the hub's disk by 27 Dec 2026.
+func prunePreInstall(dir string, entries []os.DirEntry, keep int) {
+	type copyFile struct {
+		name string
+		at   time.Time
+	}
+	var copies []copyFile
+	have := map[string]bool{}
+	for _, e := range entries {
+		n := e.Name()
+		if !strings.HasPrefix(n, "pre-v") || !strings.HasSuffix(n, ".sqlite") {
+			continue
+		}
+		if fi, err := e.Info(); err == nil {
+			copies = append(copies, copyFile{n, fi.ModTime()})
+			have[n] = true
+		}
+	}
+	sort.Slice(copies, func(i, j int) bool { return copies[i].at.After(copies[j].at) }) // newest first
+	for i := keep; i < len(copies) && keep > 0; i++ {
+		os.Remove(filepath.Join(dir, copies[i].name))
+		delete(have, copies[i].name)
+	}
+	for _, e := range entries {
+		n := e.Name()
+		for _, tail := range []string{"-wal", "-shm"} {
+			if strings.HasPrefix(n, "pre-v") && strings.HasSuffix(n, ".sqlite"+tail) && !have[strings.TrimSuffix(n, tail)] {
+				os.Remove(filepath.Join(dir, n))
+			}
+		}
+	}
 }
 
 // RestoreBackup replaces dbPath with a gzip snapshot. The HUB must be
