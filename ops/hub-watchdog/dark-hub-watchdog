@@ -1,0 +1,132 @@
+#!/bin/bash
+# dark-hub-watchdog — restart a hub that stopped answering, and tell the owner.
+#
+# systemd restarts dark-hub2 when it crashes, but not when it is alive and
+# answers nothing (26 Dec 2026: every database read hung for 14 minutes).
+# A timer runs this once a minute. Three failed checks in a row and the hub
+# is restarted: a goroutine dump is kept for the cause, the owner gets a
+# Telegram message. Not again within ten minutes, so a hub that cannot come
+# back is not restarted in a loop.
+#
+# Settings (optional) in /etc/dark-hub2/watchdog.env:
+#   WATCHDOG_URL=http://127.0.0.1:2097   the hub's local web port
+#   WATCHDOG_FAILS=3                     failed checks before acting
+#   WATCHDOG_COOLDOWN=600                seconds between two restarts
+#   WATCHDOG_PPROF=http://127.0.0.1:6061 where the goroutine dump comes from
+#   WATCHDOG_DRY=1                       say what would be done, restart nothing
+set -u
+URL=${WATCHDOG_URL:-http://127.0.0.1:2097}
+FAILS=${WATCHDOG_FAILS:-3}
+COOLDOWN=${WATCHDOG_COOLDOWN:-600}
+PPROF=${WATCHDOG_PPROF:-http://127.0.0.1:6061}
+DRY=${WATCHDOG_DRY:-}
+UNIT=${WATCHDOG_UNIT:-dark-hub2}
+STATE=${WATCHDOG_STATE:-/run/dark-hub-watchdog}
+DUMPS=${WATCHDOG_DUMPS:-/root}
+TOKEN_FILE=${WATCHDOG_TOKEN_FILE:-/etc/dark-hub2/tg-token}
+ENV_FILE=${WATCHDOG_ENV_FILE:-/etc/dark-hub2/env}
+mkdir -p "$STATE"
+
+# healthy: the hub's own check says ok (a read and a write got through), or,
+# on a hub without that check, the Mini App page comes back.
+healthy() {
+	local out code body
+	out=$(curl -s -m 8 -w '\n%{http_code}' "$URL/app/healthz" 2>/dev/null)
+	code=${out##*$'\n'}
+	body=${out%$'\n'*}
+	if [ "$code" = 200 ] && [ "$body" = ok ]; then
+		return 0
+	fi
+	if [ "$code" = 503 ] || [ "$code" = 000 ]; then
+		return 1
+	fi
+	[ "$(curl -s -o /dev/null -m 8 -w '%{http_code}' "$URL/app/" 2>/dev/null)" = 200 ]
+}
+
+# tell sends one message to every owner of the hub's bot. The token goes to
+# curl on standard input, never on a command line or into the log.
+tell() {
+	local owners id
+	[ -r "$TOKEN_FILE" ] || return 0
+	owners=$(sed -n 's/^DARK_HUB2_TG_OWNERS=//p' "$ENV_FILE" 2>/dev/null | tr -d '"' | tr ',' ' ')
+	for id in $owners; do
+		printf 'url = "https://api.telegram.org/bot%s/sendMessage"\n' "$(tr -d '\r\n' < "$TOKEN_FILE")" |
+			curl -s -m 10 -o /dev/null -K - --data-urlencode "chat_id=$id" --data-urlencode "text=$1" 2>/dev/null ||
+			echo "could not reach Telegram for the owner's message"
+	done
+}
+
+now=$(date +%s)
+fails=$(cat "$STATE/fails" 2>/dev/null || echo 0)
+last=$(cat "$STATE/last-restart" 2>/dev/null || echo 0)
+
+# A hub stopped on purpose, or still starting (an install, a restore), is
+# left alone.
+if [ -z "$DRY" ]; then
+	if [ "$(systemctl is-active "$UNIT" 2>/dev/null)" != active ]; then
+		echo 0 > "$STATE/fails"
+		exit 0
+	fi
+	since=$(systemctl show "$UNIT" -p ActiveEnterTimestampMonotonic --value 2>/dev/null)
+	up=$(awk '{print int($1)}' /proc/uptime)
+	if [ -n "$since" ] && [ $((up - since / 1000000)) -lt 90 ]; then
+		echo 0 > "$STATE/fails"
+		exit 0
+	fi
+fi
+
+if healthy; then
+	echo 0 > "$STATE/fails"
+	rm -f "$STATE/down-since"
+	exit 0
+fi
+
+fails=$((fails + 1))
+echo "$fails" > "$STATE/fails"
+[ -f "$STATE/down-since" ] || echo "$now" > "$STATE/down-since"
+echo "the hub did not answer ($fails of $FAILS)"
+if [ "$fails" -lt "$FAILS" ]; then
+	exit 0
+fi
+if [ $((now - last)) -lt "$COOLDOWN" ]; then
+	echo "restarted $((now - last))s ago; not again within ${COOLDOWN}s"
+	exit 0
+fi
+
+down=$(( (now - $(cat "$STATE/down-since" 2>/dev/null || echo "$now")) / 60 ))
+dump="$DUMPS/hub-hang-$(date -u +%Y%m%d-%H%M%S)-goroutines.txt"
+curl -s -m 6 -o "$dump" "$PPROF/debug/pprof/goroutine?debug=2" 2>/dev/null || rm -f "$dump"
+[ -s "$dump" ] || { rm -f "$dump"; dump=""; }
+ls -t "$DUMPS"/hub-hang-*-goroutines.txt 2>/dev/null | tail -n +6 | xargs -r rm -f # the newest five stay
+
+if [ -n "$DRY" ]; then
+	echo "dry run: would restart $UNIT now (dump: ${dump:-none})"
+	tell "🧪 آزمایش نگهبان هاب دارک: این پیام یعنی نگهبان نصب است و می‌تواند خبر بدهد. چیزی ری‌استارت نشد."
+	echo 0 > "$STATE/fails"
+	rm -f "$STATE/down-since"
+	exit 0
+fi
+
+echo "$now" > "$STATE/last-restart"
+echo "restarting $UNIT (dump: ${dump:-none})"
+systemctl restart "$UNIT"
+ok=""
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+	sleep 6
+	if healthy; then
+		ok=1
+		break
+	fi
+done
+echo 0 > "$STATE/fails"
+rm -f "$STATE/down-since"
+when=$(TZ=Asia/Tehran date +%H:%M)
+if [ -n "$ok" ]; then
+	echo "the hub answers again"
+	tell "⚠️ هاب دارک حدود ${down} دقیقه جواب نمی‌داد. نگهبان ساعت ${when} آن را ری‌استارت کرد و الان دوباره جواب می‌دهد.${dump:+
+گزارش فنی روی سرور: $dump}"
+else
+	echo "the hub still does not answer after the restart"
+	tell "🚨 هاب دارک جواب نمی‌دهد. نگهبان ساعت ${when} آن را ری‌استارت کرد ولی هنوز جواب نمی‌دهد؛ تا ده دقیقهٔ دیگر دوباره امتحان نمی‌کند. سرور را نگاه کنید.${dump:+
+گزارش فنی روی سرور: $dump}"
+fi

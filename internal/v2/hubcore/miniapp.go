@@ -205,6 +205,7 @@ func (s *Store) MiniAppURL(ctx context.Context, subBase string) string {
 
 // registerMiniApp adds /app/ to the public mux.
 func registerMiniApp(mux *http.ServeMux, s *Store) {
+	mux.HandleFunc("GET /app/healthz", s.healthz) // the server's own watchdog (healthz.go)
 	base := func(r *http.Request) string {
 		if miniBase != "" {
 			return miniBase

@@ -1,0 +1,9 @@
+[Unit]
+Description=DARK hub watchdog (one check)
+After=dark-hub2.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/dark-hub2/watchdog.env
+ExecStart=/usr/local/sbin/dark-hub-watchdog
+TimeoutStartSec=150
