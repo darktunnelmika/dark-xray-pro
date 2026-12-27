@@ -1,0 +1,53 @@
+#!/bin/bash
+# dark-net-tune: network tuning for a Dark node or relay, worked out from the
+# server's own cores and RAM at every boot, so it follows the server as it
+# grows (more cores or RAM -> the values grow with it). Run by
+# dark-net-tune.service; safe to run again by hand.
+#
+#   RPS/RFS   spread packet processing (softirq) over every core. Cloud NICs
+#             often have one queue, so one core did all of it.
+#   tcp_mem   TCP buffer memory at 25/35/50% of RAM (pressure starts at
+#             35%). Below that, busy servers pruned or collapsed packets.
+#   limits    orphans, SYN backlog, softirq budget and keepalive sized for
+#             thousands of short proxied connections.
+# Override any key in /etc/default/dark-net-tune (KEY=value, e.g.
+# TCP_MEM_PCT="25 35 50").
+set -u
+[ -r /etc/default/dark-net-tune ] && . /etc/default/dark-net-tune
+cores=$(nproc)
+page_kb=$(( $(getconf PAGESIZE) / 1024 ))
+mem_pages=$(( $(awk '/MemTotal/{print $2}' /proc/meminfo) / page_kb ))
+read -r p1 p2 p3 <<< "${TCP_MEM_PCT:-25 35 50}"
+log() { echo "dark-net-tune: $*"; }
+
+# RPS/RFS on every interface with a route out.
+mask=$(printf '%x' $(( (1 << (cores > 62 ? 62 : cores)) - 1 )))
+flows=${RFS_FLOWS:-65536}
+sysctl -q -w net.core.rps_sock_flow_entries="$flows"
+for dev in $(ip -o route show default | awk '{print $5}' | sort -u); do
+  qs=$(ls -d /sys/class/net/"$dev"/queues/rx-* 2>/dev/null | wc -l); [ "$qs" -gt 0 ] || continue
+  for q in /sys/class/net/"$dev"/queues/rx-*; do
+    echo "$mask" > "$q/rps_cpus" 2>/dev/null
+    echo $(( flows / qs )) > "$q/rps_flow_cnt" 2>/dev/null
+  done
+  log "$dev: RPS on $cores cores (mask $mask), $qs rx queue(s)"
+done
+
+sysctl -q -w net.ipv4.tcp_mem="$(( mem_pages * p1 / 100 )) $(( mem_pages * p2 / 100 )) $(( mem_pages * p3 / 100 ))"
+sysctl -q -w \
+  net.ipv4.tcp_max_orphans="${MAX_ORPHANS:-262144}" \
+  net.ipv4.tcp_max_syn_backlog="${SYN_BACKLOG:-65536}" \
+  net.core.somaxconn="${SOMAXCONN:-65536}" \
+  net.core.netdev_max_backlog="${NETDEV_BACKLOG:-250000}" \
+  net.core.netdev_budget="${NETDEV_BUDGET:-600}" \
+  net.core.netdev_budget_usecs="${NETDEV_BUDGET_USECS:-8000}" \
+  net.ipv4.tcp_keepalive_time="${KEEPALIVE_TIME:-600}" \
+  net.ipv4.tcp_keepalive_intvl="${KEEPALIVE_INTVL:-30}" \
+  net.ipv4.tcp_keepalive_probes="${KEEPALIVE_PROBES:-5}" \
+  net.ipv4.tcp_fin_timeout="${FIN_TIMEOUT:-15}" \
+  net.ipv4.tcp_tw_reuse=1 \
+  net.ipv4.ip_local_port_range="10240 65535" \
+  net.ipv4.tcp_slow_start_after_idle=0 \
+  net.core.default_qdisc=fq \
+  net.ipv4.tcp_congestion_control=bbr
+log "tcp_mem $(sysctl -n net.ipv4.tcp_mem | tr '\t' ' ') pages (RAM $(( mem_pages * page_kb / 1024 )) MB), cores $cores"

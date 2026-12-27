@@ -1,0 +1,12 @@
+[Unit]
+Description=Dark network tuning sized from this server's cores and RAM
+After=network-online.target systemd-sysctl.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/dark-net-tune
+
+[Install]
+WantedBy=multi-user.target
