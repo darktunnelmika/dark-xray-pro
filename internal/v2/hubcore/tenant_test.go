@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/darktunnelmika/dark-xray-pro/internal/v2/wire"
 )
@@ -506,5 +507,24 @@ func TestTenantDailyUsageKeepsDeletedClients(t *testing.T) {
 	}
 	if len(got) != 1 || got[0].Day != day || got[0].Bytes != 550 {
 		t.Fatalf("shop days %+v", got)
+	}
+	// The shop's own endpoint keeps the answer for a few minutes: more
+	// traffic shows once that has passed, not at every call.
+	now := s.now()
+	s.SetClock(func() time.Time { return now })
+	if got, err := s.tenantDailyUsageShared(ctx, "tish", 7); err != nil || len(got) != 1 || got[0].Bytes != 550 {
+		t.Fatalf("shared answer %+v %v", got, err)
+	}
+	_, _ = s.db.Exec(`UPDATE usage_daily SET down=down+50 WHERE email='tish+u1'`)
+	now = now.Add(tenantUsageAge - time.Second)
+	if got, _ := s.tenantDailyUsageShared(ctx, "tish", 7); got[0].Bytes != 550 {
+		t.Fatalf("read again within its age: %+v", got)
+	}
+	if got, _ := s.tenantDailyUsageShared(ctx, "tish", 30); got[0].Bytes != 600 {
+		t.Fatalf("another span is another answer: %+v", got)
+	}
+	now = now.Add(2 * time.Second)
+	if got, _ := s.tenantDailyUsageShared(ctx, "tish", 7); got[0].Bytes != 600 {
+		t.Fatalf("not read again after its age: %+v", got)
 	}
 }

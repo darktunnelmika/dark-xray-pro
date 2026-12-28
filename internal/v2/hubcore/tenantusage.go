@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"time"
 )
 
 // Use a shop's clients had elsewhere.
@@ -92,7 +93,7 @@ func tenantUsageRoutes(s *Store, mux *docMux, auth func(func(http.ResponseWriter
 	// owner bills, so the shop's books can match it.
 	mux.HandleFunc("GET "+tenantAPI+"/usage", auth(func(w http.ResponseWriter, r *http.Request, tenant string) {
 		days, _ := strconv.Atoi(r.URL.Query().Get("days"))
-		out, err := s.TenantDailyUsage(r.Context(), tenant, days)
+		out, err := s.tenantDailyUsageShared(r.Context(), tenant, days)
 		if err != nil {
 			tenantFail(w, err)
 			return
@@ -140,6 +141,27 @@ WHERE email>=? AND email<? AND day>=? GROUP BY day,node_id ORDER BY day,node_id`
 type ShopUsageDay struct {
 	Day   string `json:"day"`
 	Bytes int64  `json:"bytes"`
+}
+
+// tenantUsageAge is how long a shop's days of traffic are kept. The answer
+// is read from every usage row the shop's clients ever made (2.8 s of a
+// core on the hub in Dec 2026, for a shop that asks every two minutes), and
+// only today's figure moves.
+const tenantUsageAge = 5 * time.Minute
+
+// tenantDailyUsageShared is TenantDailyUsage, worked out once for all who
+// ask within tenantUsageAge. Callers must not change what they get.
+func (s *Store) tenantDailyUsageShared(ctx context.Context, tenant string, n int) ([]ShopUsageDay, error) {
+	if n <= 0 || n > 90 {
+		n = 30
+	}
+	v, err := s.cachedSlow(ctx, "tenant-usage/"+tenant+"/"+strconv.Itoa(n), tenantUsageAge, func(ctx context.Context) (any, error) {
+		return s.TenantDailyUsage(ctx, tenant, n)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return v.([]ShopUsageDay), nil
 }
 
 // TenantDailyUsage is the shop's traffic per UTC day for the last n days
