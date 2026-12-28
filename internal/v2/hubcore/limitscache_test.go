@@ -121,3 +121,108 @@ func TestNodesShareLimitsSafely(t *testing.T) {
 	poll("de-2")
 	stats("an old list", 1, 0)
 }
+
+// When the shared list has aged, the polls that arrive while one is reading
+// it wait for that read and share it: one read, not one each.
+func TestLimitsReadOnceAtATime(t *testing.T) {
+	s, now := newStore(t)
+	seed(t, s)
+	ctx := context.Background()
+	nodes := []string{"de-1", "de-2", "de-3", "de-4"}
+	routes := []Route{{NodeID: "de-1", DirectPort: 18580}}
+	for _, n := range nodes[1:] {
+		if _, err := s.CreateNode(ctx, n, n); err != nil {
+			t.Fatal(err)
+		}
+		routes = append(routes, Route{NodeID: n, DirectPort: 18580})
+	}
+	if err := s.PutRoutes(ctx, "de-vless", routes); err != nil {
+		t.Fatal(err)
+	}
+	poll := func(node string) (wire.SyncResponse, error) {
+		return s.Sync(ctx, node, wire.SyncRequest{NodeID: node, XrayRunning: true})
+	}
+	// Every node has polled once (a node's first poll reads for itself).
+	for _, n := range nodes {
+		if _, err := poll(n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.TakeLimitsStats()
+	*now = now.Add(limitsMaxAge)
+
+	// The list is old. Hold the first read open until the other three polls
+	// are waiting for it.
+	release := make(chan struct{})
+	s.limitsC.hook = func() { <-release }
+	errs := make(chan error, len(nodes))
+	got := make(chan int, len(nodes))
+	for _, n := range nodes {
+		go func(n string) {
+			r, err := poll(n)
+			got <- len(r.Users)
+			errs <- err
+		}(n)
+	}
+	deadline := time.Now().Add(20 * time.Second)
+	for s.limitsC.waiting.Load() < int64(len(nodes)-1) {
+		if time.Now().After(deadline) {
+			close(release)
+			t.Fatalf("%d polls wait for the read in progress, want %d", s.limitsC.waiting.Load(), len(nodes)-1)
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	close(release)
+	for range nodes {
+		if err := <-errs; err != nil {
+			t.Fatal(err)
+		}
+		if n := <-got; n == 0 {
+			t.Fatal("a poll that waited got no limits")
+		}
+	}
+	if read, shared := s.TakeLimitsStats(); read != 1 || shared != int64(len(nodes)-1) {
+		t.Fatalf("%d read, %d shared; want 1 and %d", read, shared, len(nodes)-1)
+	}
+	if s.limitsC.waiting.Load() != 0 {
+		t.Fatalf("%d polls still counted as waiting", s.limitsC.waiting.Load())
+	}
+
+	// A read that fails wakes the waiting polls, and one of them reads.
+	*now = now.Add(limitsMaxAge)
+	release = make(chan struct{})
+	entered := make(chan struct{}, 8)
+	s.limitsC.hook = func() {
+		entered <- struct{}{}
+		<-release
+	}
+	dead, cancel := context.WithCancel(ctx)
+	first := make(chan error, 1)
+	go func() {
+		_, err := s.Sync(dead, "de-1", wire.SyncRequest{NodeID: "de-1", XrayRunning: true})
+		first <- err
+	}()
+	<-entered // de-1's poll is the one reading
+	second := make(chan error, 1)
+	go func() {
+		_, err := poll("de-2")
+		second <- err
+	}()
+	deadline = time.Now().Add(20 * time.Second)
+	for s.limitsC.waiting.Load() < 1 {
+		if time.Now().After(deadline) {
+			cancel()
+			close(release)
+			t.Fatal("the second poll never waited")
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	cancel() // de-1's request ends before its read does
+	close(release)
+	if err := <-first; err == nil {
+		t.Fatal("a poll whose request ended still answered")
+	}
+	if err := <-second; err != nil {
+		t.Fatalf("the waiting poll did not read for itself: %v", err)
+	}
+}
