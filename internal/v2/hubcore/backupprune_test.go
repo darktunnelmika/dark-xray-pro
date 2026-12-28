@@ -65,3 +65,49 @@ func TestAutoBackupPrunesPreInstallCopies(t *testing.T) {
 		t.Fatalf("daily backups: %d", daily)
 	}
 }
+
+// Snapshots: the newest of each day stays for the newest days, and the
+// newest three whatever their day, so a day of many installs does not push
+// a week out.
+func TestBackupsToDrop(t *testing.T) {
+	names := []string{
+		"dark-v2-20261224-174347.sqlite.gz",
+		"dark-v2-20261225-174404.sqlite.gz", "dark-v2-20261225-221749.sqlite.gz", "dark-v2-20261225-231246.sqlite.gz",
+		"dark-v2-20261226-000307.sqlite.gz", "dark-v2-20261226-231656.sqlite.gz",
+		"dark-v2-20261227-231720.sqlite.gz",
+		"dark-v2-20261228-160639.sqlite.gz", "dark-v2-20261228-163954.sqlite.gz", "dark-v2-20261228-174403.sqlite.gz", "dark-v2-20261228-214740.sqlite.gz", "dark-v2-20261228-222344.sqlite.gz",
+	}
+	gone := map[string]bool{}
+	for _, n := range backupsToDrop(names, 14) {
+		gone[n] = true
+	}
+	want := map[string]bool{ // what goes: every day's earlier ones, but for the newest three
+		"dark-v2-20261225-174404.sqlite.gz": true, "dark-v2-20261225-221749.sqlite.gz": true,
+		"dark-v2-20261226-000307.sqlite.gz": true,
+		"dark-v2-20261228-160639.sqlite.gz": true, "dark-v2-20261228-163954.sqlite.gz": true,
+	}
+	if len(gone) != len(want) {
+		t.Fatalf("dropped %v", gone)
+	}
+	for n := range want {
+		if !gone[n] {
+			t.Fatalf("%s should go: %v", n, gone)
+		}
+	}
+	// Only the newest two days: the three newest and one more day's newest.
+	gone = map[string]bool{}
+	for _, n := range backupsToDrop(names, 2) {
+		gone[n] = true
+	}
+	for _, n := range []string{"dark-v2-20261228-222344.sqlite.gz", "dark-v2-20261228-214740.sqlite.gz", "dark-v2-20261228-174403.sqlite.gz", "dark-v2-20261227-231720.sqlite.gz"} {
+		if gone[n] {
+			t.Fatalf("%s should stay: %v", n, gone)
+		}
+	}
+	if len(gone) != len(names)-4 {
+		t.Fatalf("two days kept: dropped %d of %d", len(gone), len(names))
+	}
+	if len(backupsToDrop(names, 0)) != 0 || len(backupsToDrop(nil, 14)) != 0 {
+		t.Fatal("keep 0 keeps everything; nothing to drop from nothing")
+	}
+}

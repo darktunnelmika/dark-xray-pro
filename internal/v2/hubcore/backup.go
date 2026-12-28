@@ -50,7 +50,11 @@ func (s *Store) WriteBackup(ctx context.Context, tmpDir string, w io.Writer) err
 	return gz.Close()
 }
 
-// AutoBackup writes dir/dark-v2-<time>.sqlite.gz and keeps the newest keep.
+// AutoBackup writes dir/dark-v2-<time>.sqlite.gz and keeps the newest of
+// each of the last keep days that have one, and the newest three whatever
+// their day. It runs once a day and at every start of the hub, and a day of
+// several installs used to push a week of days out of "the newest keep":
+// on 28 Dec 2026 the 14 copies on the hub reached back five days.
 func (s *Store) AutoBackup(ctx context.Context, dir string, keep int) (string, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
@@ -90,17 +94,46 @@ func (s *Store) AutoBackup(ctx context.Context, dir string, keep int) (string, e
 		}
 	}
 	sort.Strings(names)
-	for len(names) > keep && keep > 0 {
-		os.Remove(filepath.Join(dir, names[0]))
-		names = names[1:]
+	for _, n := range backupsToDrop(names, keep) {
+		os.Remove(filepath.Join(dir, n))
 	}
 	prunePreInstall(dir, entries, preInstallKeep)
 	return path, nil
 }
 
+// backupsToDrop picks, from the snapshots' names in order of time, the ones
+// that go: all but the newest three and the newest of each of the newest
+// keep days. keep 0 keeps everything.
+func backupsToDrop(names []string, keep int) []string {
+	if keep <= 0 {
+		return nil
+	}
+	day := func(n string) string { // dark-v2-20261228-163954.sqlite.gz
+		n = strings.TrimPrefix(n, "dark-v2-")
+		if len(n) >= 8 {
+			return n[:8]
+		}
+		return n
+	}
+	var drop []string
+	days, kept := map[string]bool{}, 0
+	for i := len(names) - 1; i >= 0; i-- {
+		d := day(names[i])
+		if kept >= 3 && (days[d] || len(days) >= keep) {
+			drop = append(drop, names[i])
+			continue
+		}
+		days[d] = true
+		kept++
+	}
+	return drop
+}
+
 // preInstallKeep is how many of the copies an install makes of the database
-// (pre-v<version>-<time>.sqlite, as large as the database itself) stay.
-const preInstallKeep = 10
+// (pre-v<version>-<time>.sqlite, as large as the database itself) stay. Each
+// has a snapshot of the same minute beside it (the hub makes one as it
+// starts), so these are only for undoing the last installs by hand.
+const preInstallKeep = 4
 
 // prunePreInstall removes the oldest pre-install copies beyond keep, and
 // the -wal/-shm leftovers of copies that are gone. Nothing removed them
