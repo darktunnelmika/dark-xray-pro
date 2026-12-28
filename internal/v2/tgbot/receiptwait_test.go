@@ -33,9 +33,6 @@ func TestReceiptWait(t *testing.T) {
 		s.SetClock(f)
 	}
 	pass := func() []sent {
-		b.mu.Lock()
-		b.lastRcptNudge = time.Time{} // every pass looks, whatever the minute
-		b.mu.Unlock()
 		b.nudgeReceipts(ctx)
 		return api.take()
 	}
@@ -72,6 +69,9 @@ func TestReceiptWait(t *testing.T) {
 	if !card.photo || card.kb == nil || card.kb.Rows[0][0].Data != "ok:"+strconv.FormatInt(id, 10) || !strings.Contains(card.text, "انتظار") {
 		t.Fatalf("the reminder is the receipt again, with its buttons: %+v", card)
 	}
+	if !strings.Contains(card.text, "خودکار لغو می‌شود") {
+		t.Fatalf("every reminder says the payment closes by itself: %s", card.text)
+	}
 	if to(out, buyerID) != 0 {
 		t.Fatalf("the buyer hears at an hour, not before: %+v", out)
 	}
@@ -94,14 +94,25 @@ func TestReceiptWait(t *testing.T) {
 	if out := pass(); len(out) != 0 {
 		t.Fatalf("the owner's own payment has nobody above to tell: %+v", out)
 	}
-	// Decided: nothing more, and nothing kept.
-	if err := s.CancelOrder(ctx, owner, id); err != nil {
-		t.Fatal(err)
+	// The last call, then it closes by itself: the buyer is told, and the
+	// staff that it is gone.
+	at(22*time.Hour + time.Minute)
+	last := find(t, pass(), ownerID, "هنوز منتظر تأیید است")
+	if !strings.Contains(last.text, "خودکار لغو می‌شود") {
+		t.Fatalf("the last call: %s", last.text)
 	}
-	api.take()
-	at(9 * time.Hour)
+	at(24*time.Hour + time.Minute)
+	out = pass()
+	find(t, out, ownerID, "خودکار لغو شد")
+	told := find(t, out, buyerID, "لغو شد")
+	if !strings.Contains(told.text, "پشتیبانی") {
+		t.Fatalf("the buyer is told where to take it: %s", told.text)
+	}
+	if o, _ := s.OrderByID(ctx, id); o.Status != "cancelled" {
+		t.Fatalf("status %q", o.Status)
+	}
 	if out := pass(); len(out) != 0 {
-		t.Fatalf("a decided payment is over: %+v", out)
+		t.Fatalf("a closed payment is over: %+v", out)
 	}
 	if w := s.ReceiptsWaiting(ctx, "*"); len(w) != 0 {
 		t.Fatalf("still waiting: %+v", w)
@@ -137,9 +148,6 @@ func TestReceiptWaitReseller(t *testing.T) {
 		s.SetClock(f)
 	}
 	pass := func(b *Bot, a *fakeAPI) []sent {
-		b.mu.Lock()
-		b.lastRcptNudge = time.Time{}
-		b.mu.Unlock()
 		b.nudgeReceipts(ctx)
 		return a.take()
 	}
@@ -177,11 +185,30 @@ func TestReceiptWaitReseller(t *testing.T) {
 	if out := pass(hb, hubAPI); len(out) != 0 {
 		t.Fatalf("the owner is told once: %+v", out)
 	}
+	// A day: the reseller's bot closes it, tells its staff and the buyer;
+	// the main bot tells the owner, once.
+	at(24*time.Hour + time.Minute)
+	out = pass(rb, api)
+	find(t, out, repChat, "خودکار لغو شد")
+	find(t, out, buyerID, "شارژ #۱ لغو شد")
+	if tp, _ := s.TopupByID(ctx, 1); tp.Status != "rejected" {
+		t.Fatalf("top-up %q", tp.Status)
+	}
+	closed := find(t, pass(hb, hubAPI), ownerID, "خودکار لغو شد")
+	if !strings.Contains(closed.text, "ali") {
+		t.Fatalf("the owner hears whose it was: %s", closed.text)
+	}
+	if out := pass(hb, hubAPI); len(out) != 0 {
+		t.Fatalf("told once: %+v", out)
+	}
+	if w := s.ReceiptsWaiting(ctx, "*"); len(w) != 0 {
+		t.Fatalf("kept: %+v", w)
+	}
 }
 
-// A ticket a day without an answer reminds the staff again, in its own
-// words, and not together with the hour's reminder.
-func TestTicketDayReminder(t *testing.T) {
+// A ticket left unanswered: a last call four hours before, then it closes
+// by itself with a word to the customer and to the staff.
+func TestTicketAutoClose(t *testing.T) {
 	s, err := hubcore.Open(filepath.Join(t.TempDir(), "v2.sqlite"))
 	if err != nil {
 		t.Fatal(err)
@@ -197,14 +224,19 @@ func TestTicketDayReminder(t *testing.T) {
 		s.SetClock(f)
 	}
 	at(0)
-	if _, _, err := s.CustomerTicket(ctx, "", buyerID, "Sara", "سلام، وصل نمی‌شوم"); err != nil {
+	id, _, err := s.CustomerTicket(ctx, "", buyerID, "Sara", "سلام، وصل نمی‌شوم")
+	if err != nil {
 		t.Fatal(err)
 	}
-	at(25 * time.Hour) // a bot that only now looks: the day's reminder alone
+	b.autoCloseTickets(ctx)
 	api.take()
+	at(21 * time.Hour) // a bot that only now looks: the last call alone
 	b.nudgeTickets(ctx)
 	out := api.take()
-	find(t, out, ownerID, "یک روز است بی‌جواب")
+	call := find(t, out, ownerID, "هنوز بی‌جواب مانده")
+	if !strings.Contains(call.text, "خودکار بسته می‌شود") {
+		t.Fatalf("the last call says what happens next: %s", call.text)
+	}
 	for _, m := range out {
 		if strings.Contains(m.text, "یک ساعت است") {
 			t.Fatalf("not the hour's reminder on top: %+v", out)
@@ -213,6 +245,61 @@ func TestTicketDayReminder(t *testing.T) {
 	b.nudgeTickets(ctx)
 	if out := api.take(); len(out) != 0 {
 		t.Fatalf("once: %+v", out)
+	}
+	b.autoCloseTickets(ctx)
+	if out := api.take(); len(out) != 0 {
+		t.Fatalf("closed before its day: %+v", out)
+	}
+	at(25 * time.Hour)
+	b.autoCloseTickets(ctx)
+	out = api.take()
+	find(t, out, buyerID, "بدون پاسخ بسته شد")
+	find(t, out, ownerID, "خودکار بسته شد")
+	if tk, _ := s.TicketByID(ctx, hubcore.Principal{User: "o", Role: "owner"}, id); tk.Status != "closed" {
+		t.Fatalf("status %q", tk.Status)
+	}
+	b.autoCloseTickets(ctx)
+	if out := api.take(); len(out) != 0 {
+		t.Fatalf("once: %+v", out)
+	}
+}
+
+// A seller with receipts and tickets left for long is told, once, that both
+// now close by themselves; a seller with nothing waiting is told nothing.
+func TestAutoRulesNotice(t *testing.T) {
+	s, err := hubcore.Open(filepath.Join(t.TempDir(), "v2.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx := context.Background()
+	api := &fakeAPI{}
+	b := &Bot{Store: s, API: api, Owners: map[int64]bool{ownerID: true}, SubBase: "https://sub.example", Logf: t.Logf}
+	base := time.Now()
+	at := func(d time.Duration) {
+		f := func() time.Time { return base.Add(d) }
+		b.Now = f
+		s.SetClock(f)
+	}
+	at(0)
+	if _, _, err := s.CustomerTicket(ctx, "", buyerID, "Sara", "سلام"); err != nil {
+		t.Fatal(err)
+	}
+	at(3 * time.Hour)
+	b.tellAutoRules(ctx)
+	note := find(t, api.take(), ownerID, "خودکار")
+	if !strings.Contains(note.text, "تیکت بی‌جواب شما") || !strings.Contains(note.text, "۲۴ ساعت") {
+		t.Fatalf("the notice: %s", note.text)
+	}
+	b.tellAutoRules(ctx)
+	if out := api.take(); len(out) != 0 {
+		t.Fatalf("once: %+v", out)
+	}
+	// Nothing waiting: nothing said.
+	quiet := &fakeAPI{}
+	(&Bot{Store: s, API: quiet, Seller: "ali", Logf: t.Logf, Now: b.Now}).tellAutoRules(ctx)
+	if out := quiet.take(); len(out) != 0 {
+		t.Fatalf("a seller with no backlog: %+v", out)
 	}
 }
 

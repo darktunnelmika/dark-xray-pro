@@ -272,7 +272,7 @@ func (b *Bot) Tick(ctx context.Context) {
 		b.remindBills(ctx)
 		b.nudgeUnpaid(ctx)
 		b.nudgeTickets(ctx)
-		b.nudgeReceipts(ctx)
+		b.minuteChores(ctx)
 		return
 	}
 	b.syncMenuButton(ctx)
@@ -294,7 +294,7 @@ func (b *Bot) Tick(ctx context.Context) {
 	b.repTrialPanels(ctx)
 	b.nudgeUnpaid(ctx)
 	b.nudgeTickets(ctx)
-	b.nudgeReceipts(ctx)
+	b.minuteChores(ctx)
 	b.healthReport(ctx)
 }
 

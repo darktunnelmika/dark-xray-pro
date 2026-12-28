@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strconv"
 	"unicode/utf8"
+
+	"github.com/darktunnelmika/dark-xray-pro/internal/v2/hubcore"
 )
 
 // Nudges (hubcore/nudges.go): a reminder for a card order with no receipt
@@ -42,32 +44,42 @@ func clip(s string, n int) string {
 	return string(r[:n]) + "…"
 }
 
+// ticketLastCall is when a waiting ticket's staff are reminded the last
+// time: four hours before it closes by itself (hubcore/autoclose.go).
+const ticketLastCall = hubcore.TicketAutoClose - 4*3600
+
+// ticketCloses is said in every ticket reminder.
+const ticketCloses = "تیکتی که ۲۴ ساعت بی‌جواب بماند خودکار بسته می‌شود و به مشتری گفته می‌شود پاسخی نیامد."
+
 // nudgeTickets reminds this bot's staff of tickets unanswered for an hour
-// and again after a day; the main bot also tells its owners of resellers'
-// tickets unanswered for a day.
+// and again four hours before they close by themselves; the main bot tells
+// its owners of resellers' tickets that far gone too.
 func (b *Bot) nudgeTickets(ctx context.Context) {
-	// A day without an answer: once more, and plainly. (The hour's reminder
-	// is not sent on top of it for a ticket this bot only now sees.)
-	for _, t := range b.Store.TicketsWaiting(ctx, b.Seller, 86400, 3) {
+	// The last call first: the hour's reminder is not sent on top of it for
+	// a ticket this bot only now sees.
+	for _, t := range b.Store.TicketsWaiting(ctx, b.Seller, ticketLastCall, 3) {
 		b.Store.TicketNudged(ctx, t, 3)
 		b.Store.TicketNudged(ctx, t, 1)
-		text := notice("⚠️ تیکت #"+faInt(t.ID)+" یک روز است بی‌جواب مانده", fact("👤", "مشتری", esc(clip(t.Name, 40))), said(clip(t.Text, 300)), tip("مشتری هنوز منتظر جواب شماست."))
+		text := notice("⚠️ تیکت #"+faInt(t.ID)+" هنوز بی‌جواب مانده", fact("👤", "مشتری", esc(clip(t.Name, 40))), said(clip(t.Text, 300)),
+			tip("زمان زیادی نمانده: "+ticketCloses))
 		b.notify(ctx, "tickets", text, ticketKB(t.ID))
 	}
 	for _, t := range b.Store.TicketsWaiting(ctx, b.Seller, 3600, 1) {
 		b.Store.TicketNudged(ctx, t, 1)
-		text := notice("🔔 تیکت #"+faInt(t.ID)+" یک ساعت است بی‌جواب مانده", fact("👤", "مشتری", esc(clip(t.Name, 40))), said(clip(t.Text, 300)), tip("مشتری منتظر جواب شماست."))
+		text := notice("🔔 تیکت #"+faInt(t.ID)+" یک ساعت است بی‌جواب مانده", fact("👤", "مشتری", esc(clip(t.Name, 40))), said(clip(t.Text, 300)),
+			tip("مشتری منتظر جواب شماست. "+ticketCloses))
 		b.notify(ctx, "tickets", text, ticketKB(t.ID))
 	}
 	if b.Seller != "" {
 		return
 	}
-	for _, t := range b.Store.TicketsWaiting(ctx, "*", 86400, 2) {
+	for _, t := range b.Store.TicketsWaiting(ctx, "*", ticketLastCall, 2) {
 		if t.Seller == "" {
 			continue
 		}
 		b.Store.TicketNudged(ctx, t, 2)
-		text := notice("⚠️ تیکت #"+faInt(t.ID)+" یک روز است بی‌جواب مانده", fact("💼", "نماینده", "<code>"+esc(t.Seller)+"</code>"), fact("👤", "مشتری", esc(clip(t.Name, 40))), said(clip(t.Text, 300)))
+		text := notice("⚠️ تیکت #"+faInt(t.ID)+" پیش نماینده بی‌جواب مانده", fact("💼", "نماینده", "<code>"+esc(t.Seller)+"</code>"), fact("👤", "مشتری", esc(clip(t.Name, 40))), said(clip(t.Text, 300)),
+			tip("به نماینده یادآوری شده. "+ticketCloses))
 		b.notify(ctx, "reps", text, nil)
 	}
 }
