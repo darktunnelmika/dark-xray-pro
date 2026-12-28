@@ -42,10 +42,18 @@ func clip(s string, n int) string {
 	return string(r[:n]) + "…"
 }
 
-// nudgeTickets reminds this bot's staff of tickets unanswered for an hour;
-// the main bot also tells its owners of resellers' tickets unanswered for a
-// day.
+// nudgeTickets reminds this bot's staff of tickets unanswered for an hour
+// and again after a day; the main bot also tells its owners of resellers'
+// tickets unanswered for a day.
 func (b *Bot) nudgeTickets(ctx context.Context) {
+	// A day without an answer: once more, and plainly. (The hour's reminder
+	// is not sent on top of it for a ticket this bot only now sees.)
+	for _, t := range b.Store.TicketsWaiting(ctx, b.Seller, 86400, 3) {
+		b.Store.TicketNudged(ctx, t, 3)
+		b.Store.TicketNudged(ctx, t, 1)
+		text := notice("⚠️ تیکت #"+faInt(t.ID)+" یک روز است بی‌جواب مانده", fact("👤", "مشتری", esc(clip(t.Name, 40))), said(clip(t.Text, 300)), tip("مشتری هنوز منتظر جواب شماست."))
+		b.notify(ctx, "tickets", text, ticketKB(t.ID))
+	}
 	for _, t := range b.Store.TicketsWaiting(ctx, b.Seller, 3600, 1) {
 		b.Store.TicketNudged(ctx, t, 1)
 		text := notice("🔔 تیکت #"+faInt(t.ID)+" یک ساعت است بی‌جواب مانده", fact("👤", "مشتری", esc(clip(t.Name, 40))), said(clip(t.Text, 300)), tip("مشتری منتظر جواب شماست."))

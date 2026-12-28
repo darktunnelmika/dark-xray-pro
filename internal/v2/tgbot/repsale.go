@@ -248,13 +248,50 @@ func (b *Bot) repSalePackages(ctx context.Context, chat int64, rep string) {
 			kb.Rows = append(kb.Rows, row(cbBtn(pkgLine(p), "P:tk:"+rep+":"+p.ID)))
 		}
 	} else {
-		text = "🤝 <b>خرید پنل نمایندگی</b>\n" + line + "\n" + b.promoLine(ctx) + "با پنل نمایندگی برای مشتری‌های خودتان سرویس می‌سازید و تمدید می‌کنید؛ هر سرویس از اعتبار حجمی پنل شما کم می‌شود.\n\nیک بسته را انتخاب کنید:"
+		text = "🤝 <b>خرید پنل نمایندگی</b>\n" + line + "\n" + b.promoLine(ctx) + "با پنل نمایندگی برای مشتری‌های خودتان سرویس می‌سازید و تمدید می‌کنید؛ هر سرویس از اعتبار حجمی پنل شما کم می‌شود.\n" +
+			panelFacts(b.salePackages(ctx), b.Seller == "") + "\nیک بسته را انتخاب کنید:"
 		for _, p := range b.salePackages(ctx) {
 			kb.Rows = append(kb.Rows, row(cbBtn(pkgLine(p), "P:pk:"+p.ID)))
 		}
+		kb.Rows = append(kb.Rows, row(cbBtn("💬 سؤال قبل از خرید", "support")))
 	}
 	kb.Rows = append(kb.Rows, row(cbBtn("« بازگشت", back)))
 	b.send(ctx, chat, text, kb)
+}
+
+// panelFacts answers what people ask before they buy a panel (the main
+// bot's tickets: "what are the terms?", "is the number of users
+// unlimited?"). Only what holds for every package on sale is said; ownBot
+// is the main bot, whose panels come with a sales bot of their own.
+func panelFacts(pkgs []hubcore.RepPackage, ownBot bool) string {
+	if len(pkgs) == 0 {
+		return ""
+	}
+	every := func(ok func(hubcore.RepPackage) bool) bool {
+		for _, p := range pkgs {
+			if !ok(p) {
+				return false
+			}
+		}
+		return true
+	}
+	var sb strings.Builder
+	add := func(t string) { sb.WriteString("\n• " + t) }
+	if every(func(p hubcore.RepPackage) bool { return p.MaxClients == 0 }) {
+		add("تعداد کاربر نامحدود است؛ فقط حجم حساب می‌شود.")
+	}
+	add("دو نوع پنل دارید: «حجمی» (حجم هر سرویس همان لحظهٔ ساخت کم می‌شود) و «مصرفی» (فقط ترافیکی که مشتری‌ها واقعاً مصرف می‌کنند کم می‌شود). بعد از انتخاب بسته یکی را برمی‌دارید و بعداً هم عوض می‌شود.")
+	if every(func(p hubcore.RepPackage) bool { return p.RefundUnused && p.CanDelete }) {
+		add("سرویسی را که حذف کنید، حجم مصرف‌نشده‌اش به اعتبارتان برمی‌گردد.")
+	}
+	if every(func(p hubcore.RepPackage) bool { return p.Days == 0 }) {
+		add("اعتبار پنل تاریخ انقضا ندارد.")
+	}
+	if ownBot {
+		add("ربات فروش با اسم و برند خودتان، و مدیریت پنل داخل همین تلگرام.")
+	}
+	add("هر وقت بخواهید از همین ربات دوباره شارژ می‌کنید.")
+	return sb.String() + "\n"
 }
 
 func (b *Bot) ownsPanel(ctx context.Context, chat int64, rep string) bool {

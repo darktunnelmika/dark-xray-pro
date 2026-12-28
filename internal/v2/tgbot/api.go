@@ -451,6 +451,38 @@ func (a *HTTPAPI) Me(ctx context.Context) (string, error) {
 	return u.Username, err
 }
 
+// Description reads what Telegram shows of the bot before a chat starts: the
+// description (the text in the empty chat) and the short one (its profile).
+func (a *HTTPAPI) Description(ctx context.Context) (desc, short string, err error) {
+	var d struct {
+		Description string `json:"description"`
+	}
+	if err = a.callJSON(ctx, "getMyDescription", map[string]any{}, &d); err != nil {
+		return "", "", err
+	}
+	var s struct {
+		ShortDescription string `json:"short_description"`
+	}
+	if err = a.callJSON(ctx, "getMyShortDescription", map[string]any{}, &s); err != nil {
+		return "", "", err
+	}
+	return d.Description, s.ShortDescription, nil
+}
+
+// SetDescription sets the description and the short one; an empty text
+// leaves that one as it is.
+func (a *HTTPAPI) SetDescription(ctx context.Context, desc, short string) error {
+	if desc != "" {
+		if err := a.callJSON(ctx, "setMyDescription", map[string]any{"description": desc}, nil); err != nil {
+			return err
+		}
+	}
+	if short != "" {
+		return a.callJSON(ctx, "setMyShortDescription", map[string]any{"short_description": short}, nil)
+	}
+	return nil
+}
+
 // MeFull is getMe with the fields Me drops (can_manage_bots).
 func (a *HTTPAPI) MeFull(ctx context.Context) (User, error) {
 	var u User

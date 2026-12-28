@@ -49,6 +49,7 @@ type Bot struct {
 	want          map[int64]string    // what a chat was after when the channel gate stopped it
 	lastNotify    time.Time
 	lastRepAlerts time.Time
+	lastRcptNudge time.Time
 	nodeState     map[string]bool
 	tunState      map[string]bool  // node|tunnel -> up (alerts on change)
 	poolLow       map[string]int64 // node|tunnel -> since when its pool is below half (0 = alert sent)
@@ -239,6 +240,7 @@ func (b *Bot) start(ctx context.Context) {
 			{"report", "گزارش امروز"}, {"darkpay", "⚡️ DarkPay: گوشی، امروز، فاکتورهای باز"}, {"client", "اطلاعات یک کلاینت"}, {"broadcast", "پیام همگانی"}, {"help", "راهنما"}})
 	}
 	b.upgradeDarkPack(ctx)
+	b.describeBot(ctx)
 	go b.background(ctx)
 }
 
@@ -270,6 +272,7 @@ func (b *Bot) Tick(ctx context.Context) {
 		b.remindBills(ctx)
 		b.nudgeUnpaid(ctx)
 		b.nudgeTickets(ctx)
+		b.nudgeReceipts(ctx)
 		return
 	}
 	b.syncMenuButton(ctx)
@@ -291,6 +294,7 @@ func (b *Bot) Tick(ctx context.Context) {
 	b.repTrialPanels(ctx)
 	b.nudgeUnpaid(ctx)
 	b.nudgeTickets(ctx)
+	b.nudgeReceipts(ctx)
 	b.healthReport(ctx)
 }
 

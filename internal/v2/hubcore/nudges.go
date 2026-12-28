@@ -9,8 +9,8 @@ import (
 //   - a card order with no receipt gets one reminder after 2 hours and is
 //     cancelled after 24 (it no longer clutters the customer's page and the
 //     seller's inbox);
-//   - a ticket left unanswered reminds the seller's staff after an hour, and
-//     the panel's owner after a day.
+//   - a ticket left unanswered reminds the seller's staff after an hour and
+//     again after a day, and then the panel's owner too.
 
 const nudgesSchema = `CREATE TABLE IF NOT EXISTS order_nudges (
   order_id INTEGER PRIMARY KEY,

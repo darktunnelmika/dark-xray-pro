@@ -107,7 +107,7 @@ func (b *Bot) onReceipt(ctx context.Context, chat int64, name string, ph photoRe
 	if !b.receiptOnce("o:" + strconv.FormatInt(o.ID, 10)) {
 		return true // the same payment again (an album, a second shot): admins already have it
 	}
-	b.send(ctx, chat, fmt.Sprintf("✅ رسید سفارش <b>#%s</b> دریافت شد.\nبعد از بررسی (معمولاً چند دقیقه) سرویس همین‌جا برایتان ارسال می‌شود.", faInt(o.ID)), homeKB)
+	b.send(ctx, chat, fmt.Sprintf("✅ رسید سفارش <b>#%s</b> دریافت شد.\nبعد از بررسی (%s) سرویس همین‌جا برایتان ارسال می‌شود.\n<i>لازم نیست دوباره بفرستید؛ اگر طول کشید خودمان پیگیری می‌کنیم و همین‌جا خبر می‌دهیم.</i>", faInt(o.ID), b.usualWait(ctx, o.Seller)), homeKB)
 	caption := b.orderCardTitled(ctx, o, "🧾 رسید پرداخت · سفارش #"+faInt(o.ID), fact("📨", "فرستنده", person(name, "", chat)), tip("مبلغ را با حساب خود تطبیق دهید، بعد تأیید یا رد کنید."))
 	if notes := b.receiptNotes(ctx, o.Seller, hubcore.OrderRef(o.ID), chat, ph); notes != "" {
 		caption += "\n" + notes
