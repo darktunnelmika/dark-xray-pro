@@ -1023,11 +1023,11 @@ func AdminHandlerWith(s *Store, adminToken, subBase string, ui http.Handler, ext
 	}))
 	mux.HandleFunc("GET /api/v2/admin/insights", guard(func(w http.ResponseWriter, r *http.Request) {
 		days, _ := strconv.Atoi(r.URL.Query().Get("days"))
-		in, err := s.cachedPanel(r.Context(), "insights:"+strconv.Itoa(days), 30*time.Second, func(ctx context.Context) (any, error) { return s.Insights(ctx, days) })
+		in, err := s.cachedPanel(r.Context(), "insights:"+strconv.Itoa(days), 30*time.Second, func(ctx context.Context) (any, error) { return s.insightsShared(ctx, days) })
 		reply(w, in, err)
 	}))
 	mux.HandleFunc("GET /api/v2/admin/overview", guard(func(w http.ResponseWriter, r *http.Request) {
-		o, err := s.cachedPanel(r.Context(), "overview", 10*time.Second, func(ctx context.Context) (any, error) { return s.Overview(ctx) })
+		o, err := s.cachedPanel(r.Context(), "overview", overviewAge, func(ctx context.Context) (any, error) { return s.Overview(ctx) })
 		reply(w, o, err)
 	}))
 	mux.HandleFunc("GET /api/v2/admin/inbounds", guard(func(w http.ResponseWriter, r *http.Request) {

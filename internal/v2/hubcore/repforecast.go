@@ -101,11 +101,12 @@ type RepRunningOut struct {
 // forecastWarnDays days at its pace (and marks it); it is forgotten when the
 // credit lasts more than forecastClearDays again. ok=false: nothing due.
 func (s *Store) DueRunningOut(ctx context.Context, repID string) (RepRunningOut, bool) {
-	reps, err := s.Reps(ctx)
+	// This reseller only (every bot asks once a minute; see DueLowCredit).
+	one, err := s.RepByID(ctx, repID)
 	if err != nil {
 		return RepRunningOut{}, false
 	}
-	for _, r := range reps {
+	for _, r := range []Rep{one} {
 		if r.ID != repID || !r.Enabled {
 			continue
 		}

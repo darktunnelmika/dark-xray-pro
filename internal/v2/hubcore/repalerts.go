@@ -48,9 +48,20 @@ type RepLowCredit struct {
 // its threshold is forgotten, so the next fall warns again.
 // repID "" checks every reseller.
 func (s *Store) DueLowCredit(ctx context.Context, audience, repID string) []RepLowCredit {
-	reps, err := s.Reps(ctx)
-	if err != nil {
-		return nil
+	// One reseller's check reads that reseller: every bot asks once a
+	// minute, and each used to read all of them to look at one.
+	var reps []Rep
+	if repID != "" {
+		r, err := s.RepByID(ctx, repID)
+		if err != nil {
+			return nil
+		}
+		reps = []Rep{r}
+	} else {
+		var err error
+		if reps, err = s.Reps(ctx); err != nil {
+			return nil
+		}
 	}
 	var out []RepLowCredit
 	for _, r := range reps {

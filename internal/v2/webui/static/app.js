@@ -1624,9 +1624,12 @@ async function viewDashboard() {
       if (map) map.update(ns, ov);
       patch(warnBox, warns(x)); patch(kpiBox, kpis(ov)); patch(rowsBox, h("div", {}, (ns || []).map(nodeRow)));
       if (++n % 12 === 0) {
-        const [i, c] = await Promise.all([api("GET", "/api/v2/admin/insights?days=28"), api("GET", "/api/v2/admin/clients")]);
-        patch(topBox, topCard(i)); patch(eventsBox, eventsCard(i)); patch(soonBox, endingSoonCard(c || []));
+        const i = await api("GET", "/api/v2/admin/insights?days=28");
+        patch(topBox, topCard(i)); patch(eventsBox, eventsCard(i));
         month.update(); traffic.update(i);
+        // The whole client list is megabytes to send and seconds to read:
+        // "ending soon" is refreshed every five minutes, not every minute.
+        if (n % 60 === 0) patch(soonBox, endingSoonCard((await api("GET", "/api/v2/admin/clients")) || []));
       }
     } catch {} finally { busy = false; }
   }, 5000);

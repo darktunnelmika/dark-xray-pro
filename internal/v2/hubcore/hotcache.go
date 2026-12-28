@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/darktunnelmika/dark-xray-pro/internal/v2/sub"
@@ -236,12 +237,17 @@ func (s *Store) nodeScores(ctx context.Context) map[string]int {
 	return out
 }
 
-// panelCache keeps the owner dashboard's heavy answers a few seconds: every
-// open panel asks for them on a timer, and they are the same for everyone
-// who may see them.
+// panelCache keeps the owner dashboard's heavy answers a while: every open
+// panel asks for them on a timer, and they are the same for everyone who
+// may see them. One answer is worked out at a time: a second request for
+// the same thing waits for the first and takes its answer (two open panels,
+// or a timer that fires while the last answer is still being read, used to
+// pay for it twice).
 type panelCache struct {
-	mu sync.Mutex
-	m  map[string]panelEntry
+	mu     sync.Mutex
+	m      map[string]panelEntry
+	flight map[string]chan struct{} // key -> closed when the read in progress ends
+	reads  atomic.Int64             // answers worked out (tests)
 }
 
 type panelEntry struct {
@@ -249,29 +255,77 @@ type panelEntry struct {
 	v  any
 }
 
+// overviewAge is how long the dashboard keeps its summary. It reads every
+// client (who is active, who is online) and an open dashboard asks every
+// five seconds.
+const overviewAge = 20 * time.Second
+
+// cachedPanel keeps an answer for maxAge, and no longer than the config
+// stays as it is: anything that changes a config (clients, inbounds, nodes)
+// is seen at once.
 func (s *Store) cachedPanel(ctx context.Context, key string, maxAge time.Duration, read func(context.Context) (any, error)) (any, error) {
-	// Anything that changes a config (clients, inbounds, nodes) is seen at once.
-	key += "@" + strconv.FormatInt(s.configGen(ctx), 10)
-	now := s.now()
+	return s.cachedValue(ctx, key+"@"+strconv.FormatInt(s.configGen(ctx), 10), maxAge, read)
+}
+
+// cachedSlow keeps an answer for maxAge whatever changes meanwhile: for
+// figures a new client does not make wrong, and that cost too much to work
+// out again each time one is made (days of traffic read from every usage
+// row).
+func (s *Store) cachedSlow(ctx context.Context, key string, maxAge time.Duration, read func(context.Context) (any, error)) (any, error) {
+	return s.cachedValue(ctx, key, maxAge, read)
+}
+
+func (s *Store) cachedValue(ctx context.Context, key string, maxAge time.Duration, read func(context.Context) (any, error)) (any, error) {
 	c := &s.panelC
-	c.mu.Lock()
-	if e, ok := c.m[key]; ok && !now.Before(e.at) && now.Sub(e.at) < maxAge {
+	for waited := false; ; waited = true {
+		now := s.now()
+		c.mu.Lock()
+		if e, ok := c.m[key]; ok && !now.Before(e.at) && now.Sub(e.at) < maxAge {
+			c.mu.Unlock()
+			return e.v, nil
+		}
+		f := c.flight[key]
+		if f != nil && !waited {
+			// Someone is working this out: wait, then look again. (Once: if
+			// their read failed, this request reads for itself.)
+			c.mu.Unlock()
+			select {
+			case <-f:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+			continue
+		}
+		var mine chan struct{}
+		if f == nil {
+			mine = make(chan struct{})
+			if c.flight == nil {
+				c.flight = map[string]chan struct{}{}
+			}
+			c.flight[key] = mine
+		}
 		c.mu.Unlock()
-		return e.v, nil
+		return func() (any, error) {
+			if mine != nil {
+				defer func() {
+					c.mu.Lock()
+					delete(c.flight, key)
+					c.mu.Unlock()
+					close(mine)
+				}()
+			}
+			v, err := read(ctx)
+			if err != nil {
+				return nil, err
+			}
+			c.reads.Add(1)
+			c.mu.Lock()
+			if c.m == nil || len(c.m) > 64 {
+				c.m = map[string]panelEntry{}
+			}
+			c.m[key] = panelEntry{at: now, v: v}
+			c.mu.Unlock()
+			return v, nil
+		}()
 	}
-	c.mu.Unlock()
-	v, err := read(ctx)
-	if err != nil {
-		return nil, err
-	}
-	c.mu.Lock()
-	if c.m == nil {
-		c.m = map[string]panelEntry{}
-	}
-	if len(c.m) > 64 {
-		c.m = map[string]panelEntry{}
-	}
-	c.m[key] = panelEntry{at: now, v: v}
-	c.mu.Unlock()
-	return v, nil
 }
