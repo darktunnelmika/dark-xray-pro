@@ -42,28 +42,58 @@ func (s *Store) pkgMarks(ctx context.Context, key string) map[string]bool {
 	return out
 }
 
-// setPkgMark sets or lifts a mark. Marks of packages that no longer exist
-// are dropped, but not the one being set: a package may be marked before it
-// is added, so that it is never on sale unmarked in between.
+// setPkgMark sets or lifts a mark. A package may be marked before it is
+// added, so that it is never on sale unmarked in between; the mark of one
+// that is deleted goes with it (dropPkgMarks).
 func (s *Store) setPkgMark(ctx context.Context, key, id string, on bool) error {
-	if id == "" {
+	if id == "" || len(id) > 64 {
 		return ErrInvalid
-	}
-	have := map[string]bool{id: true}
-	for _, p := range s.RepSale(ctx).Packages {
-		have[p.ID] = true
 	}
 	marks := s.pkgMarks(ctx, key)
 	marks[id] = on
+	return s.putPkgMarks(ctx, key, marks)
+}
+
+func (s *Store) putPkgMarks(ctx context.Context, key string, marks map[string]bool) error {
 	ids := []string{}
 	for k, v := range marks {
-		if v && have[k] {
+		if v {
 			ids = append(ids, k)
 		}
 	}
 	sort.Strings(ids)
 	b, _ := json.Marshal(ids)
 	return s.SetSetting(ctx, key, string(b))
+}
+
+// dropPkgMarks forgets the marks of packages that were deleted: before are
+// the packages as they were, after as they are saved now. Marks of ids that
+// were never packages stay (they wait for theirs to be added).
+func (s *Store) dropPkgMarks(ctx context.Context, before, after []RepPackage) {
+	kept := map[string]bool{}
+	for _, p := range after {
+		kept[p.ID] = true
+	}
+	var gone []string
+	for _, p := range before {
+		if !kept[p.ID] {
+			gone = append(gone, p.ID)
+		}
+	}
+	if len(gone) == 0 {
+		return
+	}
+	for _, key := range []string{ownerOnlyKey, topupOnlyKey} {
+		marks := s.pkgMarks(ctx, key)
+		had := false
+		for _, id := range gone {
+			had = had || marks[id]
+			delete(marks, id)
+		}
+		if had {
+			_ = s.putPkgMarks(ctx, key, marks)
+		}
+	}
 }
 
 // OwnerOnlyPackages are the ids of the packages only the owner sells.

@@ -144,8 +144,13 @@ func (s *Store) PutRepSale(ctx context.Context, v RepSale) error {
 	if v.Enabled && s.Card(ctx).Number == "" {
 		return fmt.Errorf("%w: set the payment card first", ErrInvalid)
 	}
+	before := s.RepSale(ctx).Packages
 	b, _ := json.Marshal(v)
-	return s.SetSetting(ctx, "rep_sale", string(b))
+	if err := s.SetSetting(ctx, "rep_sale", string(b)); err != nil {
+		return err
+	}
+	s.dropPkgMarks(ctx, before, v.Packages) // a deleted package's marks go with it (pkgmarks.go)
+	return nil
 }
 
 // RepOrder is one purchase of a panel or a top-up.

@@ -121,13 +121,33 @@ func TestPackageMarks(t *testing.T) {
 	if why := s.ResaleWhyOff(ctx, "ali"); why != "no_packages" {
 		t.Fatalf("nothing a reseller may sell: %q", why)
 	}
-	// A mark of a package that is gone is dropped with the next mark set.
-	only := RepSale{Packages: []RepPackage{{ID: "tb", GB: 1024, Price: 2_500_000, CanDelete: true}}, WholesaleTB: 1_300_000, Enabled: true}
-	if err := s.PutRepSale(ctx, only); err != nil {
+	// A deleted package's marks go with it; marks set for packages that are
+	// still to be added (several at once) wait for them.
+	_ = s.SetPackageTopupOnly(ctx, "small", true)
+	for _, id := range []string{"new-a", "new-b"} {
+		if err := s.SetPackageOwnerOnly(ctx, id, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tb := RepPackage{ID: "tb", GB: 1024, Price: 2_500_000, CanDelete: true}
+	if err := s.PutRepSale(ctx, RepSale{Packages: []RepPackage{tb}, WholesaleTB: 1_300_000, Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	if m := s.OwnerOnlyPackages(ctx); m["small"] || !m["tb"] || !m["new-a"] || !m["new-b"] {
+		t.Fatalf("marks after deleting a package: %v", m)
+	}
+	if s.TopupOnlyPackages(ctx)["small"] {
+		t.Fatal("the deleted package's other mark stayed")
+	}
+	if err := s.PutRepSale(ctx, RepSale{Packages: []RepPackage{tb, {ID: "new-a", GB: 100, Price: 250_000}, {ID: "new-b", GB: 200, Price: 500_000}},
+		WholesaleTB: 1_300_000, Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
 	_ = s.SetPackageOwnerOnly(ctx, "tb", false)
-	if m := s.OwnerOnlyPackages(ctx); len(m) != 0 {
-		t.Fatalf("stale marks: %v", m)
+	if got := ids(s.PackagesFor(ctx, "ali")); got != "tb " {
+		t.Fatalf("packages marked before they were added: %q", got)
+	}
+	if s.SetPackageOwnerOnly(ctx, "", true) == nil {
+		t.Fatal("a mark needs a package id")
 	}
 }
