@@ -52,8 +52,9 @@ const ticketLastCall = hubcore.TicketAutoClose - 4*3600
 const ticketCloses = "تیکتی که ۲۴ ساعت بی‌جواب بماند خودکار بسته می‌شود و به مشتری گفته می‌شود پاسخی نیامد."
 
 // nudgeTickets reminds this bot's staff of tickets unanswered for an hour
-// and again four hours before they close by themselves; the main bot tells
-// its owners of resellers' tickets that far gone too.
+// and again four hours before they close by themselves. A reseller's
+// tickets are the reseller's: the main bot tells the panel's owner nothing
+// of them (it did, after a day; the owner asked for that to stop).
 func (b *Bot) nudgeTickets(ctx context.Context) {
 	// The last call first: the hour's reminder is not sent on top of it for
 	// a ticket this bot only now sees.
@@ -69,17 +70,5 @@ func (b *Bot) nudgeTickets(ctx context.Context) {
 		text := notice("🔔 تیکت #"+faInt(t.ID)+" یک ساعت است بی‌جواب مانده", fact("👤", "مشتری", esc(clip(t.Name, 40))), said(clip(t.Text, 300)),
 			tip("مشتری منتظر جواب شماست. "+ticketCloses))
 		b.notify(ctx, "tickets", text, ticketKB(t.ID))
-	}
-	if b.Seller != "" {
-		return
-	}
-	for _, t := range b.Store.TicketsWaiting(ctx, "*", ticketLastCall, 2) {
-		if t.Seller == "" {
-			continue
-		}
-		b.Store.TicketNudged(ctx, t, 2)
-		text := notice("⚠️ تیکت #"+faInt(t.ID)+" پیش نماینده بی‌جواب مانده", fact("💼", "نماینده", "<code>"+esc(t.Seller)+"</code>"), fact("👤", "مشتری", esc(clip(t.Name, 40))), said(clip(t.Text, 300)),
-			tip("به نماینده یادآوری شده. "+ticketCloses))
-		b.notify(ctx, "reps", text, nil)
 	}
 }

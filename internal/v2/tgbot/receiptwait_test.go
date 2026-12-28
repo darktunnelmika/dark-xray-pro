@@ -264,6 +264,46 @@ func TestTicketAutoClose(t *testing.T) {
 	}
 }
 
+// A reseller's ticket is the reseller's: its own bot reminds its staff, and
+// the main bot tells the panel's owner nothing, however long it waits.
+func TestResellerTicketsStayWithReseller(t *testing.T) {
+	s, err := hubcore.Open(filepath.Join(t.TempDir(), "v2.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx := context.Background()
+	_ = s.PutRep(ctx, hubcore.Rep{ID: "ali", Name: "Ali", Enabled: true})
+	const repChat = int64(3000)
+	code, _ := s.NewTgLinkCode(ctx, "ali")
+	if _, err := s.ClaimTgLinkCode(ctx, code, repChat); err != nil {
+		t.Fatal(err)
+	}
+	api, hubAPI := &fakeAPI{}, &fakeAPI{}
+	rb := &Bot{Store: s, API: api, Owners: map[int64]bool{}, SubBase: "https://x", Seller: "ali", Logf: t.Logf}
+	hb := &Bot{Store: s, API: hubAPI, Owners: map[int64]bool{ownerID: true}, SubBase: "https://x", Logf: t.Logf}
+	base := time.Now()
+	at := func(d time.Duration) {
+		f := func() time.Time { return base.Add(d) }
+		rb.Now, hb.Now = f, f
+		s.SetClock(f)
+	}
+	at(0)
+	if _, _, err := s.CustomerTicket(ctx, "ali", buyerID, "Sara", "سلام، وصل نمی‌شوم"); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []time.Duration{2 * time.Hour, 21 * time.Hour, 30 * time.Hour, 50 * time.Hour} {
+		at(d)
+		hb.nudgeTickets(ctx)
+		if out := hubAPI.take(); len(out) != 0 {
+			t.Fatalf("after %s the owner was told of a reseller's ticket: %+v", d, out)
+		}
+	}
+	at(21 * time.Hour)
+	rb.nudgeTickets(ctx)
+	find(t, api.take(), repChat, "هنوز بی‌جواب مانده")
+}
+
 // A seller with receipts and tickets left for long is told, once, that both
 // now close by themselves; a seller with nothing waiting is told nothing.
 func TestAutoRulesNotice(t *testing.T) {

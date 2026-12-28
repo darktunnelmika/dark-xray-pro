@@ -10,8 +10,8 @@ import (
 //     cancelled after 24 (it no longer clutters the customer's page and the
 //     seller's inbox);
 //   - a ticket left unanswered reminds the seller's staff after an hour and
-//     again four hours before it closes by itself (autoclose.go), when the
-//     panel's owner hears of a reseller's too.
+//     again four hours before it closes by itself (autoclose.go). The
+//     panel's owner is not told of resellers' tickets.
 
 const nudgesSchema = `CREATE TABLE IF NOT EXISTS order_nudges (
   order_id INTEGER PRIMARY KEY,
