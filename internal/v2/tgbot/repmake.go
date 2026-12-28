@@ -75,7 +75,7 @@ func (b *Bot) mkButtons(ctx context.Context, chat int64) []Button {
 var mkBackKB = &Keyboard{Rows: [][]Button{row(cbBtn("« ساخت نماینده", "P:mk"), repBtn("🏠 داشبورد", "home"))}}
 
 func (b *Bot) mkPackage(ctx context.Context, id string) (hubcore.RepPackage, bool) {
-	for _, p := range b.Store.RepSale(ctx).Packages {
+	for _, p := range b.Store.PackagesFor(ctx, b.Seller) {
 		if p.ID == id {
 			return p, true
 		}
@@ -100,7 +100,7 @@ func (b *Bot) mkReady(ctx context.Context, rep string) string {
 	switch {
 	case b.Store.RepLocked(ctx, rep):
 		return "⛔️ یک فاکتور شما از مهلتش گذشته و پرداخت نشده است. تا پرداخت آن، ساخت و شارژ نماینده قفل است."
-	case len(b.Store.RepSale(ctx).Packages) == 0:
+	case len(b.Store.PackagesFor(ctx, b.Seller)) == 0:
 		return "مدیر پنل هنوز بسته‌ای برای پنل نمایندگی تعریف نکرده است."
 	case b.Store.WholesaleTB(ctx, rep) <= 0:
 		return "مدیر پنل هنوز قیمت عمده برای شما نگذاشته است؛ از مدیر پنل بخواهید."
@@ -140,7 +140,7 @@ func (b *Bot) repMake(ctx context.Context, chat int64, parts []string) bool {
 		b.mkSet(chat, &mkDraft{Pkg: arg(1)})
 		b.mkAskName(ctx, chat)
 	case "mc": // a volume of its choice: which package's settings
-		pkgs := b.Store.RepSale(ctx).Packages
+		pkgs := b.Store.PackagesFor(ctx, b.Seller)
 		if len(pkgs) == 1 {
 			b.mkSet(chat, &mkDraft{Pkg: pkgs[0].ID})
 			b.mkAskGB(ctx, chat, pkgs[0])
@@ -174,7 +174,7 @@ func (b *Bot) repMake(ctx context.Context, chat int64, parts []string) bool {
 			return true
 		}
 		kb := &Keyboard{}
-		for _, p := range b.Store.RepSale(ctx).Packages {
+		for _, p := range b.Store.PackagesFor(ctx, b.Seller) {
 			kb.Rows = append(kb.Rows, row(cbBtn(fmt.Sprintf("%s — عمده %s تومان", gbWord(p.GB), faMoney(b.Store.Wholesale(ctx, rep, p))), "P:mtp:"+id+":"+p.ID)))
 		}
 		kb.Rows = append(kb.Rows, row(cbBtn("✍️ حجم دلخواه", "P:mtc:"+id)), row(cbBtn("« نماینده‌های من", "P:ml")))
@@ -190,7 +190,7 @@ func (b *Bot) repMake(ctx context.Context, chat int64, parts []string) bool {
 		b.mkConfirm(ctx, chat, rep)
 	case "mtc":
 		id := arg(1)
-		pkgs := b.Store.RepSale(ctx).Packages
+		pkgs := b.Store.PackagesFor(ctx, b.Seller)
 		if !b.Store.SoldPanelOf(ctx, rep, id) || len(pkgs) == 0 {
 			b.mkList(ctx, chat, rep)
 			return true
@@ -214,7 +214,7 @@ func (b *Bot) repMake(ctx context.Context, chat int64, parts []string) bool {
 
 func (b *Bot) mkStart(ctx context.Context, chat int64, rep string) {
 	kb := &Keyboard{}
-	for _, p := range b.Store.RepSale(ctx).Packages {
+	for _, p := range b.Store.PackagesFor(ctx, b.Seller) {
 		kb.Rows = append(kb.Rows, row(cbBtn(fmt.Sprintf("%s — عمده %s تومان", gbWord(p.GB), faMoney(b.Store.Wholesale(ctx, rep, p))), "P:mp:"+p.ID)))
 	}
 	kb.Rows = append(kb.Rows, row(cbBtn("✍️ حجم دلخواه", "P:mc")), row(cbBtn("👥 نماینده‌های من", "P:ml"), repBtn("🏠 داشبورد", "home")))

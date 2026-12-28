@@ -333,6 +333,7 @@ func (s *Store) fillShop(ctx context.Context, d *sitePageData, v SiteSettings) {
 	}
 	// Reseller panels.
 	if rs := s.RepSale(ctx); rs.Enabled {
+		rs.Packages = s.ForNewPanel(ctx, rs.Packages) // the site's links open a new panel
 		for _, p := range rs.Packages {
 			if p.Price <= 0 {
 				continue

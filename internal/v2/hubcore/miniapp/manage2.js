@@ -133,6 +133,8 @@ function walletView() {
         h("b", {}, p.name), h("span", {}, `${num(p.gb)} گیگ${p.units ? ` + ${num(p.units)} واحد` : ""}`), h("span", { class: "price" }, `${toman(p.price)} تومان`)))));
   } else if (w.sub_seller) {
     out.push(h("div", { class: "card muted small" }, "اعتبار شما را نمایندهٔ بالادستتان شارژ می‌کند."));
+  } else if (w.by_seller) {
+    out.push(h("div", { class: "card muted small" }, "شارژ این پنل از ربات فروشنده‌ای است که پنل را از او گرفته‌اید."));
   }
   if (pk.length) {
     const per = Math.min(...pk.map((p) => p.price / Math.max(1, p.gb)));

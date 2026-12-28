@@ -374,7 +374,12 @@ func registerMiniAdmin2(mux *http.ServeMux, s *Store, base func(*http.Request) s
 		_ = s.ro.QueryRowContext(ctx, `SELECT unlimited_units FROM reps WHERE id=?`, m.Seller).Scan(&units)
 		out := map[string]any{"credit": credit, "units": units, "ledger": list, "forecast": s.RepForecast(ctx, m.Seller, credit),
 			"sub_seller": s.IsSubSeller(ctx, m.Seller), "packages": []RepPackage{}, "usage_billing": s.RepUsageBilling(ctx, m.Seller)}
-		if sale := s.RepSale(ctx); sale.Enabled && !s.IsSubSeller(ctx, m.Seller) {
+		// The owner's packages are for the panels the main store charges: one
+		// sold by a special reseller buys its volume in that reseller's bot
+		// (soldby.go), and an order from here would be refused.
+		by := s.SellerOfPanel(ctx, m.Seller)
+		out["by_seller"] = by != "" && !s.IsSubSeller(ctx, m.Seller)
+		if sale := s.RepSale(ctx); sale.Enabled && by == "" {
 			pk := []map[string]any{}
 			for _, p := range sale.Packages {
 				pk = append(pk, map[string]any{"id": p.ID, "name": p.Name, "gb": p.GB, "price": p.Price, "units": p.Units})

@@ -34,11 +34,33 @@ func (b *Bot) repSaleOn(ctx context.Context) bool {
 // the seller's banner discount, if one runs).
 func (b *Bot) salePackages(ctx context.Context) []hubcore.RepPackage {
 	out := []hubcore.RepPackage{}
-	for _, p := range b.Store.RepSale(ctx).Packages {
+	for _, p := range b.Store.PackagesFor(ctx, b.Seller) {
 		p.Price, _ = b.Store.PanelPrice(ctx, b.Seller, p)
 		out = append(out, p)
 	}
 	return out
+}
+
+// newPanelPackages are the ones a new panel can be bought with: not those
+// that only charge a panel (hubcore/pkgmarks.go).
+func (b *Bot) newPanelPackages(ctx context.Context) []hubcore.RepPackage {
+	return b.Store.ForNewPanel(ctx, b.salePackages(ctx))
+}
+
+// smallTopupLine tells a buyer of a new panel that charging it later does
+// not take a package as large as the first one, when that is so.
+func (b *Bot) smallTopupLine(ctx context.Context) string {
+	only := b.Store.TopupOnlyPackages(ctx)
+	var least int64
+	for _, p := range b.salePackages(ctx) {
+		if only[p.ID] && (least == 0 || p.GB < least) {
+			least = p.GB
+		}
+	}
+	if least == 0 {
+		return ""
+	}
+	return fmt.Sprintf("• شارژهای بعدی با بسته‌های کوچک‌تر هم ممکن است (از %s).\n", gbWord(least))
 }
 
 // promoLine is the seller's panel-sale banner as one line of the bot's text.
@@ -249,8 +271,8 @@ func (b *Bot) repSalePackages(ctx context.Context, chat int64, rep string) {
 		}
 	} else {
 		text = "🤝 <b>خرید پنل نمایندگی</b>\n" + line + "\n" + b.promoLine(ctx) + "با پنل نمایندگی برای مشتری‌های خودتان سرویس می‌سازید و تمدید می‌کنید؛ هر سرویس از اعتبار حجمی پنل شما کم می‌شود.\n" +
-			panelFacts(b.salePackages(ctx), b.Seller == "") + "\nیک بسته را انتخاب کنید:"
-		for _, p := range b.salePackages(ctx) {
+			panelFacts(b.newPanelPackages(ctx), b.Seller == "") + b.smallTopupLine(ctx) + "\nیک بسته را انتخاب کنید:"
+		for _, p := range b.newPanelPackages(ctx) {
 			kb.Rows = append(kb.Rows, row(cbBtn(pkgLine(p), "P:pk:"+p.ID)))
 		}
 		kb.Rows = append(kb.Rows, row(cbBtn("💬 سؤال قبل از خرید", "support")))
@@ -314,6 +336,10 @@ func (b *Bot) repSalePick(ctx context.Context, chat int64, name, pkg string) {
 	}
 	if err := b.Store.CheckPanelCaps(ctx, b.Seller, chat); err != nil { // before asking for a name
 		b.send(ctx, chat, panelCapText(err), &Keyboard{Rows: [][]Button{row(cbBtn("« بازگشت", "P:buy"))}})
+		return
+	}
+	if b.Store.TopupOnlyPackages(ctx)[pkg] { // an old button or a link: before asking for a name
+		b.send(ctx, chat, "این بسته فقط برای شارژ پنل است؛ برای پنل تازه یکی از بسته‌های خرید پنل را انتخاب کنید.", &Keyboard{Rows: [][]Button{row(cbBtn("« بسته‌های خرید پنل", "P:new"))}})
 		return
 	}
 	b.setAwait(chat, "P:name:"+pkg)
@@ -748,12 +774,25 @@ func (b *Bot) repSaleConfig(ctx context.Context, chat int64, args []string) {
 		if !save("P:cfg") {
 			return
 		}
-	case "e", "tu", "td", "tr", "ib", "it", "ia", "gp", "un", "mc", "md", "mg":
+	case "e", "tu", "td", "tr", "ib", "it", "ia", "gp", "un", "mc", "md", "mg", "oo", "to":
 		if pk == nil {
 			b.send(ctx, chat, "این بسته دیگر وجود ندارد.", &Keyboard{Rows: [][]Button{back("P:cfg")}})
 			return
 		}
 		switch act {
+		case "oo", "to": // kept beside the packages: nothing of the package itself changes
+			var err error
+			if act == "oo" {
+				err = b.Store.SetPackageOwnerOnly(ctx, pk.ID, !b.Store.OwnerOnlyPackages(ctx)[pk.ID])
+			} else {
+				err = b.Store.SetPackageTopupOnly(ctx, pk.ID, !b.Store.TopupOnlyPackages(ctx)[pk.ID])
+			}
+			if err != nil {
+				b.send(ctx, chat, "ذخیره نشد: "+esc(faErr(err)), &Keyboard{Rows: [][]Button{back("P:cfg:e:" + id)}})
+				return
+			}
+			b.repSalePackage(ctx, chat, *pk)
+			return
 		case "tu":
 			pk.AllowUnlimited = !pk.AllowUnlimited
 		case "td":
@@ -815,10 +854,17 @@ func (b *Bot) repSaleConfig(ctx context.Context, chat int64, args []string) {
 	if len(sale.Packages) == 0 {
 		sb.WriteString("هنوز بسته‌ای تعریف نشده است.\n")
 	}
+	only, topup := b.Store.OwnerOnlyPackages(ctx), b.Store.TopupOnlyPackages(ctx)
 	for _, p := range sale.Packages {
 		kind := "فقط حجمی"
 		if p.AllowUnlimited {
 			kind = "حجمی + نامحدود"
+		}
+		if only[p.ID] {
+			kind += "، فقط ربات خودم"
+		}
+		if topup[p.ID] {
+			kind += "، فقط شارژ"
 		}
 		fmt.Fprintf(&sb, "• %s — %s\n", pkgLine(p), kind)
 		kb.Rows = append(kb.Rows, row(cbBtn("⚙️ "+gbWord(p.GB), "P:cfg:e:"+p.ID)))
@@ -854,6 +900,9 @@ func (b *Bot) repSalePackage(ctx context.Context, chat int64, p hubcore.RepPacka
 		row(cbBtn("📏 حداکثر حجم هر کاربر", c+"mg:"+p.ID)),
 		row(cbBtn(on(p.CanDelete, "حذف کاربر: مجاز", "حذف کاربر: غیرمجاز"), c+"td:"+p.ID)),
 		row(cbBtn(on(p.RefundUnused, "برگشت حجم هنگام حذف: بله", "برگشت حجم هنگام حذف: خیر"), c+"tr:"+p.ID)),
+		// Whose shops sell it (hubcore/pkgmarks.go).
+		row(cbBtn(on(b.Store.OwnerOnlyPackages(ctx)[p.ID], "فروش: فقط ربات خودم", "فروش: ربات خودم و نماینده‌های ویژه"), c+"oo:"+p.ID)),
+		row(cbBtn(on(b.Store.TopupOnlyPackages(ctx)[p.ID], "کاربرد: فقط شارژ پنل", "کاربرد: خرید پنل تازه و شارژ"), c+"to:"+p.ID)),
 		row(cbBtn("🗑 حذف بسته", c+"del:"+p.ID)), back("P:cfg"))
 	b.send(ctx, chat, fmt.Sprintf("⚙️ <b>بستهٔ %s</b> — %s تومان\n%s\nپنلی که با این بسته خریده شود با این تنظیمات ساخته می‌شود:\n\n%s\n\nشارژ پنل‌های موجود فقط اعتبار اضافه می‌کند و تنظیمات آن پنل را عوض نمی‌کند.",
 		gbWord(p.GB), faMoney(p.Price), line, pkgTerms(p)), kb)

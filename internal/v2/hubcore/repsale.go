@@ -248,10 +248,12 @@ func (s *Store) createRepOrderGB(ctx context.Context, seller string, chat int64,
 	case seller == "" && !sale.Enabled, seller != "" && !s.ResaleOn(ctx, seller):
 		return RepOrder{}, ErrNotFound
 	}
+	// A reseller's sale: only the packages a reseller may sell (pkgmarks.go).
+	pkgs := s.PackagesFor(ctx, seller)
 	var pkg *RepPackage
-	for i := range sale.Packages {
-		if sale.Packages[i].ID == pkgID {
-			pkg = &sale.Packages[i]
+	for i := range pkgs {
+		if pkgs[i].ID == pkgID {
+			pkg = &pkgs[i]
 		}
 	}
 	var cost int64
@@ -265,6 +267,10 @@ func (s *Store) createRepOrderGB(ctx context.Context, seller string, chat int64,
 	}
 	if pkg == nil {
 		return RepOrder{}, fmt.Errorf("%w: unknown package", ErrInvalid)
+	}
+	if repID == "" && !manual && s.TopupOnlyPackages(ctx)[pkg.ID] {
+		// A shop's package for charging a panel, not for opening one (pkgmarks.go).
+		return RepOrder{}, fmt.Errorf("%w: this package only tops up a panel", ErrPolicy)
 	}
 	if gb > 0 {
 		if !manual || seller == "" {

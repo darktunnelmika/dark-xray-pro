@@ -496,13 +496,14 @@ func registerMiniAdmin3(mux *http.ServeMux, s *Store,
 			pk = s.ResalePackages(ctx, seller)
 		}
 		list := []map[string]any{}
+		topup := s.TopupOnlyPackages(ctx) // these charge a panel; they do not open one (pkgmarks.go)
 		for _, p := range s.RepSale(ctx).Packages {
 			if seller != "" && !hasPkg(pk, p.ID) {
 				continue
 			}
 			price, base := s.PanelPrice(ctx, seller, p)
 			list = append(list, map[string]any{"id": p.ID, "name": p.Name, "gb": p.GB, "price": price, "base": base, "unlimited": p.AllowUnlimited, "units": p.Units,
-				"max_clients": p.MaxClients, "max_days": p.MaxDays, "can_delete": p.CanDelete})
+				"max_clients": p.MaxClients, "max_days": p.MaxDays, "can_delete": p.CanDelete, "refund": p.RefundUnused, "days": p.Days, "topup_only": topup[p.ID]})
 		}
 		lim := s.PanelLimitsOf(ctx)
 		out := map[string]any{"on": len(list) > 0, "packages": list, "promo": s.promoView(ctx, seller),

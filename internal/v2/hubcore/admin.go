@@ -1147,7 +1147,41 @@ func AdminHandlerWith(s *Store, adminToken, subBase string, ui http.Handler, ext
 	}))
 	// Reseller panels sold in the main bot: the switch and the packages.
 	mux.HandleFunc("GET /api/v2/admin/rep-sale", guard(func(w http.ResponseWriter, r *http.Request) {
-		reply(w, s.RepSale(r.Context()), nil)
+		// owner_only: the packages a reseller's shop does not offer;
+		// topup_only: the ones that charge a panel but do not open a new
+		// one (pkgmarks.go). Set one package at a time below, not with the
+		// list.
+		ids := func(m map[string]bool) []string {
+			out := []string{}
+			for id := range m {
+				out = append(out, id)
+			}
+			sort.Strings(out)
+			return out
+		}
+		reply(w, struct {
+			RepSale
+			OwnerOnly []string `json:"owner_only"`
+			TopupOnly []string `json:"topup_only"`
+		}{s.RepSale(r.Context()), ids(s.OwnerOnlyPackages(r.Context())), ids(s.TopupOnlyPackages(r.Context()))}, nil)
+	}))
+	mux.HandleFunc("PUT /api/v2/admin/rep-sale/marks", guard(func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			ID        string `json:"id"`
+			OwnerOnly *bool  `json:"owner_only"` // left out = as it is
+			TopupOnly *bool  `json:"topup_only"`
+		}
+		if !decode(w, r, &in) {
+			return
+		}
+		var err error
+		if in.OwnerOnly != nil {
+			err = s.SetPackageOwnerOnly(r.Context(), in.ID, *in.OwnerOnly)
+		}
+		if err == nil && in.TopupOnly != nil {
+			err = s.SetPackageTopupOnly(r.Context(), in.ID, *in.TopupOnly)
+		}
+		reply(w, map[string]bool{"ok": err == nil}, err)
 	}))
 	mux.HandleFunc("PUT /api/v2/admin/rep-sale", guard(func(w http.ResponseWriter, r *http.Request) {
 		var in RepSale

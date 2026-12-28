@@ -2751,7 +2751,8 @@ function clientForm(c, inbounds, ctx = { reps: [] }) {
   date.addEventListener("change", () => { days.value = date.value ? Math.max(1, Math.ceil((new Date(date.value + "T23:59:59").getTime() / 1000 - now()) / 86400)) : 0; calc(); });
   days.addEventListener("input", fromDays);
   const dateFa = h("span", { class: "small muted datefa" });
-  const dayChips = chipRow([7, 30, 60, 90, 180, 365, 0], (x) => { days.value = x; fromDays(); }, (x) => (x ? (x % 30 === 0 ? T(`${fmtNum(x / 30)} ماه`, `${x / 30} mo`) : x === 365 ? T("۱ سال", "1 yr") : T(`${fmtNum(x)} روز`, `${x} d`)) : "∞"));
+  // A reseller's client always has a term (reps.go): no "∞" for it.
+  const dayChips = chipRow([7, 30, 60, 90, 180, 365].concat(rep ? [] : [0]), (x) => { days.value = x; fromDays(); }, (x) => (x ? (x % 30 === 0 ? T(`${fmtNum(x / 30)} ماه`, `${x / 30} mo`) : x === 365 ? T("۱ سال", "1 yr") : T(`${fmtNum(x)} روز`, `${x} d`)) : "∞"));
   const firstUse0 = isNew ? true : !v.ExpiresUnix && v.DurationSeconds > 0;
   const start = seg([["now", T("از همین الان", "From now")], ["first", T("از اولین اتصال", "First connection")]], firstUse0 ? "first" : "now");
   const holdDays = h("input", { type: "number", min: "1", max: "365", dir: "ltr", value: v.StartBy ? Math.max(1, Math.round((v.StartBy - now()) / 86400)) : 7 });
@@ -2873,7 +2874,22 @@ function clientForm(c, inbounds, ctx = { reps: [] }) {
         short ? h("div", {}, T("اعتبار کافی نیست.", "Not enough credit.")) : null));
     }
     if (!n) kids.push(h("div", { class: "small", style: "color:var(--warn)" }, T("هیچ اینباندی انتخاب نشده؛ کاربر کانفیگی نمی‌گیرد.", "No inbound selected; the user gets no configs.")));
-    save.disabled = short;
+    // What the server would refuse (reps.go, repctl.go), said here before
+    // saving. Only a value that was changed is judged: a client carried over
+    // from the old panel may hold what a new one cannot.
+    let why = "";
+    const gb0 = unl0 ? 0 : +(v.VolumeBytes / 2 ** 30).toFixed(2);
+    if (d < 0 || d > 36500) why = T("مدت واردشده درست نیست؛ تعداد روز را دوباره وارد کنید.", "The term is out of range.");
+    else if (gb < 0) why = T("حجم نمی‌تواند منفی باشد.", "The volume cannot be negative.");
+    else if (rep && !(me && me.sub_seller)) {
+      const p = me.policy || {};
+      if (!d && (isNew || daysLeft > 0)) why = T("سرویس بدون مدت ساخته نمی‌شود؛ تعداد روز یا تاریخ پایان را وارد کنید.", "A client needs a term: enter the days or an end date.");
+      else if (p.MaxDays > 0 && d > p.MaxDays && (isNew || d !== daysLeft)) why = T(`حداکثر مدت هر سرویس در پنل شما ${fmtNum(p.MaxDays)} روز است.`, `The longest term allowed is ${p.MaxDays} days.`);
+      else if (!gb && !canUnl && (isNew || !unl0)) why = T("حجم را وارد کنید؛ فروش نامحدود برای پنل شما فعال نیست.", "Enter a volume: unlimited plans are not allowed for your panel.");
+      else if (gb && p.MaxClientGB > 0 && gb > p.MaxClientGB && (isNew || gb !== gb0)) why = T(`حداکثر حجم هر سرویس در پنل شما ${fmtNum(p.MaxClientGB)} گیگ است.`, `The largest volume allowed is ${p.MaxClientGB} GB.`);
+    }
+    if (why) kids.push(h("div", { class: "error" }, why));
+    save.disabled = short || !!why;
     sumBox.replaceChildren(...kids);
   }
   [vol, ips, hwid, reset, days].forEach((x) => x.addEventListener("input", calc));
@@ -7788,10 +7804,14 @@ async function termForm(r) {
   sync();
 }
 
-function packageForm(p, inbounds, onSave) {
+function packageForm(p, inbounds, onSave, marks) {
   const fa = lang === "fa";
   const T = (f, e) => (fa ? f : e);
   p = p || { gb: 1024, price: 0, allow_unlimited: false, units: 0, inbounds: [], can_delete: true };
+  // Who sells it and what for (pkgmarks.go): kept beside the package, so set
+  // on one that exists.
+  const oo0 = !!(p.id && marks && (marks.owner_only || []).includes(p.id)), to0 = !!(p.id && marks && (marks.topup_only || []).includes(p.id));
+  const oo = h("input", { type: "checkbox", checked: oo0 }), to = h("input", { type: "checkbox", checked: to0 });
   const inp = (v, attrs) => h("input", { type: "number", min: "0", dir: "ltr", value: v || 0, ...(attrs || {}) });
   const f = { name: h("input", { value: p.name || "", placeholder: T("مثلاً ۱ ترابایت", "e.g. 1 TB") }), gb: inp(p.gb, { min: "1" }), price: inp(p.price, { step: "1000" }),
     au: h("input", { type: "checkbox", checked: !!p.allow_unlimited }), units: inp(p.units), mc: inp(p.max_clients), md: inp(p.max_days), mg: inp(p.max_client_gb),
@@ -7809,6 +7829,9 @@ function packageForm(p, inbounds, onSave) {
     lab(T("حداکثر حجم هر کلاینت (گیگ)", "Max GB per client"), f.mg),
     h("label", { class: "check" }, f.cd, T("اجازهٔ حذف کلاینت", "May delete clients")),
     h("label", { class: "check" }, f.ru, T("برگشت حجم مصرف‌نشده هنگام حذف", "Refund unused on delete")),
+    p.id ? h("label", { class: "check" }, oo, T("فقط در ربات و مینی‌اپ خودم فروخته شود (نه در ربات نماینده‌های ویژه)", "Sold in my own bot and Mini App only (not in special resellers' bots)")) : null,
+    p.id ? h("label", { class: "check" }, to, T("فقط برای شارژ پنل (پنل تازه با این بسته خریده نمی‌شود)", "For topping up a panel only (no new panel is bought with it)")) : null,
+    p.id ? null : h("p", { class: "small muted" }, T("بعد از ساخت بسته، در «ویرایش» می‌توانید آن را فقط برای ربات خودتان یا فقط برای شارژ کنید.", "After adding it, Edit lets you keep it to your own bot or to top-ups only.")),
     h("div", { class: "two" }, lab(T("دورهٔ پنل (روز، ۰ = بدون انقضا)", "Panel term (days, 0 = none)"), f.days), lab(T("مهلت بعد از پایان (روز)", "Grace after the end (days)"), f.grace)),
     lab(T("بعد از پایان دوره", "When the term ends"), f.oe),
     h("p", { class: "small muted" }, T("با دوره، پنل فقط تا این تعداد روز می‌فروشد و خرید دوبارهٔ همین بسته (شارژ) دوره را تمدید می‌کند.", "With a term the panel sells only that many days; buying the package again (a top-up) extends it.")),
@@ -7818,6 +7841,9 @@ function packageForm(p, inbounds, onSave) {
       const np = { ...p, name: f.name.value, gb: +f.gb.value || 0, price: +f.price.value || 0, allow_unlimited: f.au.checked, units: +f.units.value || 0, max_clients: +f.mc.value || 0, max_days: +f.md.value || 0,
         max_client_gb: +f.mg.value || 0, can_delete: f.cd.checked, refund_unused: f.ru.checked,
         days: +f.days.value || 0, on_expiry: f.oe.value, grace_days: +f.grace.value || 0, inbounds: ibs.map((l) => l.querySelector("input")).filter((i) => i.checked).map((i) => i.value) };
+      if (p.id && (oo.checked !== oo0 || to.checked !== to0)) {
+        try { await api("PUT", "/api/v2/admin/rep-sale/marks", { id: p.id, owner_only: oo.checked, topup_only: to.checked }); } catch (x) { toast(x.message); return; }
+      }
       if (await onSave(np)) document.getElementById("modal").close("save");
     } }, t("save"))]);
 }
@@ -7840,6 +7866,7 @@ async function viewResale() {
   const [v, inbounds] = await Promise.all([api("GET", "/api/v2/admin/resale"), api("GET", "/api/v2/admin/inbounds").catch(() => [])]);
   const sale = v.sale || { packages: [] };
   sale.packages = sale.packages || [];
+  const marks = v.marks || { owner_only: [], topup_only: [] };
   const saveSale = async (ns) => { try { await api("PUT", "/api/v2/admin/rep-sale", ns); toast(t("saved")); route(); return true; } catch (x) { toast(x.message); return false; } };
   const settings = () => {
     const tb = h("input", { type: "number", min: "0", step: "1000", dir: "ltr", value: sale.wholesale_tb || 0 });
@@ -7853,12 +7880,15 @@ async function viewResale() {
         h("div", { class: "row" }, h("button", { class: "primary", type: "submit" }, t("save")))),
       h("div", { class: "card form" },
         h("div", { class: "row" }, h("h2", {}, T("بسته‌ها", "Packages")), h("button", { class: "primary spacer", onclick: () => packageForm(null, inbounds, (np) => saveSale({ ...sale, packages: [...sale.packages, np] })) }, t("add"))),
-        h("p", { class: "small muted" }, T("همین بسته‌ها در ربات اصلی، ربات نماینده‌ها و پنل نماینده‌ها فروخته می‌شوند. قیمت نماینده‌ها از قیمت عمدهٔ هر ترابایت حساب می‌شود.", "The same packages sell in your bot, the resellers' bots and their panels. A reseller's cost comes from the wholesale price per TB.")),
+        h("p", { class: "small muted" }, T("همین بسته‌ها در ربات اصلی، ربات نماینده‌ها و پنل نماینده‌ها فروخته می‌شوند، مگر بسته‌ای که «فقط ربات خودم» باشد. قیمت نماینده‌ها از قیمت عمدهٔ هر ترابایت حساب می‌شود.", "The same packages sell in your bot, the resellers' bots and their panels. A reseller's cost comes from the wholesale price per TB.")),
         sale.packages.length ? h("div", { class: "list" }, sale.packages.map((p, i) => h("div", { class: "card item" },
-          h("div", { class: "head" }, h("span", { class: "name" }, p.name), h("span", { class: "badge" }, `${fmtNum(p.gb)} GB`), h("span", { class: "badge spacer" }, tomanTxt(p.price))),
+          h("div", { class: "head" }, h("span", { class: "name" }, p.name), h("span", { class: "badge" }, `${fmtNum(p.gb)} GB`),
+            (marks.owner_only || []).includes(p.id) ? h("span", { class: "badge" }, T("فقط ربات خودم", "my bot only")) : null,
+            (marks.topup_only || []).includes(p.id) ? h("span", { class: "badge" }, T("فقط شارژ", "top-up only")) : null,
+            h("span", { class: "badge spacer" }, tomanTxt(p.price))),
           h("div", { class: "muted small" }, `${T("عمده", "wholesale")}: ${tomanTxt(Math.ceil(Math.ceil((p.gb * (sale.wholesale_tb || 0)) / 1024) / 1000) * 1000)}${p.allow_unlimited ? ` · ${T("نامحدود", "unlimited")} (${fmtNum(p.units)})` : ""}`),
           h("div", { class: "row" },
-            h("button", { onclick: () => packageForm(p, inbounds, (np) => saveSale({ ...sale, packages: sale.packages.map((x, j) => (j === i ? np : x)) })) }, t("edit")),
+            h("button", { onclick: () => packageForm(p, inbounds, (np) => saveSale({ ...sale, packages: sale.packages.map((x, j) => (j === i ? np : x)) }), marks) }, t("edit")),
             h("button", { class: "ghost danger", onclick: async () => { if (await confirmAction(T(`بستهٔ «${p.name}» حذف شود؟`, `Delete “${p.name}”?`))) saveSale({ ...sale, packages: sale.packages.filter((_, j) => j !== i) }); } }, t("delete")))))) : h("p", { class: "muted" }, T("هنوز بسته‌ای نیست.", "No packages yet."))));
   };
   const reps = () => (v.reps || []).length ? h("div", { class: "list" }, v.reps.map((r) => h("div", { class: "card item" },

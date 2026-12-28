@@ -145,7 +145,7 @@ func (s *Store) PutResaleRep(ctx context.Context, rep string, enabled bool, pric
 		return fmt.Errorf("%w: panel sale is not allowed for this reseller", ErrPolicy)
 	}
 	keep := map[string]int64{}
-	for _, p := range s.RepSale(ctx).Packages {
+	for _, p := range s.PackagesFor(ctx, rep) {
 		v, ok := prices[p.ID]
 		if !ok || v == 0 {
 			continue
@@ -203,7 +203,7 @@ func (s *Store) ResaleWhyOff(ctx context.Context, rep string) string {
 		return "not_allowed"
 	case s.IsSubSeller(ctx, rep):
 		return "sub"
-	case len(s.RepSale(ctx).Packages) == 0:
+	case len(s.PackagesFor(ctx, rep)) == 0:
 		return "no_packages"
 	case s.WholesaleTB(ctx, rep) <= 0:
 		return "no_price"
@@ -229,7 +229,7 @@ func (s *Store) ResaleOn(ctx context.Context, rep string) bool {
 // ResalePackages are the owner's packages at the reseller's prices.
 func (s *Store) ResalePackages(ctx context.Context, rep string) []RepPackage {
 	out := []RepPackage{}
-	for _, p := range s.RepSale(ctx).Packages {
+	for _, p := range s.PackagesFor(ctx, rep) {
 		p.Price = s.Retail(ctx, rep, p)
 		out = append(out, p)
 	}
@@ -656,7 +656,7 @@ func (s *Store) ResaleViewOf(ctx context.Context, rep string) ResaleView {
 	why := s.ResaleWhyOff(ctx, rep)
 	v := ResaleView{Resale: rs, WholesaleTB: s.WholesaleTB(ctx, rep), On: why == "", Why: why, HasCard: s.CardFor(ctx, rep).Number != "",
 		Wallet: s.RepWallet(ctx, rep), Locked: s.RepLocked(ctx, rep), Packages: []ResalePkg{}, MainBot: s.BotUsernameFor(ctx, "")}
-	for _, p := range s.RepSale(ctx).Packages {
+	for _, p := range s.PackagesFor(ctx, rep) {
 		v.Packages = append(v.Packages, ResalePkg{ID: p.ID, Name: p.Name, GB: p.GB, Cost: s.Wholesale(ctx, rep, p), Price: s.Retail(ctx, rep, p), Own: rs.Prices[p.ID], Owner: p.Price, Days: p.Days, CustomMin: CustomMinGB(p)})
 	}
 	v.Bills, _ = s.RepBills(ctx, rep, false, 20)
@@ -1006,7 +1006,18 @@ func resalePageRoutes(s *Store, mux *docMux, guard, member func(http.HandlerFunc
 	mux.HandleFunc("GET /api/v2/admin/resale", guard(func(w http.ResponseWriter, r *http.Request) {
 		reps, err := s.ResaleOverview(r.Context())
 		pend, _ := s.PendingWalletOrders(r.Context())
-		reply(w, map[string]any{"sale": s.RepSale(r.Context()), "reps": reps, "pending": pend}, err)
+		// marks: the packages only the owner sells and the ones that only
+		// charge a panel (pkgmarks.go), as lists of ids.
+		ids := func(m map[string]bool) []string {
+			out := []string{}
+			for id := range m {
+				out = append(out, id)
+			}
+			sort.Strings(out)
+			return out
+		}
+		reply(w, map[string]any{"sale": s.RepSale(r.Context()), "reps": reps, "pending": pend,
+			"marks": map[string][]string{"owner_only": ids(s.OwnerOnlyPackages(r.Context())), "topup_only": ids(s.TopupOnlyPackages(r.Context()))}}, err)
 	}))
 	mux.HandleFunc("GET /api/v2/admin/reps/{id}/panels", guard(func(w http.ResponseWriter, r *http.Request) {
 		list, st, err := s.SoldPanels(r.Context(), r.PathValue("id"))

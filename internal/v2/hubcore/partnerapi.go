@@ -203,11 +203,24 @@ func (s *Store) partnerPanel(ctx context.Context, keyID, id string) (PartnerPane
 	return list[0], nil
 }
 
-// partnerPackages are the reseller-sale packages a key may sell.
+// partnerPackages are the reseller-sale packages a key may sell: the ones
+// the owner named for it, or with none named every package but the owner's
+// own (pkgmarks.go). A package the owner names for a key is the key's even
+// when it is one of the owner's own.
 func (s *Store) partnerPackages(ctx context.Context, k PartnerKey) []RepPackage {
 	all := s.RepSale(ctx).Packages
 	if len(k.Packages) == 0 {
-		return all
+		only := s.OwnerOnlyPackages(ctx)
+		if len(only) == 0 {
+			return all
+		}
+		out := []RepPackage{}
+		for _, p := range all {
+			if !only[p.ID] {
+				out = append(out, p)
+			}
+		}
+		return out
 	}
 	out := []RepPackage{}
 	for _, p := range all {

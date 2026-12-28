@@ -1058,7 +1058,10 @@ function panelView() {
   out.push(h("div", { class: "card gets" }, h("h3", {}, "چه چیزهایی می‌گیری؟"),
     ["پنل تو همین‌جا داخل تلگرام، با نام کاربری خودت", "ساخت کانفیگ با نام دلخواه، حجم، روز و تعداد دستگاه", "لینک اشتراک و QR برای مشتری", "ربات فروش با برند خودت", "قیمت فروش و سود با خودت",
       tr ? "اگر بعد از تست شارژ کنی، همان پنل با همهٔ کانفیگ‌هایش می‌ماند" : "یک لینک برای همهٔ سرورها"].map((t) => h("div", { class: "gets-r" }, t))));
-  const list = panelSale.packages || [];
+  // A new panel is bought with these; the rest only charge a panel that exists.
+  const every = panelSale.packages || [];
+  const list = every.filter((p) => !p.topup_only);
+  const small = every.filter((p) => p.topup_only).sort((a, b) => a.gb - b.gb)[0];
   const feat = list.length >= 3 ? list[Math.floor(list.length / 2)].id : "";
   // The caps (panellimits.go): this account's panels, and the store's room.
   const capped = panelSale.max && panelSale.owned >= panelSale.max;
@@ -1073,6 +1076,16 @@ function panelView() {
   if (!list.length) return out;
   const gbT = (p) => (p.gb >= 1024 && p.gb % 1024 === 0 ? `${num(p.gb / 1024)} ترابایت` : `${num(p.gb)} گیگ`);
   const per = (p) => (p.gb > 0 ? Math.round(p.price / p.gb) : 0);
+  // What people ask before they buy (the bot's panelFacts): only what holds
+  // for every package on sale is said.
+  const all = (f) => list.every(f);
+  out.push(h("div", { class: "card gets" }, h("h3", {}, "قبل از خرید بدانید"),
+    [all((p) => !p.max_clients) ? "تعداد کاربر نامحدود است؛ فقط حجم حساب می‌شود." : "",
+      "دو نوع پنل دارید: «حجمی» و «مصرفی»؛ موقع خرید انتخاب می‌کنید و بعداً هم قابل تغییر است.",
+      all((p) => p.refund && p.can_delete) ? "سرویسی را که حذف کنید، حجم مصرف‌نشده‌اش به اعتبارتان برمی‌گردد." : "",
+      all((p) => !p.days) ? "اعتبار پنل تاریخ انقضا ندارد." : "",
+      small ? `بعد از خرید، شارژ با بسته‌های کوچک‌تر هم ممکن است (از ${gbT(small)}).` : "هر وقت بخواهید از همین‌جا دوباره شارژ می‌کنید."]
+      .filter(Boolean).map((t) => h("div", { class: "gets-r" }, t))));
   out.push(h("div", { class: "card ptable" }, h("h3", {}, "بسته‌های حجمی"),
     list.map((p) => {
       const off = p.base > p.price;
