@@ -1008,42 +1008,102 @@ function nodeColorOf(nodes) {
 }
 
 // opt.url(days) and opt.title/opt.hint let a connected shop show the same
-// chart for its own clients only (viewTenants).
+// chart for its own clients only (viewTenants). opt.long adds ranges up to
+// all the history kept (400 days), weekly and monthly bars, and a chart of
+// the total with its 7-day average above the per-node one.
 const ntMem = {}; // by address: the figures and hidden nodes last shown
+// chartBuckets groups days into weeks (seven days ending today) or months
+// (Persian calendar months on the Persian panel) for long charts.
+function chartBuckets(dayList, bin) {
+  const fa = lang === "fa";
+  if (bin === "day") return dayList.map((d) => ({ key: d, days: [d], label: dayLabel(d), title: dayLong(d) }));
+  const out = [];
+  if (bin === "week") {
+    for (let i = dayList.length; i > 0; i -= 7) {
+      const ds = dayList.slice(Math.max(0, i - 7), i);
+      out.unshift({ key: ds[0], days: ds, label: dayLabel(ds[0]), title: fa ? `هفتهٔ ${dayLabel(ds[0])} تا ${dayLabel(ds[ds.length - 1])}` : `Week ${dayLabel(ds[0])} – ${dayLabel(ds[ds.length - 1])}` });
+    }
+    return out;
+  }
+  const mf = new Intl.DateTimeFormat(fa ? "fa-IR-u-ca-persian" : "en-GB", { year: "numeric", month: "2-digit" });
+  const ml = new Intl.DateTimeFormat(fa ? "fa-IR-u-ca-persian" : "en-GB", { month: "short" });
+  const mL = new Intl.DateTimeFormat(fa ? "fa-IR-u-ca-persian" : "en-GB", { month: "long" }), yL = new Intl.DateTimeFormat(fa ? "fa-IR-u-ca-persian" : "en-GB", { year: "numeric" });
+  const mt = { format: (dt) => `${mL.format(dt)} ${yL.format(dt).replace(/\s*(ه‍\.ش\.|AP)$/, "")}` };
+  for (const d of dayList) {
+    const dt = new Date(d + "T12:00:00Z"), k = mf.format(dt);
+    if (!out.length || out[out.length - 1].key !== k) out.push({ key: k, days: [], label: ml.format(dt), title: mt.format(dt) });
+    out[out.length - 1].days.push(d);
+  }
+  return out;
+}
+
 function nodeTrafficCard(nodes, opt = {}) {
   const fa = lang === "fa";
   const url = opt.url || ((d) => `/api/v2/admin/nodes/traffic?days=${d}`);
+  const long = !!opt.long, dk = long ? "ntDaysL" : "ntDays", bk = "ntBin";
+  const RANGES = long ? [7, 30, 90, 180, 365, 400] : [7, 14, 30];
+  const autoBin = (d) => (d <= 30 ? "day" : d <= 180 ? "week" : "month");
   const body = h("div", { class: "form" });
-  let days = 14, mode = "stack";
-  try { days = +sessionStorage.getItem("ntDays") || 14; mode = sessionStorage.getItem("ntMode") || "stack"; } catch {}
+  let days = long ? 30 : 14, mode = "stack", bin = "day";
+  try { days = +sessionStorage.getItem(dk) || days; mode = sessionStorage.getItem("ntMode") || "stack"; } catch {}
+  if (!RANGES.includes(days)) days = RANGES[1];
+  bin = long ? autoBin(days) : "day";
+  try { const b = long && sessionStorage.getItem(bk); if (b) bin = b; } catch {}
   const { hidden, seen } = (ntMem[url(0)] ||= { hidden: new Set(), seen: {} });
   let rows = seen[days];
   const color = nodeColorOf(nodes);
   const nameOf = (id) => { const n = nodes.find((x) => x.ID === id); return n ? n.Name || n.ID : `${id} (${fa ? "حذف‌شده" : "removed"})`; };
   const render = () => {
-    const dayList = panelDays(days), today = panelToday();
+    let dayList = panelDays(days);
+    const today = panelToday();
     const by = {};
     for (const r of rows) (by[r.day] ||= {})[r.node_id] = (r.up || 0) + (r.down || 0);
+    // "All": start at the first day with traffic, not 400 empty days.
+    if (days >= 365 && rows.length) { const first = rows.reduce((a, r) => (r.day < a ? r.day : a), today); dayList = dayList.filter((d) => d >= first); }
     const val = (d, id) => (by[d] || {})[id] || 0;
     const tot = {};
     for (const d of dayList) for (const [id, b] of Object.entries(by[d] || {})) tot[id] = (tot[id] || 0) + b;
     const ids = Object.keys(tot).filter((id) => tot[id] > 0).sort((a, b) => tot[b] - tot[a]);
     if (!ids.length) { fill(body, h("p", { class: "muted small" }, fa ? "در این بازه مصرفی ثبت نشده." : "No traffic in this range.")); return; }
+    const bks = chartBuckets(dayList, bin);
+    const bval = (bk, id) => bk.days.reduce((a, d) => a + val(d, id), 0);
+    const part = bks.findIndex((bk) => bk.days.includes(today));
     const sum = ids.reduce((a, id) => a + tot[id], 0);
     const full = dayList.filter((d) => d !== today && by[d]);
     const dayTot = (d) => Object.values(by[d] || {}).reduce((a, b) => a + b, 0);
     const avg = full.length ? full.reduce((a, d) => a + dayTot(d), 0) / full.length : 0;
+    const peak = full.reduce((a, d) => (dayTot(d) > dayTot(a || d) || !a ? d : a), null);
     const kpi = (v, k) => h("div", { class: "ckpi" }, h("b", {}, v), h("span", {}, k));
-    const series = ids.filter((id) => !hidden.has(id)).map((id) => ({ id, name: nameOf(id), color: color(id), values: dayList.map((d) => val(d, id)) }));
+    const series = ids.filter((id) => !hidden.has(id)).map((id) => ({ id, name: nameOf(id), color: color(id), values: bks.map((bk) => bval(bk, id)) }));
     const toggle = (id) => { if (id === "*") hidden.clear(); else if (hidden.has(id)) hidden.delete(id); else hidden.add(id); render(); };
     const top = ids[0], mx = tot[top];
+    const xo = bin === "day" ? {} : { xLabel: (i) => bks[i].label, tipTitle: (i) => bks[i].title };
+    const binWord = { day: fa ? "روزانه" : "daily", week: fa ? "هفتگی" : "weekly", month: fa ? "ماهانه" : "monthly" }[bin];
+    // The total chart: every node together, with the 7-day average.
+    let totalFig = null;
+    if (long) {
+      const tv = bks.map((bk) => bk.days.reduce((a, d) => a + dayTot(d), 0));
+      const over = [];
+      if (bin === "day" && dayList.length >= 10) {
+        over.push({ name: "ma", color: "var(--ember)", values: dayList.map((_, i) => { if (i < 6) return null; const w = dayList.slice(i - 6, i + 1).filter((d) => d !== today); return w.length ? w.reduce((a, d) => a + dayTot(d), 0) / w.length : null; }) });
+      }
+      const bAvg = bin === "day" ? avg : 0;
+      totalFig = h("div", { class: "form" },
+        h("div", { class: "row small dleg" }, h("span", { class: "legend-item" }, h("i", { class: "sw ion" }), fa ? `مصرف کل ${binWord}` : `Total, ${binWord}`),
+          over.length ? h("span", { class: "legend-item" }, h("i", { class: "ln ma" }), fa ? "میانگین ۷ روزه" : "7-day average") : null,
+          peak ? h("span", { class: "legend-item muted" }, "🔥 ", fa ? `پرمصرف‌ترین روز: ${dayLong(peak)} · ${bytes(dayTot(peak))}` : `Busiest day: ${dayLong(peak)} · ${bytes(dayTot(peak))}`) : null),
+        chartKit({ xs: bks.map((bk) => bk.key), series: [{ id: "t", name: fa ? "مصرف کل" : "Total", color: "var(--ion)", values: tv }], mode: "stack", partial: part, height: 230, label: fa ? "مصرف کل" : "Total traffic",
+          overlay: over, ref: bAvg ? { value: bAvg, label: `${fa ? "میانگین" : "avg"} ${bytes(bAvg)}` } : null, totals: bks.length <= 16 ? (v) => bytes(v) : null, ...xo }));
+    }
     fill(body,
       h("div", { class: "ckpis" },
-        kpi(bytes(sum), fa ? `مجموع ${fmtNum(days)} روز` : `${days} days in all`),
+        kpi(bytes(sum), days >= 365 ? (fa ? `مجموع از ${dayLabel(dayList[0], true)}` : `Total since ${dayList[0]}`) : fa ? `مجموع ${fmtNum(days)} روز` : `${days} days in all`),
         kpi(bytes(avg), fa ? "میانگین هر روز کامل" : "Average full day"),
         kpi(bytes(dayTot(today)), fa ? "امروز تا الان" : "Today so far"),
-        kpi(nameOf(top), fa ? `پرمصرف‌ترین · ${fmtNum(Math.round((tot[top] / sum) * 100))}%` : `Busiest · ${Math.round((tot[top] / sum) * 100)}%`)),
-      series.length ? chartKit({ xs: dayList, series, mode, partial: dayList.indexOf(today), height: 290, label: s3("ntTitle") })
+        kpi(nameOf(top), fa ? `پرمصرف‌ترین نود · ${fmtNum(Math.round((tot[top] / sum) * 100))}%` : `Busiest node · ${Math.round((tot[top] / sum) * 100)}%`)),
+      totalFig,
+      long ? h("h3", { class: "csub" }, fa ? `هر نود · ${binWord}` : `Per node · ${binWord}`) : null,
+      series.length ? chartKit({ xs: bks.map((bk) => bk.key), series, mode, partial: part, height: 290, label: s3("ntTitle"), total: true, ...xo })
         : h("p", { class: "muted small" }, fa ? "همهٔ نودها پنهان‌اند." : "Every node is hidden."),
       chartLegend(ids.map((id) => ({ id, name: nameOf(id), color: color(id), value: bytes(tot[id]) })), toggle, hidden),
       h("div", { class: "ctable-wrap" }, h("table", { class: "ctable" },
@@ -1078,10 +1138,19 @@ function nodeTrafficCard(nodes, opt = {}) {
     return box;
   };
   const modes = seg([["stack", fa ? "انباشته" : "Stacked"], ["lines", fa ? "خطی" : "Lines"], ["share", fa ? "سهم ٪" : "Share %"]], mode, (v) => { mode = v; try { sessionStorage.setItem("ntMode", v); } catch {} render(); });
-  const ranges = seg([7, 14, 30].map((n) => [n, s3("ntDays", { n: fmtNum(n) })]), days, (v) => { days = v; try { sessionStorage.setItem("ntDays", v); } catch {} load(); });
+  const rangeName = (n) => n === 400 ? (fa ? "همه" : "All") : n === 365 ? (fa ? "یک سال" : "1 year") : s3("ntDays", { n: fmtNum(n) });
+  const binBox = h("span", {});
+  const bins = () => fill(binBox, seg([["day", fa ? "روزانه" : "Daily"], ["week", fa ? "هفتگی" : "Weekly"], ["month", fa ? "ماهانه" : "Monthly"]], bin, (v) => { bin = v; try { sessionStorage.setItem(bk, v); } catch {} render(); }));
+  const ranges = seg(RANGES.map((n) => [n, rangeName(n)]), days, (v) => {
+    days = v; try { sessionStorage.setItem(dk, v); } catch {}
+    if (long) { bin = autoBin(v); try { sessionStorage.removeItem(bk); } catch {} bins(); }
+    load();
+  });
+  if (long) bins();
   load();
   return h("div", { class: "card form" },
     h("div", { class: "row" }, h("h2", {}, opt.title || s3("ntTitle")), h("span", { class: "spacer" }), modes, ranges),
+    long ? h("div", { class: "row" }, h("span", { class: "spacer" }), binBox) : null,
     opt.top || null,
     h("p", { class: "small muted" }, opt.hint ? opt.hint : fa ? "مجموع مصرف کاربرها روی هر نود در هر روز. موس یا انگشت را روی هر روز ببرید تا عدد هر نود را ببینید؛ با زدن نام هر نود آن را پنهان کنید." : "Client traffic summed per node and day. Point or tap at a day for each node's figure; tap a name to hide or show it."),
     body);
@@ -7270,24 +7339,87 @@ function resKeysCard(path, title) {
 
 // Connected shops: outside sales sites that keep their customers here. The
 // owner sees a summary per shop; details only where the shop allows it.
-// tenantTrafficCard: the node chart for one connected shop's clients, with a
-// chip per shop when there is more than one.
+// tenantTrafficCard: a connected shop's headline figures (all of its
+// history, this month against the last, today, its clients) and the node
+// chart for its clients, with a chip per shop and one for all shops together.
+function tenantStatsCard(x) {
+  const fa = lang === "fa";
+  const box = h("div", { class: "ckpis tstats" }, h("p", { class: "muted small" }, "…"));
+  api("GET", `/api/v2/admin/tenants/${encodeURIComponent(x.id)}/stats`).then((st) => {
+    const mName = (m) => { const [y, mo] = (m || "").split("-").map(Number); if (!y || !mo) return m || ""; return fa ? `${["فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور", "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند"][mo - 1]} ${new Intl.NumberFormat("fa-IR", { useGrouping: false }).format(y)}` : `${y}/${String(mo).padStart(2, "0")}`; };
+    const pct = st.prev_so_far ? Math.round(((st.month - st.prev_so_far) / st.prev_so_far) * 100) : null;
+    const chg = pct == null ? null : h("span", { class: `chg ${pct >= 0 ? "up" : "down"}`, dir: "ltr" }, `${pct > 0 ? "+" : pct < 0 ? "−" : ""}${fmtNum(Math.abs(pct))}%`);
+    const kpi = (v, k, extra, cls) => h("div", { class: `ckpi${cls ? " " + cls : ""}` }, h("b", {}, v, extra || null), h("span", {}, k));
+    fill(box,
+      kpi(bytes(st.total), st.first_day ? (fa ? `مصرف کل از ${dayLabel(st.first_day, true)}` : `All traffic since ${st.first_day}`) : (fa ? "مصرف کل" : "All traffic"), null, "hero"),
+      kpi(bytes(st.month), fa ? `${mName(st.month_label)} تا امروز${pct != null ? "، در برابر همین روزهای ماه قبل" : ""}` : `${mName(st.month_label)} so far${pct != null ? ", against the same days last month" : ""}`, chg),
+      kpi(bytes(st.prev_month), fa ? `کل ${mName(st.prev_label)}` : `All of ${mName(st.prev_label)}`),
+      kpi(bytes(st.avg30), fa ? "میانگین روزانه، ۳۰ روز اخیر" : "Daily average, last 30 days"),
+      kpi(bytes(st.today), fa ? "امروز تا الان" : "Today so far"),
+      kpi(st.peak_day ? bytes(st.peak_bytes) : "—", st.peak_day ? (fa ? `رکورد روزانه · ${dayLong(st.peak_day)}` : `Busiest day · ${dayLong(st.peak_day)}`) : (fa ? "رکورد روزانه" : "Busiest day")),
+      kpi(`${fmtNum(st.active30)} / ${fmtNum(st.clients)}`, fa ? "کاربر فعال در ۳۰ روز / همهٔ کاربرها" : "Active in 30 days / all clients"));
+  }).catch((e) => fill(box, h("p", { class: "error small" }, e.message)));
+  return box;
+}
+
+// allShopsCard: every connected shop's traffic side by side.
+function allShopsCard(list) {
+  const fa = lang === "fa";
+  const body = h("div", { class: "form" });
+  let days = 30;
+  try { days = +sessionStorage.getItem("asDays") || 30; } catch {}
+  const pal = ["var(--ion)", "var(--violet, #b36cff)", "var(--ember)", "var(--sky)", "var(--good)", "#f5c542", "#ff6fae", "#5ad1e6"];
+  const nameOf = (id) => (list.find((x) => x.id === id) || {}).name || id;
+  const load = async () => {
+    const d = days;
+    const rows = await api("GET", `/api/v2/admin/tenant-traffic?days=${d}`).catch(() => []);
+    if (d !== days) return;
+    let dayList = panelDays(d);
+    if (d >= 365 && rows.length) { const first = rows.reduce((a, r) => (r.day < a ? r.day : a), panelToday()); dayList = dayList.filter((x) => x >= first); }
+    const bin = d <= 30 ? "day" : d <= 180 ? "week" : "month";
+    const bks = chartBuckets(dayList, bin), by = {};
+    for (const r of rows) (by[r.tenant] ||= {})[r.day] = r.bytes;
+    const ids = list.map((x) => x.id).filter((id) => by[id]);
+    if (!ids.length) { fill(body, h("p", { class: "muted small" }, fa ? "در این بازه مصرفی ثبت نشده." : "No traffic in this range.")); return; }
+    const tot = (id) => dayList.reduce((a, x) => a + ((by[id] || {})[x] || 0), 0);
+    ids.sort((a, b) => tot(b) - tot(a));
+    const series = ids.map((id, i) => ({ id, name: nameOf(id), color: pal[i % pal.length], values: bks.map((bk) => bk.days.reduce((a, x) => a + ((by[id] || {})[x] || 0), 0)) }));
+    const all = ids.reduce((a, id) => a + tot(id), 0);
+    fill(body,
+      chartKit({ xs: bks.map((bk) => bk.key), series, mode: "stack", partial: bks.findIndex((bk) => bk.days.includes(panelToday())), height: 280, total: true, label: fa ? "همهٔ فروشگاه‌ها" : "All shops",
+        ...(bin === "day" ? {} : { xLabel: (i) => bks[i].label, tipTitle: (i) => bks[i].title }) }),
+      chartLegend(series.map((s) => ({ id: s.id, name: s.name, color: s.color, value: `${bytes(tot(s.id))} · ${fmtNum(Math.round((tot(s.id) / all) * 100))}%` }))));
+  };
+  const seg = h("div", { class: "row cseg" });
+  for (const n of [7, 30, 90, 180, 365, 400]) seg.append(h("button", { type: "button", class: n === days ? "chip on" : "chip", onclick: (e) => {
+    seg.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b === e.currentTarget));
+    days = n; try { sessionStorage.setItem("asDays", n); } catch {} load();
+  } }, n === 400 ? (fa ? "همه" : "All") : n === 365 ? (fa ? "یک سال" : "1 year") : s3("ntDays", { n: fmtNum(n) })));
+  load();
+  return h("div", { class: "card form" }, h("div", { class: "row" }, h("h2", {}, fa ? "مصرف همهٔ فروشگاه‌ها" : "All shops' traffic"), h("span", { class: "spacer" }), seg), body);
+}
+
 function tenantTrafficCard(list, nodes) {
   const fa = lang === "fa";
   const box = h("div", {});
   let cur = list[0].id;
-  try { const k = sessionStorage.getItem("ttShop"); if (list.some((x) => x.id === k)) cur = k; } catch {}
+  try { const k = sessionStorage.getItem("ttShop"); if (k === "*" && list.length > 1 || list.some((x) => x.id === k)) cur = k; } catch {}
   const draw = () => {
+    const pick = (id) => { cur = id; try { sessionStorage.setItem("ttShop", cur); } catch {} draw(); };
+    const chips = list.length > 1 ? h("div", { class: "row cseg" },
+      h("button", { type: "button", class: cur === "*" ? "chip on" : "chip", "aria-pressed": String(cur === "*"), onclick: () => pick("*") }, fa ? "همهٔ فروشگاه‌ها" : "All shops"),
+      list.map((y) => h("button", { type: "button", class: y.id === cur ? "chip on" : "chip", "aria-pressed": String(y.id === cur), onclick: () => pick(y.id) }, y.name || y.id))) : null;
+    if (cur === "*") { fill(box, chips, allShopsCard(list)); return; }
     const x = list.find((y) => y.id === cur) || list[0];
-    const chips = list.length > 1 ? h("div", { class: "row cseg" }, list.map((y) => h("button", { type: "button", class: y.id === cur ? "chip on" : "chip", "aria-pressed": String(y.id === cur),
-      onclick: () => { cur = y.id; try { sessionStorage.setItem("ttShop", cur); } catch {} draw(); } }, y.name || y.id))) : null;
-    fill(box, nodeTrafficCard(nodes, {
-      url: (d) => `/api/v2/admin/tenants/${encodeURIComponent(x.id)}/traffic?days=${d}`,
-      title: fa ? `ترافیک هر نود · ${x.name || x.id}` : `Traffic per node · ${x.name || x.id}`,
-      top: chips,
-      hint: fa ? "مصرف کاربرهای همین فروشگاه روی هر نود در هر روز (کاربر حذف‌شده و مصرفی که سایت از پنل قبلی آورده حساب نمی‌شود). موس یا انگشت را روی هر روز ببرید؛ با زدن نام هر نود آن را پنهان کنید."
-        : "This shop's clients' traffic per node and day (deleted clients and use brought from an earlier panel are not counted). Point or tap at a day; tap a name to hide or show it.",
-    }));
+    fill(box, chips,
+      h("div", { class: "card form" }, h("h2", {}, fa ? `مصرف کلی · ${x.name || x.id}` : `Overall traffic · ${x.name || x.id}`), tenantStatsCard(x)),
+      nodeTrafficCard(nodes, {
+        url: (d) => `/api/v2/admin/tenants/${encodeURIComponent(x.id)}/traffic?days=${d}`,
+        long: true,
+        title: fa ? `نمودار مصرف · ${x.name || x.id}` : `Traffic · ${x.name || x.id}`,
+        hint: fa ? "مصرف کاربرهای همین فروشگاه (کاربر حذف‌شده هم حساب است؛ مصرفی که سایت از پنل قبلی آورده نه). بازهٔ طولانی‌تر هفتگی یا ماهانه جمع می‌شود. موس یا انگشت را روی هر ستون ببرید؛ با زدن نام هر نود آن را پنهان کنید."
+          : "This shop's clients' traffic (deleted clients count, use brought from an earlier panel does not). Longer ranges are summed by week or month. Point or tap at a bar; tap a name to hide or show it.",
+      }));
   };
   draw();
   return box;

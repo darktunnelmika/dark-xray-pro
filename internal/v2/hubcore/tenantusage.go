@@ -187,3 +187,104 @@ func (s *Store) TenantDailyUsage(ctx context.Context, tenant string, n int) ([]S
 	}
 	return out, rows.Err()
 }
+
+// ShopStats are a connected shop's headline traffic figures: all of its
+// history, this Persian calendar month against the one before (to the same
+// point), today, the average full day of the last 30 and its clients.
+type ShopStats struct {
+	Total      int64  `json:"total"`
+	Month      int64  `json:"month"`       // this Persian month so far
+	PrevMonth  int64  `json:"prev_month"`  // the whole month before
+	PrevSoFar  int64  `json:"prev_so_far"` // the month before, to the same day
+	Today      int64  `json:"today"`       // today so far
+	Avg30      int64  `json:"avg30"`       // average full day of the last 30
+	PeakDay    string `json:"peak_day"`    // the busiest day there is
+	PeakBytes  int64  `json:"peak_bytes"`
+	FirstDay   string `json:"first_day"`   // the first day with traffic
+	Clients    int    `json:"clients"`     // clients it has now
+	Active30   int    `json:"active30"`    // clients with traffic in the last 30 days
+	MonthLabel string `json:"month_label"` // "1405-10"
+	PrevLabel  string `json:"prev_label"`
+}
+
+func (s *Store) TenantStats(ctx context.Context, tenant string) (ShopStats, error) {
+	var st ShopStats
+	if _, err := s.TenantByID(ctx, tenant); err != nil {
+		return st, err
+	}
+	lo, hi := tenantEmailRange(tenant)
+	now := s.now()
+	today := panelDay(now)
+	st.MonthLabel = jMonthOf(now.Unix())
+	st.PrevLabel = jMonthShift(st.MonthLabel, -1)
+	from, _, err := jMonthRange(st.MonthLabel)
+	if err != nil {
+		return st, err
+	}
+	pfrom, pto, err := jMonthRange(st.PrevLabel)
+	if err != nil {
+		return st, err
+	}
+	mDay, pDay, pEnd := panelDayUnix(from), panelDayUnix(pfrom), panelDayUnix(pto)
+	pSame := panelDayUnix(min(pfrom+(now.Unix()-from), pto-1))
+	d30 := panelDay(panelTime(now).AddDate(0, 0, -30))
+	var full30, days30 int64
+	err = s.ro.QueryRowContext(ctx, `SELECT COALESCE(SUM(b),0),
+ COALESCE(SUM(CASE WHEN day>=? THEN b END),0),
+ COALESCE(SUM(CASE WHEN day>=? AND day<? THEN b END),0),
+ COALESCE(SUM(CASE WHEN day>=? AND day<=? THEN b END),0),
+ COALESCE(SUM(CASE WHEN day=? THEN b END),0),
+ COALESCE(SUM(CASE WHEN day>=? AND day<? THEN b END),0),
+ COUNT(CASE WHEN day>=? AND day<? AND b>0 THEN 1 END),
+ COALESCE(MIN(day),'')
+FROM (SELECT day, SUM(up+down) b FROM usage_daily WHERE email>=? AND email<? GROUP BY day)`,
+		mDay, pDay, pEnd, pDay, pSame, today, d30, today, d30, today, lo, hi).
+		Scan(&st.Total, &st.Month, &st.PrevMonth, &st.PrevSoFar, &st.Today, &full30, &days30, &st.FirstDay)
+	if err != nil {
+		return st, err
+	}
+	if days30 > 0 {
+		st.Avg30 = full30 / days30
+	}
+	_ = s.ro.QueryRowContext(ctx, `SELECT day, SUM(up+down) b FROM usage_daily WHERE email>=? AND email<? GROUP BY day ORDER BY b DESC LIMIT 1`, lo, hi).Scan(&st.PeakDay, &st.PeakBytes)
+	_ = s.ro.QueryRowContext(ctx, `SELECT COUNT(*) FROM clients WHERE email>=? AND email<?`, lo, hi).Scan(&st.Clients)
+	_ = s.ro.QueryRowContext(ctx, `SELECT COUNT(DISTINCT email) FROM usage_daily WHERE email>=? AND email<? AND day>=? AND up+down>0`, lo, hi, d30).Scan(&st.Active30)
+	return st, nil
+}
+
+// ShopDay is one shop's traffic on one day, for the chart of all shops.
+type ShopDay struct {
+	Day    string `json:"day"`
+	Tenant string `json:"tenant"`
+	Bytes  int64  `json:"bytes"`
+}
+
+// AllShopsTraffic is every connected shop's daily traffic over days (1–400).
+func (s *Store) AllShopsTraffic(ctx context.Context, days int) ([]ShopDay, error) {
+	if days <= 0 || days > 400 {
+		days = 30
+	}
+	cut := panelDay(panelTime(s.now()).AddDate(0, 0, -days+1))
+	list, err := s.Tenants(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := []ShopDay{}
+	for _, t := range list {
+		lo, hi := tenantEmailRange(t.ID)
+		rows, err := s.ro.QueryContext(ctx, `SELECT day, SUM(up+down) FROM usage_daily WHERE email>=? AND email<? AND day>=? GROUP BY day ORDER BY day`, lo, hi, cut)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			d := ShopDay{Tenant: t.ID}
+			if err := rows.Scan(&d.Day, &d.Bytes); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			out = append(out, d)
+		}
+		rows.Close()
+	}
+	return out, nil
+}

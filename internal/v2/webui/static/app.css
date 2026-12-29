@@ -1708,3 +1708,18 @@ fieldset.scopes legend { padding: 0 4px; font-size: 13px; }
 .tp-uses .off { text-decoration: line-through; opacity: .7; }
 a.tun-title { color: inherit; text-decoration: none; }
 a.tun-title:hover { color: var(--ion); }
+
+/* Connected shops: headline figures and the longer charts */
+.sw.ion { background: var(--ion); }
+.dleg .ln.ma { border-color: var(--ember); border-block-start-style: solid; }
+.csub { margin: 6px 0 0; font-size: 14px; font-weight: 600; color: var(--muted); }
+.tstats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.tstats .ckpi.hero { grid-column: 1 / -1; padding: 12px 16px; background: linear-gradient(120deg, color-mix(in oklab, var(--ion) 16%, var(--surface-2)), color-mix(in oklab, var(--violet, #b36cff) 12%, var(--surface-2))); border-color: color-mix(in oklab, var(--ion) 35%, var(--glass-line)); }
+.tstats .ckpi.hero b { font-size: 26px; }
+@media (max-width: 700px) { .tstats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (prefers-reduced-motion: no-preference) {
+  .cfig .c-bar { transform-box: fill-box; transform-origin: bottom; animation: cgrow .45s cubic-bezier(.2, .8, .2, 1) both; }
+  .cfig .c-line:not(.dash) { stroke-dasharray: 4000; animation: cdraw .9s ease-out both; }
+  @keyframes cgrow { from { transform: scaleY(0); } }
+  @keyframes cdraw { from { stroke-dashoffset: 4000; } to { stroke-dashoffset: 0; } }
+}

@@ -528,3 +528,38 @@ func TestTenantDailyUsageKeepsDeletedClients(t *testing.T) {
 		t.Fatalf("not read again after its age: %+v", got)
 	}
 }
+
+func TestTenantStatsAndAllShops(t *testing.T) {
+	s, ctx := tenantStore(t)
+	day := panelDay(s.now())
+	d5 := panelDay(panelTime(s.now()).AddDate(0, 0, -5))
+	d200 := panelDay(panelTime(s.now()).AddDate(0, 0, -200))
+	_, _ = s.db.Exec(`INSERT INTO usage_daily(email,node_id,day,up,down) VALUES('tish+u1','de-1',?,100,400),('tish+u1','nl-1',?,0,50),('tish+u1','de-1',?,1000,1000),('tish+u1','de-1',?,7,3),('alice','de-1',?,7,7)`, day, day, d5, d200, day)
+	st, err := s.TenantStats(ctx, "tish")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Total != 2560 || st.Today != 550 || st.FirstDay != d200 || st.PeakDay != d5 || st.PeakBytes != 2000 || st.Active30 != 1 || st.Avg30 != 2000 || st.Clients != 1 {
+		t.Fatalf("stats %+v", st)
+	}
+	if st.Month+st.PrevMonth > st.Total || st.MonthLabel == "" || st.PrevLabel == st.MonthLabel {
+		t.Fatalf("months %+v", st)
+	}
+	if _, err := s.TenantStats(ctx, "nope"); err == nil {
+		t.Fatal("unknown shop")
+	}
+	all, err := s.AllShopsTraffic(ctx, 400)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sum int64
+	for _, d := range all {
+		if d.Tenant != "tish" {
+			t.Fatalf("other shop %+v", d)
+		}
+		sum += d.Bytes
+	}
+	if sum != 2560 || len(all) != 3 {
+		t.Fatalf("all shops %+v", all)
+	}
+}

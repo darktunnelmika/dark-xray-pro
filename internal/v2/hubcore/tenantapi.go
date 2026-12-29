@@ -285,6 +285,15 @@ func tenantAdminRoutes(s *Store, mux *docMux, guard func(http.HandlerFunc) http.
 		list, err := s.TenantNodeTraffic(r.Context(), r.PathValue("id"), days)
 		reply(w, list, err)
 	}))
+	mux.HandleFunc("GET "+p+"/{id}/stats", guard(func(w http.ResponseWriter, r *http.Request) {
+		st, err := s.TenantStats(r.Context(), r.PathValue("id"))
+		reply(w, st, err)
+	}))
+	mux.HandleFunc("GET /api/v2/admin/tenant-traffic", guard(func(w http.ResponseWriter, r *http.Request) {
+		days, _ := strconv.Atoi(r.URL.Query().Get("days"))
+		list, err := s.AllShopsTraffic(r.Context(), days)
+		reply(w, list, err)
+	}))
 	mux.HandleFunc("GET "+p+"/{id}/keys", guard(func(w http.ResponseWriter, r *http.Request) {
 		list, err := s.TenantKeys(r.Context(), r.PathValue("id"))
 		reply(w, list, err)
