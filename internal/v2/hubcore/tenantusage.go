@@ -207,12 +207,60 @@ type ShopStats struct {
 	PrevLabel  string `json:"prev_label"`
 }
 
+// shopDays is every day of a shop's traffic the hub keeps, shared for
+// tenantUsageAge: it reads every usage row of the shop (some seconds for a
+// shop of 20,000 clients), and only today's figure moves.
+func (s *Store) shopDays(ctx context.Context, tenant string) ([]ShopUsageDay, error) {
+	v, err := s.cachedSlow(ctx, "shop-days/"+tenant, tenantUsageAge, func(ctx context.Context) (any, error) {
+		lo, hi := tenantEmailRange(tenant)
+		rows, err := s.ro.QueryContext(ctx, `SELECT day,SUM(up+down) FROM usage_daily WHERE email>=? AND email<? GROUP BY day ORDER BY day`, lo, hi)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		out := []ShopUsageDay{}
+		for rows.Next() {
+			var d ShopUsageDay
+			if err := rows.Scan(&d.Day, &d.Bytes); err != nil {
+				return nil, err
+			}
+			out = append(out, d)
+		}
+		return out, rows.Err()
+	})
+	if err != nil {
+		return nil, err
+	}
+	return v.([]ShopUsageDay), nil
+}
+
+// tenantNodeTrafficShared is TenantNodeTraffic, worked out once for all who
+// ask within tenantUsageAge.
+func (s *Store) tenantNodeTrafficShared(ctx context.Context, tenant string, days int) ([]NodeDay, error) {
+	if days <= 0 || days > 400 {
+		days = 30
+	}
+	if _, err := s.TenantByID(ctx, tenant); err != nil {
+		return nil, err
+	}
+	v, err := s.cachedSlow(ctx, "shop-nodes/"+tenant+"/"+strconv.Itoa(days), tenantUsageAge, func(ctx context.Context) (any, error) {
+		return s.TenantNodeTraffic(ctx, tenant, days)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return v.([]NodeDay), nil
+}
+
 func (s *Store) TenantStats(ctx context.Context, tenant string) (ShopStats, error) {
 	var st ShopStats
 	if _, err := s.TenantByID(ctx, tenant); err != nil {
 		return st, err
 	}
-	lo, hi := tenantEmailRange(tenant)
+	list, err := s.shopDays(ctx, tenant)
+	if err != nil {
+		return st, err
+	}
 	now := s.now()
 	today := panelDay(now)
 	st.MonthLabel = jMonthOf(now.Unix())
@@ -229,26 +277,43 @@ func (s *Store) TenantStats(ctx context.Context, tenant string) (ShopStats, erro
 	pSame := panelDayUnix(min(pfrom+(now.Unix()-from), pto-1))
 	d30 := panelDay(panelTime(now).AddDate(0, 0, -30))
 	var full30, days30 int64
-	err = s.ro.QueryRowContext(ctx, `SELECT COALESCE(SUM(b),0),
- COALESCE(SUM(CASE WHEN day>=? THEN b END),0),
- COALESCE(SUM(CASE WHEN day>=? AND day<? THEN b END),0),
- COALESCE(SUM(CASE WHEN day>=? AND day<=? THEN b END),0),
- COALESCE(SUM(CASE WHEN day=? THEN b END),0),
- COALESCE(SUM(CASE WHEN day>=? AND day<? THEN b END),0),
- COUNT(CASE WHEN day>=? AND day<? AND b>0 THEN 1 END),
- COALESCE(MIN(day),'')
-FROM (SELECT day, SUM(up+down) b FROM usage_daily WHERE email>=? AND email<? GROUP BY day)`,
-		mDay, pDay, pEnd, pDay, pSame, today, d30, today, d30, today, lo, hi).
-		Scan(&st.Total, &st.Month, &st.PrevMonth, &st.PrevSoFar, &st.Today, &full30, &days30, &st.FirstDay)
-	if err != nil {
-		return st, err
+	for _, d := range list {
+		if d.Bytes <= 0 {
+			continue
+		}
+		if st.FirstDay == "" {
+			st.FirstDay = d.Day
+		}
+		st.Total += d.Bytes
+		switch {
+		case d.Day >= mDay:
+			st.Month += d.Bytes
+		case d.Day >= pDay && d.Day < pEnd:
+			st.PrevMonth += d.Bytes
+			if d.Day <= pSame {
+				st.PrevSoFar += d.Bytes
+			}
+		}
+		if d.Day == today {
+			st.Today += d.Bytes
+		} else if d.Day >= d30 {
+			full30 += d.Bytes
+			days30++
+		}
+		if d.Bytes > st.PeakBytes && d.Day != today {
+			st.PeakDay, st.PeakBytes = d.Day, d.Bytes
+		}
 	}
 	if days30 > 0 {
 		st.Avg30 = full30 / days30
 	}
-	_ = s.ro.QueryRowContext(ctx, `SELECT day, SUM(up+down) b FROM usage_daily WHERE email>=? AND email<? GROUP BY day ORDER BY b DESC LIMIT 1`, lo, hi).Scan(&st.PeakDay, &st.PeakBytes)
-	_ = s.ro.QueryRowContext(ctx, `SELECT COUNT(*) FROM clients WHERE email>=? AND email<?`, lo, hi).Scan(&st.Clients)
-	_ = s.ro.QueryRowContext(ctx, `SELECT COUNT(DISTINCT email) FROM usage_daily WHERE email>=? AND email<? AND day>=? AND up+down>0`, lo, hi, d30).Scan(&st.Active30)
+	// A month before the shop's first day is no measure to compare with.
+	if st.FirstDay == "" || st.FirstDay > pDay {
+		st.PrevSoFar = 0
+	}
+	lo, hi := tenantEmailRange(tenant)
+	_ = s.ro.QueryRowContext(ctx, `SELECT COUNT(*), COUNT(CASE WHEN cu.last_seen_unix>=? THEN 1 END) FROM clients c LEFT JOIN client_usage cu ON cu.email=c.email WHERE c.email>=? AND c.email<?`,
+		now.Add(-30*24*time.Hour).Unix(), lo, hi).Scan(&st.Clients, &st.Active30)
 	return st, nil
 }
 
@@ -265,26 +330,29 @@ func (s *Store) AllShopsTraffic(ctx context.Context, days int) ([]ShopDay, error
 		days = 30
 	}
 	cut := panelDay(panelTime(s.now()).AddDate(0, 0, -days+1))
-	list, err := s.Tenants(ctx)
+	rows, err := s.ro.QueryContext(ctx, `SELECT id FROM tenants ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if rows.Scan(&id) == nil {
+			ids = append(ids, id)
+		}
+	}
+	rows.Close()
 	out := []ShopDay{}
-	for _, t := range list {
-		lo, hi := tenantEmailRange(t.ID)
-		rows, err := s.ro.QueryContext(ctx, `SELECT day, SUM(up+down) FROM usage_daily WHERE email>=? AND email<? AND day>=? GROUP BY day ORDER BY day`, lo, hi, cut)
+	for _, id := range ids {
+		list, err := s.shopDays(ctx, id)
 		if err != nil {
 			return nil, err
 		}
-		for rows.Next() {
-			d := ShopDay{Tenant: t.ID}
-			if err := rows.Scan(&d.Day, &d.Bytes); err != nil {
-				rows.Close()
-				return nil, err
+		for _, d := range list {
+			if d.Day >= cut {
+				out = append(out, ShopDay{Day: d.Day, Tenant: id, Bytes: d.Bytes})
 			}
-			out = append(out, d)
 		}
-		rows.Close()
 	}
 	return out, nil
 }

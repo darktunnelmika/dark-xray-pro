@@ -535,6 +535,7 @@ func TestTenantStatsAndAllShops(t *testing.T) {
 	d5 := panelDay(panelTime(s.now()).AddDate(0, 0, -5))
 	d200 := panelDay(panelTime(s.now()).AddDate(0, 0, -200))
 	_, _ = s.db.Exec(`INSERT INTO usage_daily(email,node_id,day,up,down) VALUES('tish+u1','de-1',?,100,400),('tish+u1','nl-1',?,0,50),('tish+u1','de-1',?,1000,1000),('tish+u1','de-1',?,7,3),('alice','de-1',?,7,7)`, day, day, d5, d200, day)
+	_, _ = s.db.Exec(`INSERT OR REPLACE INTO client_usage(email,up,down,first_seen_unix,last_seen_unix) VALUES('tish+u1',0,0,?,?)`, s.now().Unix(), s.now().Unix())
 	st, err := s.TenantStats(ctx, "tish")
 	if err != nil {
 		t.Fatal(err)
