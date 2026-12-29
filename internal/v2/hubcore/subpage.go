@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"time"
 
 	qrcode "github.com/skip2/go-qrcode"
 )
@@ -45,6 +46,8 @@ type pageData struct {
 	Lang, Dir, Title, Email, Status, StatusClass string
 	Used, Total, Left, ExpiresText, DaysText     string
 	DaysUnit                                     string
+	ExpClass                                     string // "", "warn" (3 days or less) or "bad" (ended)
+	Seen, SeenClass                              string // last connection: "Online", "5 min ago", "Not connected yet"
 	Percent                                      int
 	SubURL                                       string
 	Links                                        []pageLink
@@ -66,10 +69,10 @@ type pageLink struct {
 }
 
 var pageText = map[string]map[string]string{
-	"fa": {"bot": "اتصال به ربات تلگرام", "botsub": "هشدار پایان حجم و زمان، تمدید و پشتیبانی", "qr": "QR", "rec": "پیشنهادی برای دستگاه شما", "other": "برنامه‌های دیگر", "usage": "مصرف", "hide": "بستن", "used": "مصرف‌شده", "left": "باقی‌مانده", "expires": "انقضا", "days": "روز مانده", "dayunit": "روز", "noexp": "بدون انقضا", "notstarted": "از اولین اتصال شروع می‌شود",
+	"fa": {"bot": "اتصال به ربات تلگرام", "botsub": "هشدار پایان حجم و زمان، تمدید و پشتیبانی", "qr": "QR", "rec": "پیشنهادی برای دستگاه شما", "other": "برنامه‌های دیگر", "usage": "مصرف", "hide": "بستن", "used": "مصرف‌شده", "left": "باقی‌مانده", "expires": "انقضا", "days": "روز مانده", "dayunit": "روز", "noexp": "بدون انقضا", "notstarted": "از اولین اتصال شروع می‌شود", "hours": "ساعت مانده", "at": "ساعت", "seen": "آخرین اتصال", "online": "آنلاین", "never": "هنوز وصل نشده", "justnow": "همین الان", "minago": "دقیقه پیش", "hourago": "ساعت پیش", "dayago": "روز پیش",
 		"active": "فعال", "ended": "تمام‌شده", "disabled": "غیرفعال", "sub": "لینک اشتراک", "copy": "کپی", "copied": "کپی شد", "add": "افزودن به برنامه",
 		"configs": "کانفیگ‌ها", "support": "پشتیبانی", "seller": "پیام به فروشنده", "sellersub": "خرید، تمدید و پشتیبانی", "scan": "این کد را با برنامهٔ VPN اسکن کنید", "of": "از", "unlimited": "نامحدود"},
-	"en": {"bot": "Connect the Telegram bot", "botsub": "Alerts before it runs out, renewal and support", "qr": "QR", "rec": "Suggested for your device", "other": "Other apps", "usage": "Usage", "hide": "Close", "used": "Used", "left": "Remaining", "expires": "Expires", "days": "days left", "dayunit": "days", "noexp": "No expiry", "notstarted": "Starts at first connection",
+	"en": {"bot": "Connect the Telegram bot", "botsub": "Alerts before it runs out, renewal and support", "qr": "QR", "rec": "Suggested for your device", "other": "Other apps", "usage": "Usage", "hide": "Close", "used": "Used", "left": "Remaining", "expires": "Expires", "days": "days left", "dayunit": "days", "noexp": "No expiry", "notstarted": "Starts at first connection", "hours": "hours left", "at": "at", "seen": "Last connection", "online": "Online", "never": "Not connected yet", "justnow": "just now", "minago": "min ago", "hourago": "hours ago", "dayago": "days ago",
 		"active": "Active", "ended": "Ended", "disabled": "Disabled", "sub": "Subscription link", "copy": "Copy", "copied": "Copied", "add": "Add to an app",
 		"configs": "Configs", "support": "Support", "seller": "Message the seller", "sellersub": "Buy, renew and support", "scan": "Scan this code with your VPN app", "of": "of", "unlimited": "Unlimited"},
 }
@@ -77,9 +80,10 @@ var pageText = map[string]map[string]string{
 func (s *Store) subPageData(ctx context.Context, email, subURL, lang string) (pageData, error) {
 	var c Client
 	var u Usage
-	err := s.ro.QueryRowContext(ctx, `SELECT c.email,c.enabled,c.volume_bytes,c.expires_unix,c.duration_seconds,COALESCE(cu.up,0),COALESCE(cu.down,0),COALESCE(cu.first_seen_unix,0)
+	var lastSeen int64
+	err := s.ro.QueryRowContext(ctx, `SELECT c.email,c.enabled,c.volume_bytes,c.expires_unix,c.duration_seconds,COALESCE(cu.up,0),COALESCE(cu.down,0),COALESCE(cu.first_seen_unix,0),COALESCE(cu.last_seen_unix,0)
 FROM clients c LEFT JOIN client_usage cu ON cu.email=c.email WHERE c.email=?`, email).
-		Scan(&c.Email, &c.Enabled, &c.VolumeBytes, &c.ExpiresUnix, &c.DurationSeconds, &u.Up, &u.Down, &u.FirstSeen)
+		Scan(&c.Email, &c.Enabled, &c.VolumeBytes, &c.ExpiresUnix, &c.DurationSeconds, &u.Up, &u.Down, &u.FirstSeen, &lastSeen)
 	if err != nil {
 		return pageData{}, ErrNotFound
 	}
@@ -117,13 +121,25 @@ FROM clients c LEFT JOIN client_usage cu ON cu.email=c.email WHERE c.email=?`, e
 			days = 0
 		}
 		d.DaysText, d.DaysUnit = fmt.Sprint(days), T["days"]
-		d.ExpiresText = panelDayUnix(exp)
+		if left := exp - now; left > 0 && left < 86400 {
+			d.DaysText, d.DaysUnit = fmt.Sprint((left+3599)/3600), T["hours"]
+		}
+		d.ExpiresText = expiryText(lang, exp)
+		switch {
+		case exp <= now:
+			d.ExpClass = "bad"
+		case exp-now <= 3*86400:
+			d.ExpClass = "warn"
+		}
 	case c.DurationSeconds > 0:
 		d.DaysText, d.DaysUnit = fmt.Sprint(c.DurationSeconds/86400), T["dayunit"]
 		d.ExpiresText = T["notstarted"]
 	default:
 		d.DaysText, d.ExpiresText = "∞", T["noexp"]
 	}
+	var onlineAt int64
+	_ = s.ro.QueryRowContext(ctx, `SELECT COALESCE(MAX(seen_unix),0) FROM online WHERE email=?`, c.Email).Scan(&onlineAt)
+	d.Seen, d.SeenClass = seenText(T, now, max(lastSeen, onlineAt), onlineAt >= now-OnlineWindow)
 	d.Status, d.StatusClass = T["active"], "good"
 	if !c.Enabled {
 		d.Status, d.StatusClass = T["disabled"], "bad"
@@ -293,7 +309,7 @@ color:var(--text);font:15px/1.7 "Dark Latin","Dark Fa","Segoe UI",Tahoma,system-
 .wrap{max-width:560px;margin:0 auto;display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}.wrap>*{min-width:0}
 .card{background:var(--glass);border:1px solid var(--line);border-radius:10px;padding:16px;box-shadow:none}
 h1{margin:0;font-size:22px}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.sp{flex:1}
-.badge{font-size:12px;padding:3px 12px;border-radius:99px;border:1px solid currentColor}.good{color:var(--good)}.bad{color:var(--bad)}
+.badge{font-size:12px;padding:3px 12px;border-radius:99px;border:1px solid currentColor}.good{color:var(--good)}.bad{color:var(--bad)}.warn{color:var(--warn)}
 .muted{color:var(--muted);font-size:13px}.big{font-size:26px;font-weight:700;text-shadow:0 0 18px rgb(40 247 160/.35);white-space:nowrap}.big small{font-size:13px;font-weight:500;color:var(--muted);text-shadow:none}
 .grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}.stat{background:rgb(255 255 255/.03);border:1px solid var(--line);border-radius:14px;padding:12px}
 .bar{height:8px;border-radius:99px;background:rgb(255 255 255/.06);overflow:hidden;margin-top:10px}.bar i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,var(--violet),var(--cyan));box-shadow:0 0 12px var(--cyan)}
@@ -339,8 +355,9 @@ addEventListener("resize",rs);rs();setTimeout(fin,1300);(function loop(t){if(c.i
 <div class="c"><b><bdi>{{.Left}}</bdi></b><span>{{index .T "left"}}</span></div></div>
 <div class="kv">
 <div><span class="muted">{{index .T "used"}}</span><b><bdi>{{.Used}}</bdi> <small class="muted">{{index .T "of"}} <bdi>{{.Total}}</bdi></small></b></div>
-<div><span class="muted">{{index .T "expires"}}</span><b><bdi>{{.DaysText}}</bdi> <small class="muted">{{.DaysUnit}}</small></b></div>
+<div><span class="muted">{{index .T "expires"}}</span><b class="{{.ExpClass}}"><bdi>{{.DaysText}}</bdi> <small class="muted">{{.DaysUnit}}</small></b></div>
 <div><span class="muted"></span><span class="muted"><bdi>{{.ExpiresText}}</bdi></span></div>
+<div><span class="muted">{{index .T "seen"}}</span><b class="{{.SeenClass}}"><bdi>{{.Seen}}</bdi></b></div>
 </div></div>
 {{if .BotLink}}<a class="btn app rec" href="{{safeURL .BotLink}}"><span>🤖 {{index .T "bot"}}</span><span class="muted">{{index .T "botsub"}}</span></a>{{end}}
 <div class="card"><b>{{index .T "add"}}</b>
@@ -378,4 +395,32 @@ func validLogo(v string) bool {
 		}
 	}
 	return false
+}
+
+// expiryText is when a service ends, on Tehran's clock: the Persian
+// calendar date and the time for Persian readers, the ISO date otherwise.
+func expiryText(lang string, exp int64) string {
+	t := time.Unix(exp, 0).In(panelTZ)
+	if lang == "fa" {
+		return jalaliDate(exp) + " " + pageText["fa"]["at"] + " " + t.Format("15:04")
+	}
+	return t.Format("2006-01-02 15:04")
+}
+
+// seenText says when the client last used the service.
+func seenText(T map[string]string, now, last int64, online bool) (string, string) {
+	switch ago := now - last; {
+	case online:
+		return "🟢 " + T["online"], "good"
+	case last <= 0:
+		return T["never"], ""
+	case ago < 60:
+		return T["justnow"], ""
+	case ago < 3600:
+		return fmt.Sprint(ago/60) + " " + T["minago"], ""
+	case ago < 86400:
+		return fmt.Sprint(ago/3600) + " " + T["hourago"], ""
+	default:
+		return fmt.Sprint(ago/86400) + " " + T["dayago"], ""
+	}
 }
