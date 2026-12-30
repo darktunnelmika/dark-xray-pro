@@ -9409,7 +9409,8 @@ function refStatsView(st) {
 // themeGrantCard: the owner gives a reseller an exclusive Mini App theme
 // (exclusivetheme.go) or takes it back. Only that store sees it.
 function themeGrantCard(r) {
-  const fa = lang === "fa", T = (a, b) => (fa ? a : b);
+  const fa = lang === "fa";
+  const T = (a, b) => (fa ? a : b);
   const out = h("div", { class: "form" }, h("p", { class: "muted small" }, "…"));
   api("GET", "/api/v2/admin/theme-grants").then((d) => {
     const mine = ((d.grants || []).find((g) => g.rep === r.ID) || {}).theme || "";
