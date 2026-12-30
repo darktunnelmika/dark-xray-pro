@@ -489,7 +489,7 @@ function homeHero() {
   const online = live.some((sv) => sv.online);
   const kv = (b, t) => h("div", {}, h("b", {}, b), h("span", {}, t));
   const rg = ring(share, big, unl ? "حجم نامحدود" : `${unit} مانده`, tone);
-  if (signature() && !unl && render.last !== tab) countUp(rg.querySelector(".num b"), left, (v) => size(v).split(" ")[0]);
+  if (livingTheme() && !unl && render.last !== tab) countUp(rg.querySelector(".num b"), left, (v) => size(v).split(" ")[0]);
   const hero = h("div", { class: `hero2 ${tone}` },
     h("i", { class: "hero2-glow", "aria-hidden": "true" }),
     rg,
@@ -532,7 +532,7 @@ function homeHero() {
     state.products.length ? qa("خرید حجم", "bolt", () => setTab("shop")) : null,
     qa("آموزش", "book", () => helpSheet(first)),
     qa("پشتیبانی", "chat", () => (state.support ? open(state.support) : openBot()))));
-  if (signature()) out.splice(2, 0, liveCard()); // right under the buttons
+  if (livingTheme()) out.splice(2, 0, liveCard()); // right under the buttons
   else { const strip = serversStrip(); if (strip) out.push(strip); }
   return out;
 }
@@ -1205,7 +1205,7 @@ function guideView() {
     first ? qa("وصل نشد؟", "shield", () => helpSheet(first)) : null,
     qa("پشتیبانی", "chat", () => (state.support ? open(state.support) : openBot())),
     qa("راهنما", "gift", () => tour("shop", true))));
-  if (signature()) {
+  if (livingTheme()) {
     const [row, box] = (() => { const b = h("input", { type: "checkbox" }); b.checked = liveBg.lite(); return [h("label", { class: "lite-row" }, h("span", {}, h("b", {}, "حالت سبک"), h("small", {}, "پس‌زمینهٔ متحرک خاموش؛ برای گوشی کند یا باتری کم")), b), b]; })();
     box.addEventListener("change", () => { try { localStorage.setItem("dk_lite", box.checked ? "1" : "0"); } catch {} applyLook(curLook()); });
     out.push(h("div", { class: "card" }, row));
@@ -1753,6 +1753,11 @@ const liveBg = {
 };
 addEventListener("resize", () => { if (liveBg.on) { liveBg.size(); liveBg.seed(); } });
 function signature() { return !!state && curLook().theme === "signature"; }
+// livingTheme: the hub's own living theme, and an exclusive store theme made
+// in its likeness (ArdaVPN, exclusivetheme.go): the control room on the home
+// page, the moving network behind it and the live card.
+const LIVING = ["signature", "arda"];
+function livingTheme() { return !!state && LIVING.includes(curLook().theme); }
 // countUp runs a number up to its value when its page opens.
 function countUp(el, to, draw, from) {
   if (matchMedia("(prefers-reduced-motion: reduce)").matches || !(to > 0)) return;
@@ -1778,7 +1783,7 @@ function liveDraw() {
 }
 async function livePoll() {
   clearTimeout(LIVE.timer); LIVE.timer = 0;
-  if (tab !== "services" || !signature()) return;
+  if (tab !== "services" || !livingTheme()) return;
   if (!document.hidden) { try { const t0 = performance.now(); HS.data = await api("GET", "status"); CR.ms = Math.round(performance.now() - t0); liveDraw(); } catch {} }
   LIVE.timer = setTimeout(livePoll, Math.max(5, ((HS.data && HS.data.every) || 5) * 2) * 1000);
 }
@@ -1802,7 +1807,7 @@ function liveCard() {
 // starts from one clock (CR.t0): a second drawing goes on where the first
 // was, and coming back to the page later shows it finished.
 const CR = { t0: 0, ms: 0, sig: "", pill: null, nodes: null, links: null, today: null, ping: null };
-function crOn() { return signature() && tab === "services" && !!state && state.services.length > 0; }
+function crOn() { return livingTheme() && tab === "services" && !!state && state.services.length > 0; }
 function crDraw() {
   if (!CR.nodes || !CR.nodes.isConnected) return;
   const d = HS.data || {}, list = d.servers || [];
@@ -1870,8 +1875,10 @@ function controlRoom() {
   const numB = h("b", {}, big);
   if (!unl && age < 900) countUp(numB, left, (v) => size(v).split(" ")[0], CR.t0);
   CR.nodes = h("div", { class: "cr-nodes" }); CR.sig = "";
+  // ArdaVPN's core: its ninja watches from the middle, the visor lit.
+  const ninja = curLook().theme === "arda" ? h("div", { class: "cr-ninja", "aria-hidden": "true" }, h("img", { src: "arda.webp", alt: "" }), h("i", {})) : null;
   const core = h("div", { class: `cr-core ${tone}` },
-    svg, CR.nodes,
+    svg, ninja, CR.nodes,
     h("div", { class: "cr-mid" }, h("small", {}, unl ? "حجم" : "حجم مانده"), numB, h("em", {}, unl ? "نامحدود" : `${unit} از ${size(total)}`)));
 
   // Three numbers: the days, today, and the round trip to the hub.
@@ -1879,7 +1886,7 @@ function controlRoom() {
   const cell = (b, t) => h("div", {}, b, h("small", {}, t));
   const read = h("div", { class: "cr-read" },
     cell(h("b", {}, soon !== null ? `${num(soon)} روز` : first.until === 0 && first.days_on_use ? `${num(first.days_on_use)} روز` : first.until > 0 ? "تمام" : "∞"), soon !== null ? "تا پایان" : first.until === 0 && first.days_on_use ? "از اولین اتصال" : "انقضا"),
-    cell(CR.today, "مصرف امروز"), cell(CR.ping, "پینگ تا دارک (ms)"));
+    cell(CR.today, "مصرف امروز"), cell(CR.ping, hubStore() ? "پینگ تا دارک (ms)" : "پینگ (ms)"));
 
   // The week.
   const week = [0, 0, 0, 0, 0, 0, 0];
@@ -1928,7 +1935,7 @@ function applyLook(L) {
   const um = lookPreview ? "" : userScheme(), mode = um || L.mode;
   // So is an exclusive store theme made for the night (exclusivetheme.go).
   root.classList.toggle("light", L.theme !== "signature" && L.theme !== "arda" && (mode === "light" || (mode !== "dark" && !!tg && tg.colorScheme === "light")));
-  liveBg.col = ""; liveBg.sync(L.theme === "signature" && !crOn());
+  liveBg.col = ""; liveBg.sync(LIVING.includes(L.theme) && !crOn());
   const st = root.style;
   for (const p of ["--ion", "--ion-2", "--on-ion"]) st.removeProperty(p);
   let acc = ACCENTS[L.accent];

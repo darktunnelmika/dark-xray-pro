@@ -1232,3 +1232,15 @@ body::after { content: ""; position: fixed; z-index: -1; pointer-events: none; l
 @keyframes ar-breathe { 0%, 100% { transform: scaleY(1); } 50% { transform: scaleY(.82); } }
 @keyframes ar-drift { from { transform: translateX(-5%); } to { transform: translateX(5%); } }
 @media (prefers-reduced-motion: reduce) { :root.th-arda .hero2::before, :root.th-arda .hero2::after, :root.th-arda .hero2 .ring::before, :root.th-arda .btn.primary::after, :root.th-arda .announce::after, :root.th-arda .tile2-bars i.on, :root.th-arda body::after { animation: none; } }
+
+/* ArdaVPN's control room (app.js controlRoom): the ninja in the core under
+   the figures, the visor breathing; the network behind is teal (liveBg) */
+:root.th-arda .cr-ninja { position: absolute; inset: 28.5%; border-radius: 50%; overflow: hidden; pointer-events: none; animation: fade .8s .2s both; }
+:root.th-arda .cr-ninja img { position: absolute; inline-size: 200%; block-size: 200%; max-inline-size: none; left: -50%; top: -24%; opacity: .6; }
+:root.th-arda .cr-ninja::after { content: ""; position: absolute; inset: 0; background: radial-gradient(circle, rgb(3 8 9 / .3) 0, rgb(3 8 9 / .7) 60%, rgb(3 8 9 / .95) 100%); }
+:root.th-arda .cr-ninja i { position: absolute; z-index: 1; left: 20%; right: 20%; top: 36%; block-size: 11%; border-radius: 50%; background: radial-gradient(closest-side, rgb(34 240 210 / .7), transparent); mix-blend-mode: screen; filter: blur(3px); animation: ar-visor 2.4s ease-in-out infinite alternate; }
+:root.th-arda .cr-mid b { text-shadow: 0 0 18px rgb(34 240 210 / .55), 0 0 2px #fff; }
+:root.th-arda .cr-card { border-color: rgb(34 240 210 / .25); box-shadow: 0 0 0 1px rgb(34 240 210 / .06), 0 0 40px rgb(34 240 210 / .08) inset; }
+:root.th-arda .cr-go { box-shadow: 0 0 0 1px rgb(34 240 210 / .45), 0 0 26px rgb(34 240 210 / .35); }
+@keyframes ar-visor { from { opacity: .45; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { :root.th-arda .cr-ninja i { animation: none; } }
