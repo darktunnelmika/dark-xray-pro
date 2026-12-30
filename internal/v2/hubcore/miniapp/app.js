@@ -586,7 +586,8 @@ async function hubTopup(p) {
 function services() {
   const out = [...hubCards()];
   const has = state.services.length > 0;
-  if (!has) {
+  if (!has && livingTheme()) out.push(...controlRoomEmpty());
+  else if (!has) {
     const input = h("input", { placeholder: "https://…/sub/…", "aria-label": "لینک اشتراک", dir: "ltr" });
     out.push(h("div", { class: "card empty hero-empty" },
       h("div", { class: "glow-mark", "aria-hidden": "true" }, icon(IC.shield)),
@@ -1903,6 +1904,45 @@ function controlRoom() {
   setTimeout(crDraw, 0);
   return out;
 }
+// controlRoomEmpty: the control room before the first service — the same
+// core with the servers live around it and the sweep, the welcome in the
+// middle, the way to the plans (and the free trial), and a field for a
+// subscription bought elsewhere.
+function controlRoomEmpty() {
+  const svg = s("svg", { viewBox: "0 0 390 390", class: "cr-svg", "aria-hidden": "true" });
+  const g = s("g", { transform: "translate(195 195)" });
+  if (!CR.t0) CR.t0 = performance.now();
+  const sweep = s("g", { class: "cr-sweep" });
+  sweep.style.animationDelay = `${-(Math.round(performance.now()) % 5200)}ms`;
+  sweep.append(s("path", { d: "M0 0 L150 0 A150 150 0 0 0 106 -106 Z" }), s("line", { x1: "0", y1: "0", x2: "150", y2: "0" }));
+  CR.links = s("g", {});
+  const ticks = s("g", { class: "cr-ticks" });
+  for (let i = 0; i < 60; i++) ticks.append(s("line", { x1: "0", y1: "-122", x2: "0", y2: i % 5 ? "-118" : "-115", transform: `rotate(${i * 6})`, class: i % 5 ? "" : "big" }));
+  g.append(s("circle", { r: "176", class: "cr-o1" }), s("circle", { r: "150", class: "cr-o2" }), sweep, CR.links,
+    s("circle", { r: "112", class: "cr-hole" }), s("circle", { r: "104", class: "cr-track cr-idle" }), s("circle", { r: "89", class: "cr-track2" }), ticks);
+  svg.append(g);
+  const ninja = curLook().theme === "arda" ? h("div", { class: "cr-ninja", "aria-hidden": "true" }, h("img", { src: "arda.webp", alt: "" }), h("i", {})) : null;
+  CR.nodes = h("div", { class: "cr-nodes" }); CR.sig = ""; CR.today = null; CR.ping = null;
+  const core = h("div", { class: "cr-core" }, svg, ninja, CR.nodes,
+    h("div", { class: "cr-mid" }, h("small", {}, "خوش آمدید"), h("b", { class: "cr-hi" }, "آماده‌اید"), h("em", {}, "هنوز سرویسی ندارید")));
+  CR.pill = h("button", { class: "cr-pill", "aria-label": "وضعیت سرورها", onclick: () => { tap(); setTab("status"); } });
+  const input = h("input", { placeholder: "https://…/sub/…", "aria-label": "لینک اشتراک", dir: "ltr" });
+  const act = (label, ic, fn) => h("button", { class: "cr-act", onclick: () => { tap(); fn(); } }, icon(IC[ic]), h("span", {}, label));
+  const open = (url) => { try { tg.openLink(url); } catch { location.href = url; } };
+  const out = [
+    h("div", { class: "cr-card" }, h("div", { class: "cr-card-h" }, CR.pill, h("span", { class: "cr-chip" }, state.title || "")), core,
+      h("button", { class: "cr-go", onclick: () => { tap(); setTab("shop"); } }, h("span", {}, icon(IC.bolt), "دیدن پلن‌ها"))),
+    h("div", { class: "cr-acts" },
+      act("سرورها", "globe", () => setTab("status")),
+      act("راهنما", "book", () => setTab("guide")),
+      act("پشتیبانی", "chat", () => (state.support ? open(state.support) : openBot()))),
+    h("div", { class: "card" }, h("b", {}, "سرویس دارید؟"), h("p", { class: "muted small" }, "لینک اشتراکش را بگذارید تا اینجا دیده شود."),
+      h("div", { class: "field" }, input, btn("اتصال", "", () => link(input.value), "link")))];
+  if (!LIVE.timer) LIVE.timer = setTimeout(livePoll, 50);
+  setTimeout(crDraw, 0);
+  return out;
+}
+
 // crActions: the way to connect and the four things people come for, in the
 // page under the core.
 function crActions(first) {

@@ -1244,3 +1244,7 @@ body::after { content: ""; position: fixed; z-index: -1; pointer-events: none; l
 :root.th-arda .cr-go { box-shadow: 0 0 0 1px rgb(34 240 210 / .45), 0 0 26px rgb(34 240 210 / .35); }
 @keyframes ar-visor { from { opacity: .45; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { :root.th-arda .cr-ninja i { animation: none; } }
+
+/* the control room before the first service (app.js controlRoomEmpty) */
+.cr-mid b.cr-hi { font-size: clamp(26px, 9vw, 40px); }
+.cr-track.cr-idle { stroke-dasharray: 3 9; animation: sig-spin 30s linear infinite; transform-box: fill-box; transform-origin: center; }
