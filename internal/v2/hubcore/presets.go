@@ -503,7 +503,8 @@ func (s *Store) DeleteInbound(ctx context.Context, tag string) error {
 	if n, _ := r.RowsAffected(); n == 0 {
 		return ErrNotFound
 	}
-	return nil
+	_, err = s.forgetGoneInbounds(ctx)
+	return err
 }
 
 // awgObfuscation picks random AmneziaWG junk settings (the client gets the

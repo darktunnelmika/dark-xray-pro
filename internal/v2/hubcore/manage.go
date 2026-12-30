@@ -96,7 +96,11 @@ WHERE node_id=? AND EXISTS (SELECT 1 FROM inbound_routes r WHERE r.tag=inbounds.
 	if _, err := tx.ExecContext(ctx, `DELETE FROM inbound_hosts WHERE node_id=?`, id); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	_, err = s.forgetGoneInbounds(ctx)
+	return err
 }
 
 // SetClientNote stores free-form contact details (phone, Telegram, notes).

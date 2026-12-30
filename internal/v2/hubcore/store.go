@@ -475,6 +475,9 @@ func Open(path string) (*Store, error) {
 		st.Close()
 		return nil, err
 	}
+	// Lists naming inbounds that are gone (a node deleted by an older build)
+	// are cleaned once at start; a failure here must not stop the hub.
+	_, _ = st.forgetGoneInbounds(context.Background())
 	return st, nil
 }
 
