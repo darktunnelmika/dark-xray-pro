@@ -375,12 +375,13 @@ func TestClientQueriesAreReviewed(t *testing.T) {
 		"hubcore/tg.go": 3, "hubcore/toman.go": 1,
 		// merged from v2.56: all scoped by seller, by one client, or legacy_clients (reviewed)
 		"hubcore/pgapi_more.go": 11, "hubcore/repusedhere.go": 2, "hubcore/resale.go": 1, "hubcore/legacy.go": 9,
-		"hubcore/subfetch.go":   4, // prune (all), one shop client's rev, a shop's fetch report
-		"hubcore/dailycap.go":   1, // one client's daily cap, by name (any client may be capped)
-		"hubcore/reportxlsx.go": 1, // traffic: all but connected shops' (one reseller's from seller_usage_daily)
-		"hubcore/customers.go":  1, // a chat's services with this seller (rep_id = the bot's seller)
-		"hubcore/reptrial.go":   1, // one trial reseller's enabled clients (rep_id=?), to freeze them
-		"hubcore/miniadmin6.go": 1, // a usage reseller's clients made since a time (rep_id=?)
+		"hubcore/subfetch.go":    4, // prune (all), one shop client's rev, a shop's fetch report
+		"hubcore/dailycap.go":    1, // one client's daily cap, by name (any client may be capped)
+		"hubcore/reportxlsx.go":  1, // traffic: all but connected shops' (one reseller's from seller_usage_daily)
+		"hubcore/customers.go":   1, // a chat's services with this seller (rep_id = the bot's seller)
+		"hubcore/reptrial.go":    1, // one trial reseller's enabled clients (rep_id=?), to freeze them
+		"hubcore/repreferral.go": 1, // an inviter's services in one reseller's shop (rep_id=?)
+		"hubcore/miniadmin6.go":  1, // a usage reseller's clients made since a time (rep_id=?)
 		// the external API (v2.67): counts and usage by reseller (rep_id=r.id); one
 		// reseller's clients; names checked across every client (one name space,
 		// any letter case); the event scan leaves connected shops out
