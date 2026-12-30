@@ -39,6 +39,10 @@ type Routing struct {
 	WARP       map[string]NodeWARP `json:"warp,omitempty"`
 	WARPSites  []string            `json:"warp_sites,omitempty"`
 	BlockSites []string            `json:"block_sites,omitempty"`
+	// Exits: per node, traffic that arrived on one of the node's own
+	// addresses leaves from a chosen address (local IP -> exit IP), so a
+	// tunnel pointed at a second IP also exits from it.
+	Exits map[string]map[string]string `json:"exits,omitempty"`
 }
 
 // NodeWARP is a node's WARP choice per path: "" (off), "all" (everything)
@@ -158,6 +162,11 @@ func (s *Store) PutRouting(ctx context.Context, r Routing) error {
 			delete(r.WARP, id)
 		}
 	}
+	for id, m := range r.Exits {
+		if len(m) == 0 {
+			delete(r.Exits, id)
+		}
+	}
 	if err := validateRouting(r); err != nil {
 		return err
 	}
@@ -209,6 +218,13 @@ func validateRouting(r Routing) error {
 		for _, m := range []string{w.Direct, w.Tunnel} {
 			if m != "" && m != "all" && m != "sites" {
 				return bad("node %s: unknown WARP choice %q", id, m)
+			}
+		}
+	}
+	for id, m := range r.Exits {
+		for in, out := range m {
+			if net.ParseIP(in) == nil || net.ParseIP(out) == nil {
+				return bad("node %s: exit %q -> %q needs two IP addresses", id, in, out)
 			}
 		}
 	}
@@ -463,6 +479,25 @@ func (s *Store) nodeRouting(ctx context.Context, nodeID string, swapTags []strin
 		}
 		if choice.Tunnel == "all" && len(tunnel) > 0 {
 			add(map[string]any{"inboundTag": tunnel, "network": "tcp,udp"}, warpTag)
+		}
+	}
+	// Per-address exits come last: whatever no rule above sent elsewhere
+	// leaves from the address mapped to the one it arrived on.
+	if ex := r.Exits[nodeID]; len(ex) > 0 {
+		ins := make([]string, 0, len(ex))
+		for in := range ex {
+			ins = append(ins, in)
+		}
+		sort.Strings(ins)
+		for i, in := range ins {
+			tag := fmt.Sprintf("exit-%d", i+1)
+			o := map[string]any{"tag": tag, "protocol": "freedom", "sendThrough": ex[in]}
+			if st, ok := freedom["settings"]; ok {
+				o["settings"] = st
+			}
+			outbounds = append(outbounds, o)
+			present[tag] = true
+			add(map[string]any{"localIP": []string{in}, "network": "tcp,udp"}, tag)
 		}
 	}
 	routing = map[string]any{"domainStrategy": "AsIs", "rules": rules}
