@@ -152,7 +152,7 @@ try {
     const top = sheets.pop();
     if (top) top.close();
     else if (!onBar(tab)) setTab(setTab.from || "set");
-    else if (tab === "manage" && typeof mSet === "function") mSet(M.view === "ticket" ? "tickets" : "more");
+    else if (tab === "manage" && typeof mSet === "function") mSet(M.view === "ticket" ? "tickets" : M.view === "roomusers" ? "room" : "more");
     syncBack();
   });
 } catch {}
@@ -2064,7 +2064,7 @@ function loadManage() {
   if (loadManage.p) return loadManage.p;
   return (loadManage.p = new Promise((res) => {
     const css = document.createElement("link"); css.rel = "stylesheet"; css.href = asset("manage.css"); document.head.append(css);
-    const files = ["manage.js", "manage2.js", "desk.js"]; // manage2.js: credit, sellers, bot, cards, plans, reports; desk.js: support
+    const files = ["manage.js", "manage2.js", "desk.js", "room.js"]; // manage2.js: credit, sellers, bot, cards, plans, reports; desk.js: support; room.js: the owner's control room
     let left = files.length;
     for (const f of files) {
       const js = document.createElement("script"); js.async = false; js.src = asset(f);

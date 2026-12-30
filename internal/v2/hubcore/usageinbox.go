@@ -344,6 +344,7 @@ ON CONFLICT(email,ip,node_id) DO UPDATE SET last_unix=MAX(last_unix,excluded.las
 			return 0, false, err
 		}
 		s.liveAddUsage(day, live)
+		s.rateAdd(nodeID, b.Seq, ts, live)
 		return end, false, nil
 	}
 	// The last part: small totals and events, then the batch is closed.

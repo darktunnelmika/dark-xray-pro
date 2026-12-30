@@ -116,6 +116,7 @@ const DASH = { owed: null, asked: false, st: null, stAsked: false };
 function dashView() {
   const d = M.home, st = d.stats || {}, out = [];
   const f = d.forecast, mo = d.month || {};
+  if (d.owner && typeof roomEntry === "function") out.push(roomEntry()); // the owner's control room (room.js)
   if (d.trial) {
     const t = d.trial, left = t.end ? t.end - Date.now() / 1000 : 0;
     const when = !t.end ? "" : left < 86400 ? `${num(Math.max(1, Math.ceil(left / 3600)))} ساعت` : `${num(Math.ceil(left / 86400))} روز`;

@@ -141,6 +141,7 @@ type Store struct {
 	panelC   panelCache       // the dashboard's overview and insights, a few seconds
 	tlinks   tenantLinksCache // shop clients' links by links_version (tenantlinks.go)
 	live     liveStats        // the statistics page's live figures (livestats.go)
+	rate     liveRate         // how fast traffic is moving now, for the owner's control room (liverate.go)
 	tunLast  tunnelLast       // tunnels' last state and names resolved (tunnelpage.go)
 }
 

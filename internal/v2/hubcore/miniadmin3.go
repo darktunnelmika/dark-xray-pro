@@ -619,6 +619,7 @@ func registerMiniAdmin3(mux *http.ServeMux, s *Store,
 	registerSubPlans(mux, s, mgr, deny)
 	registerMiniAdmin4(mux, s, mgr, deny, read)
 	registerMiniAdmin5(mux, s, mgr, deny, read)
+	registerMiniRoom(mux, s, mgr)
 }
 
 func hasPkg(list []RepPackage, id string) bool {

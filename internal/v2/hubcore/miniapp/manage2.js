@@ -56,6 +56,7 @@ async function m2Fetch(view) {
     case "admins": M2.admins = await api("GET", "m/admins"); break;
     case "sale": M2.sale = await api("GET", "m/sale"); break;
     case "wheel": M2.wheel = await api("GET", "m/wheel"); break;
+    case "room": case "roomusers": if (typeof roomFetch === "function") await roomFetch(view); break; // the owner's control room (room.js)
     case "look": M2.lookSrv = await api("GET", "m/look"); M2.lookDraft = lookDraftOf(M2.lookSrv); lookPreview = lookLive(M2.lookDraft); break;
   }
 }
@@ -80,6 +81,7 @@ function moreView() {
       c.settings && !d.sub_seller ? tile("wheel", "گردونهٔ شانس", "gift", "جایزهٔ روزانه برای مشتری") : null,
     ]],
     ["پنل و ربات", [
+      d.owner && typeof roomView === "function" ? tile("room", "اتاق فرمان", "gauge", "مصرف زنده و همهٔ کاربران") : null,
       !d.owner && c.credit ? tile("wallet", "اعتبار و شارژ", "wallet", d.credit !== undefined ? gbSize(d.credit) : "") : null,
       c.sellers && !d.sub_seller ? tile("sellers", d.owner ? "نماینده‌ها" : "زیرمجموعه‌ها", "users", "ساخت، اعتبار، دعوت") : null,
       c.bot ? tile("bot", "ربات من", "bot", "توکن، روشن و خاموش") : null,
