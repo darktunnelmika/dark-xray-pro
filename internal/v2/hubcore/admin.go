@@ -655,6 +655,21 @@ func AdminHandlerWith(s *Store, adminToken, subBase string, ui http.Handler, ext
 		}
 		reply(w, map[string]string{"code": code, "link": link, "bot": bot}, err)
 	}))
+	// A reseller's invitations in its own bot (repreferral.go).
+	mux.HandleFunc("GET /api/v2/rep/referral", repOnly(func(w http.ResponseWriter, r *http.Request) {
+		ctx, rep := r.Context(), who(r).RepID
+		st, _ := s.RepReferralStats(ctx, rep, 10)
+		reply(w, map[string]any{"allowed": s.RepReferralAllowed(ctx, rep), "policy": s.RepReferralPolicy(ctx, rep), "stats": st,
+			"sub_seller": s.IsSubSeller(ctx, rep), "bot": s.BotUsernameFor(ctx, rep)}, nil)
+	}))
+	mux.HandleFunc("PUT /api/v2/rep/referral", repOnly(func(w http.ResponseWriter, r *http.Request) {
+		var p RepReferralPolicy
+		if !decode(w, r, &p) {
+			return
+		}
+		err := s.PutRepReferralPolicy(r.Context(), who(r).RepID, p)
+		reply(w, map[string]bool{"ok": err == nil}, err)
+	}))
 	mux.HandleFunc("GET /api/v2/rep/brand", repOnly(func(w http.ResponseWriter, r *http.Request) {
 		reply(w, s.RepBrand(r.Context(), who(r).RepID), nil)
 	}))
@@ -1583,6 +1598,32 @@ func AdminHandlerWith(s *Store, adminToken, subBase string, ui http.Handler, ext
 			return
 		}
 		err := s.PutReferralPolicy(r.Context(), in)
+		reply(w, map[string]bool{"ok": err == nil}, err)
+	}))
+	// Resellers' own invitations: the owner's switch for all of them, and
+	// a stop for one.
+	mux.HandleFunc("GET /api/v2/admin/rep-referrals", guard(func(w http.ResponseWriter, r *http.Request) {
+		list, err := s.RepReferralRows(r.Context())
+		reply(w, map[string]any{"allowed": s.RepReferralsAllowed(r.Context()), "reps": list}, err)
+	}))
+	mux.HandleFunc("PUT /api/v2/admin/rep-referrals", guard(func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Allowed bool `json:"allowed"`
+		}
+		if !decode(w, r, &in) {
+			return
+		}
+		err := s.SetRepReferralsAllowed(r.Context(), in.Allowed)
+		reply(w, map[string]bool{"ok": err == nil}, err)
+	}))
+	mux.HandleFunc("PUT /api/v2/admin/reps/{id}/referral", guard(func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Blocked bool `json:"blocked"`
+		}
+		if !decode(w, r, &in) {
+			return
+		}
+		err := s.SetRepReferralBlocked(r.Context(), r.PathValue("id"), in.Blocked)
 		reply(w, map[string]bool{"ok": err == nil}, err)
 	}))
 	mux.HandleFunc("GET /api/v2/admin/tg/referral/stats", guard(func(w http.ResponseWriter, r *http.Request) {

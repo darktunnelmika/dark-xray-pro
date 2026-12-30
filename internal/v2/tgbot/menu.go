@@ -477,7 +477,7 @@ func (b *Bot) menuKB(ctx context.Context, chat int64, services int, ended []stri
 			add("panel", btn, false)
 		}
 		list = append(list, b.growButtons(ctx, chat)...) // trial panel, reseller request (repgrow.go)
-		if b.Seller == "" && b.Store.ReferralPolicy(ctx).Enabled {
+		if b.Store.ReferralOn(ctx, b.Seller) {
 			add("invite", cbBtn("👥 دعوت دوستان", "invite"), false)
 		}
 		add("coupon", cbBtn("🎟 کد تخفیف", "cpn:"), false)
@@ -576,7 +576,7 @@ func (b *Bot) moreMenu(ctx context.Context, chat int64) {
 	list = append(list, b.growButtons(ctx, chat)...) // trial panel, reseller request (repgrow.go)
 	add(cbBtn("🎟 کد تخفیف", "cpn:"))
 	add(cbBtn("🔗 افزودن با لینک", "link"))
-	if b.Seller == "" && b.Store.ReferralPolicy(ctx).Enabled {
+	if b.Store.ReferralOn(ctx, b.Seller) {
 		add(cbBtn("👥 دعوت دوستان", "invite"))
 	}
 	sk := b.skin(ctx)

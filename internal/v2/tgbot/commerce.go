@@ -176,12 +176,20 @@ func (b *Bot) remindTrials(ctx context.Context) {
 }
 
 func (b *Bot) invite(ctx context.Context, chat int64) {
-	pol := b.Store.ReferralPolicy(ctx)
-	if b.Seller != "" || !pol.Enabled {
+	if !b.Store.ReferralOn(ctx, b.Seller) {
 		b.send(ctx, chat, "دعوت دوستان در این ربات فعال نیست.", homeKB)
 		return
 	}
-	sum, err := b.Store.ReferralSummary(ctx, chat)
+	// The owner's rules, or this reseller's own (repreferral.go): toman
+	// rewards in its bot, never Stars.
+	pol := b.Store.ReferralPolicy(ctx)
+	fixedToman := int64(0)
+	if b.Seller != "" {
+		rp := b.Store.RepReferralPolicy(ctx, b.Seller)
+		pol = hubcore.ReferralPolicy{Enabled: rp.Enabled, Percent: rp.Percent, FirstOnly: rp.FirstOnly, MaxReward: rp.MaxReward, InviteePercent: rp.InviteePercent, BonusGB: rp.BonusGB}
+		fixedToman = rp.Fixed
+	}
+	sum, err := b.Store.ReferralSummaryFor(ctx, b.Seller, chat)
 	if err != nil {
 		return
 	}
@@ -190,6 +198,9 @@ func (b *Bot) invite(ctx context.Context, chat int64) {
 	var you []string
 	if pol.Percent > 0 {
 		you = append(you, fmt.Sprintf("%s٪ مبلغ خرید او به کیف پولتان", faInt(pol.Percent)))
+	}
+	if fixedToman > 0 {
+		you = append(you, fmt.Sprintf("%s تومان برای هر خرید او به کیف پولتان", faMoney(fixedToman)))
 	}
 	if pol.Fixed > 0 {
 		you = append(you, fmt.Sprintf("%d⭐ برای هر خرید استارزی", pol.Fixed))
@@ -201,7 +212,7 @@ func (b *Bot) invite(ctx context.Context, chat int64) {
 	fmt.Fprintf(&sb, "👥 <b>دعوت دوستان</b>\n%s\n", line)
 	if len(you) > 0 {
 		first := ""
-		if pol.FirstOnly && (pol.Percent > 0 || pol.Fixed > 0) {
+		if pol.FirstOnly && (pol.Percent > 0 || pol.Fixed > 0 || fixedToman > 0) {
 			first = "\n(پاداش پولی فقط برای اولین خرید هر دوست)"
 		}
 		fmt.Fprintf(&sb, "🎁 <b>سهم شما</b> از هر دوستی که با لینک شما بیاید و خرید کند:\n• %s%s\n", strings.Join(you, "\n• "), first)
@@ -211,7 +222,7 @@ func (b *Bot) invite(ctx context.Context, chat int64) {
 	}
 	fmt.Fprintf(&sb, "\nلینک شما (روی آن بزنید تا کپی شود):\n<code>%s</code>\n", esc(link))
 
-	list, _ := b.Store.Invitees(ctx, chat, 500)
+	list, _ := b.Store.InviteesFor(ctx, b.Seller, chat, 500)
 	bought := 0
 	var bytes int64
 	for _, v := range list {
@@ -309,10 +320,10 @@ func (b *Bot) account(ctx context.Context, chat int64) {
 		if st := b.Store.WalletBalance(ctx, chat); st > 0 {
 			fmt.Fprintf(&sb, "اعتبار استارز: <b>%d⭐</b>\n", st)
 		}
-		if b.Store.ReferralPolicy(ctx).Enabled {
-			if sum, err := b.Store.ReferralSummary(ctx, chat); err == nil {
-				fmt.Fprintf(&sb, "دعوت‌شده‌ها: <b>%s نفر</b>\n", faInt(int64(sum.Invited)))
-			}
+	}
+	if b.Store.ReferralOn(ctx, b.Seller) {
+		if sum, err := b.Store.ReferralSummaryFor(ctx, b.Seller, chat); err == nil {
+			fmt.Fprintf(&sb, "دعوت‌شده‌ها: <b>%s نفر</b>\n", faInt(int64(sum.Invited)))
 		}
 	}
 	if orders := b.Store.TgOrdersOf(ctx, chat, b.Seller, 5); len(orders) > 0 {

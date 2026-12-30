@@ -196,6 +196,9 @@ func (b *Bot) repHome(ctx context.Context, chat int64, rep, role string) {
 		// In the reseller's own bot: a message to everyone who started it,
 		// and the channels its customers must join.
 		kb.Rows = append(kb.Rows, []Button{repBtn("📣 پیام همگانی", "bc"), repBtn("📢 عضویت اجباری", "join")})
+		if b.Store.RepReferralAllowed(ctx, rep) {
+			kb.Rows = append(kb.Rows, []Button{repBtn("👥 دعوت دوستان (رفرال)", "ref")})
+		}
 	}
 	if role == "owner" {
 		gr := []Button{repBtn("🤖 ربات من", "bot")}
@@ -320,6 +323,16 @@ func (b *Bot) repCallback(ctx context.Context, chat int64, data string) bool {
 		}
 		b.takeAwait(chat)
 		b.joinCallback(ctx, chat, rep, "R:join", "R:home", arg(1), arg(2))
+	case "ref": // R:ref[:on|off|first|pct|fix|max|inv|gb] — invitations in the reseller's own bot (refcfg.go)
+		if deny("shop") {
+			return true
+		}
+		if b.Seller != rep {
+			b.send(ctx, chat, "دعوت دوستان فقط از ربات اختصاصی خودتان تنظیم می‌شود.", repBackKB)
+			return true
+		}
+		b.takeAwait(chat)
+		b.refCallback(ctx, chat, rep, arg(1))
 	case "trial": // R:trial[:on|off|gb|h] — this reseller's free trial
 		if deny("shop") {
 			return true
@@ -926,6 +939,9 @@ func (b *Bot) repInput(ctx context.Context, chat int64, rep, role, what, text st
 	}
 	if strings.HasPrefix(what, "r:rmk:") || strings.HasPrefix(what, "r:rmkl:") {
 		return repCan(role, "shop") && b.remarkInput(ctx, chat, rep, what, text)
+	}
+	if strings.HasPrefix(what, "r:ref") {
+		return b.Seller == rep && repCan(role, "shop") && b.refInput(ctx, chat, rep, what, text)
 	}
 	// A trial prompt belongs to this reseller only.
 	if strings.HasPrefix(what, "r:trialgb:"+rep+"|") || strings.HasPrefix(what, "r:trialh:"+rep+"|") {

@@ -427,6 +427,10 @@ func Open(path string) (*Store, error) {
 		st.Close()
 		return nil, err
 	}
+	if err := st.ensureRepReferralSchema(); err != nil { // after tg_ref_bonus (commerce)
+		st.Close()
+		return nil, err
+	}
 	if err := st.ensureTenantSchema(); err != nil { // after the columns it reads (rep_id, events)
 		st.Close()
 		return nil, err

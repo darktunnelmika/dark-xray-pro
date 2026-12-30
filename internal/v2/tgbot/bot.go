@@ -149,14 +149,15 @@ func (b *Bot) init() {
 	defer b.mu.Unlock()
 	if b.awaiting == nil {
 		b.awaiting = map[int64]string{}
-		hubcore.SetRewardHook(func(referrer, stars, toman int64) {
+		// Each shop's bot tells its own inviters (a reseller's bot those
+		// of its shop, the main bot the owner's).
+		hubcore.SetReferralNotices(b.Seller, func(referrer, stars, toman int64) {
 			what := fmt.Sprintf("%d⭐", stars)
 			if toman > 0 {
 				what = faMoney(toman) + " تومان"
 			}
 			b.send(context.Background(), referrer, "🎉 یکی از دوستانی که دعوت کردید خرید کرد: "+what+" به کیف پول شما اضافه شد.", nil)
-		})
-		hubcore.SetRefBonusHook(func(chat, bytes int64, email string) {
+		}, func(chat, bytes int64, email string) {
 			if email == "" {
 				b.send(context.Background(), chat, "🎁 یکی از دوستانی که دعوت کردید خرید کرد: <b>"+faGB(bytes)+" گیگ</b> هدیه برای شما کنار گذاشته شد و روی خرید یا تمدید بعدی‌تان اضافه می‌شود.", nil)
 				return
@@ -471,14 +472,10 @@ func (b *Bot) onMessage(ctx context.Context, m *Message) {
 		}
 	}
 	if code, ok := strings.CutPrefix(text, "/start ref_"); ok {
-		// Invitations are the owner's shop's; a reseller's bot ignores the code.
-		if b.Seller != "" {
-			b.menu(ctx, chat)
-			return
-		}
-		if referrer, err := b.Store.AttributeReferral(ctx, chat, code); err == nil {
+		// Each bot's invitations are its own shop's (repreferral.go).
+		if referrer, err := b.Store.AttributeReferralFor(ctx, b.Seller, chat, code); err == nil {
 			b.send(ctx, referrer, "👥 "+esc(name)+" با لینک دعوت شما وارد شد. با اولین خریدش پاداش می‌گیرید.", &Keyboard{Rows: [][]Button{row(cbBtn("👥 دعوت‌شده‌های من", "invite"))}})
-			if pct := b.Store.InviteGift(ctx, chat); pct > 0 {
+			if pct := b.Store.InviteGiftFor(ctx, b.Seller, chat); pct > 0 {
 				b.send(ctx, chat, fmt.Sprintf("🎁 <b>خوش آمدید!</b>\nچون با لینک دعوت یکی از دوستانتان آمده‌اید، روی <b>اولین خریدتان %s٪ تخفیف</b> دارید. تخفیف خودکار روی قیمت اعمال می‌شود.", faInt(pct)),
 					&Keyboard{Rows: [][]Button{row(cbBtn("🛍 خرید اشتراک", "shop"))}})
 			}

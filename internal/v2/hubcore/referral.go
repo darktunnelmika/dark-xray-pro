@@ -62,13 +62,13 @@ func (s *Store) inviteDiscount(ctx context.Context, buyer, productID string) (Di
 	if !ok {
 		return Discount{}, false
 	}
+	var seller string
 	if productID != "" {
-		var seller string
-		if s.ro.QueryRowContext(ctx, `SELECT seller FROM products WHERE id=?`, productID).Scan(&seller) != nil || seller != "" {
+		if s.ro.QueryRowContext(ctx, `SELECT seller FROM products WHERE id=?`, productID).Scan(&seller) != nil {
 			return Discount{}, false
 		}
 	}
-	pct := s.InviteGift(ctx, chat)
+	pct := s.InviteGiftFor(ctx, seller, chat) // the shop's own gift (repreferral.go)
 	if pct <= 0 {
 		return Discount{}, false
 	}
@@ -152,7 +152,7 @@ func (s *Store) refBonusTarget(ctx context.Context, chat int64) string {
 // bought or renewed. Returns the bytes added.
 func (s *Store) applyPendingRefBonus(ctx context.Context, chat int64, email string) int64 {
 	var total int64
-	_ = s.ro.QueryRowContext(ctx, `SELECT COALESCE(SUM(bytes),0) FROM tg_ref_bonus WHERE chat_id=? AND email=''`, chat).Scan(&total)
+	_ = s.ro.QueryRowContext(ctx, `SELECT COALESCE(SUM(bytes),0) FROM tg_ref_bonus WHERE seller='' AND chat_id=? AND email=''`, chat).Scan(&total)
 	if total <= 0 {
 		return 0
 	}
@@ -163,16 +163,16 @@ func (s *Store) applyPendingRefBonus(ctx context.Context, chat int64, email stri
 	if n, err := s.BulkExtend(ctx, BulkRequest{Emails: []string{email}, AddBytes: total}); err != nil || n != 1 {
 		return 0
 	}
-	_, _ = s.db.ExecContext(ctx, `UPDATE tg_ref_bonus SET email=? WHERE chat_id=? AND email=''`, email, chat)
+	_, _ = s.db.ExecContext(ctx, `UPDATE tg_ref_bonus SET email=? WHERE seller='' AND chat_id=? AND email=''`, email, chat)
 	return total
 }
 
-// bonusHook tells the bot about a volume bonus: who, how much, and which
-// service got it ("" = it waits for the next purchase).
-var bonusHook func(chat, bytes int64, email string)
-
-// SetRefBonusHook registers the volume-bonus notification.
-func SetRefBonusHook(f func(chat, bytes int64, email string)) { bonusHook = f }
+// SetRefBonusHook registers the main bot's volume-bonus notification: who,
+// how much, and which service got it ("" = it waits for the next purchase).
+func SetRefBonusHook(f func(chat, bytes int64, email string)) {
+	n := noticesFor("")
+	SetReferralNotices("", n.reward, f)
+}
 
 // Invitee is one person a customer invited.
 type Invitee struct {
@@ -196,7 +196,7 @@ func (s *Store) Invitees(ctx context.Context, chat int64, limit int) ([]Invitee,
  (SELECT COUNT(*) FROM orders o WHERE o.buyer='tg:'||r.chat_id AND o.seller='' AND o.status='fulfilled'),
  (SELECT COALESCE(SUM(w.delta),0) FROM toman_wallet w JOIN orders o ON o.id=w.order_id WHERE w.seller='' AND w.chat_id=r.referrer AND w.kind='gift' AND o.buyer='tg:'||r.chat_id),
  (SELECT COALESCE(SUM(w.delta),0) FROM tg_wallet w JOIN orders o ON o.id=w.order_id WHERE w.chat_id=r.referrer AND w.kind='reward' AND o.buyer='tg:'||r.chat_id),
- (SELECT COALESCE(SUM(b.bytes),0) FROM tg_ref_bonus b JOIN orders o ON o.id=b.order_id WHERE b.chat_id=r.referrer AND o.buyer='tg:'||r.chat_id)
+ (SELECT COALESCE(SUM(b.bytes),0) FROM tg_ref_bonus b JOIN orders o ON o.id=b.order_id WHERE b.seller='' AND b.chat_id=r.referrer AND o.buyer='tg:'||r.chat_id)
 FROM tg_referrals r LEFT JOIN tg_users u ON u.chat_id=r.chat_id WHERE r.referrer=? ORDER BY r.unix DESC LIMIT ?`, chat, limit)
 	if err != nil {
 		return nil, err
@@ -256,15 +256,15 @@ func (s *Store) ReferralStatsAll(ctx context.Context, top int) (ReferralStats, e
 	q(&st.Sales, `SELECT COALESCE(SUM(o.amount),0) FROM orders o JOIN tg_referrals r ON o.buyer='tg:'||r.chat_id WHERE o.seller='' AND o.status='fulfilled' AND o.stars=0`)
 	q(&st.Toman, `SELECT COALESCE(SUM(delta),0) FROM toman_wallet WHERE seller='' AND kind='gift' AND note='invited customer bought'`)
 	q(&st.Stars, `SELECT COALESCE(SUM(delta),0) FROM tg_wallet WHERE kind='reward'`)
-	q(&st.Bytes, `SELECT COALESCE(SUM(bytes),0) FROM tg_ref_bonus`)
-	q(&st.Discounts, `SELECT COALESCE(SUM(discount),0) FROM orders WHERE discount_code=? AND status='fulfilled'`, InviteCode)
+	q(&st.Bytes, `SELECT COALESCE(SUM(bytes),0) FROM tg_ref_bonus WHERE seller=''`)
+	q(&st.Discounts, `SELECT COALESCE(SUM(discount),0) FROM orders WHERE seller='' AND discount_code=? AND status='fulfilled'`, InviteCode)
 	if top <= 0 || top > 50 {
 		top = 10
 	}
 	rows, err := s.ro.QueryContext(ctx, `SELECT r.referrer, COALESCE(u.name,''), COUNT(*),
  SUM(EXISTS(SELECT 1 FROM orders o WHERE o.buyer='tg:'||r.chat_id AND o.seller='' AND o.status='fulfilled')),
  (SELECT COALESCE(SUM(delta),0) FROM toman_wallet w WHERE w.seller='' AND w.chat_id=r.referrer AND w.kind='gift' AND w.note='invited customer bought'),
- (SELECT COALESCE(SUM(bytes),0) FROM tg_ref_bonus b WHERE b.chat_id=r.referrer)
+ (SELECT COALESCE(SUM(bytes),0) FROM tg_ref_bonus b WHERE b.seller='' AND b.chat_id=r.referrer)
 FROM tg_referrals r LEFT JOIN tg_users u ON u.chat_id=r.referrer GROUP BY r.referrer ORDER BY 4 DESC, 3 DESC LIMIT ?`, top)
 	if err != nil {
 		return st, err

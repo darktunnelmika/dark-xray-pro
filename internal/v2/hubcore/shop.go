@@ -425,30 +425,46 @@ func (s *Store) FulfillOrder(ctx context.Context, by Principal, id int64) (strin
 	if n, _ := r.RowsAffected(); n != 1 {
 		return "", fmt.Errorf("%w: order changed meanwhile", ErrInvalid)
 	}
-	if referrer, reward := s.rewardReferral(ctx, id); reward > 0 && rewardHook != nil {
-		rewardHook(referrer, reward, 0)
-	} else if referrer, toman := s.rewardReferralToman(ctx, id); toman > 0 && rewardHook != nil {
-		rewardHook(referrer, 0, toman)
+	tell := noticesFor(o.Seller) // the bot of the shop the order was made in
+	if o.Seller == "" {
+		if referrer, reward := s.rewardReferral(ctx, id); reward > 0 && tell.reward != nil {
+			tell.reward(referrer, reward, 0)
+		} else if referrer, toman := s.rewardReferralToman(ctx, id); toman > 0 && tell.reward != nil {
+			tell.reward(referrer, 0, toman)
+		}
+		if referrer, bytes, to := s.rewardReferralBonus(ctx, id); bytes > 0 && tell.bonus != nil {
+			tell.bonus(referrer, bytes, to)
+		}
+	} else if _, referrer, toman, bytes, to := s.rewardRepReferral(ctx, id); referrer != 0 {
+		if toman > 0 && tell.reward != nil {
+			tell.reward(referrer, 0, toman)
+		}
+		if bytes > 0 && tell.bonus != nil {
+			tell.bonus(referrer, bytes, to)
+		}
 	}
-	if referrer, bytes, to := s.rewardReferralBonus(ctx, id); bytes > 0 && bonusHook != nil {
-		bonusHook(referrer, bytes, to)
-	}
-	if o.Seller == "" && email != "" {
+	if email != "" {
 		if chat, ok := TgChatOfBuyer(o.Buyer); ok {
-			if bytes := s.applyPendingRefBonus(ctx, chat, email); bytes > 0 && bonusHook != nil {
-				bonusHook(chat, bytes, email)
+			var bytes int64
+			if o.Seller == "" {
+				bytes = s.applyPendingRefBonus(ctx, chat, email)
+			} else {
+				bytes = s.applyPendingRepBonus(ctx, o.Seller, chat, email)
+			}
+			if bytes > 0 && tell.bonus != nil {
+				tell.bonus(chat, bytes, email)
 			}
 		}
 	}
 	return email, nil
 }
 
-// rewardHook tells the bot about referral rewards (to notify the inviter):
-// Stars or toman, whichever the order was paid in.
-var rewardHook func(referrer, stars, toman int64)
-
-// SetRewardHook registers the referral notification.
-func SetRewardHook(f func(referrer, stars, toman int64)) { rewardHook = f }
+// SetRewardHook registers the main bot's referral notification (Stars or
+// toman, whichever the order was paid in); see SetReferralNotices.
+func SetRewardHook(f func(referrer, stars, toman int64)) {
+	n := noticesFor("")
+	SetReferralNotices("", f, n.bonus)
+}
 
 // CancelOrder closes a pending order without touching any client or credit.
 func (s *Store) CancelOrder(ctx context.Context, by Principal, id int64) error {
