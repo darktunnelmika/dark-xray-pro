@@ -62,9 +62,13 @@ function roomCount(el, to, fmt, move) {
 }
 
 function roomChart(E, hist) {
-  const W = 340, H = 84, top = Math.max(1, ...hist) * 1.15;
+  // The chart shows the rise and fall, not the distance from zero: its floor
+  // sits under the lowest point, but never so close that a steady speed
+  // looks like a storm (the band is at least a quarter of the highest).
+  const W = 340, H = 84, hi = Math.max(1, ...hist), lo = Math.min(hi, ...hist);
+  const band = Math.max(hi - lo, hi * 0.25), top = hi + band * 0.15, floor = Math.max(0, top - band * 1.45);
   const n = Math.max(2, hist.length);
-  const pts = hist.map((v, i) => [((i * (W - 4)) / (n - 1)).toFixed(1), (H - 6 - (v / top) * (H - 16)).toFixed(1)]);
+  const pts = hist.map((v, i) => [((i * (W - 4)) / (n - 1)).toFixed(1), (H - 6 - ((Math.max(v, floor) - floor) / (top - floor)) * (H - 16)).toFixed(1)]);
   if (!pts.length) return;
   E.line.setAttribute("points", pts.map((p) => p.join(",")).join(" "));
   E.area.setAttribute("d", `M0,${H} L${pts.map((p) => p.join(",")).join(" L")} L${pts[pts.length - 1][0]},${H} Z`);
@@ -82,7 +86,7 @@ function roomTopRows(d) {
     const sub = user ? (t.owner ? `نماینده ${t.name || t.owner}` : "ربات اصلی") : `${num(t.users || 0)} کاربر`;
     return h(user ? "button" : "div", { class: "room-top", onclick: user ? () => userSheet(t.id) : null },
       h("i", {}, num(i + 1)),
-      h("span", { class: "room-top-t" }, h("b", { class: "ltr" }, user ? t.id : t.name || t.id), h("small", {}, sub)),
+      h("span", { class: "room-top-t" }, h("b", { dir: "auto" }, user ? t.id : t.name || t.id), h("small", {}, sub)),
       h("span", { class: "room-sp" }, h("b", {}, roomMbit(t.bps)), h("small", {}, "Mbit/s")));
   });
 }
@@ -170,7 +174,7 @@ function roomView() {
     E.top.replaceChildren(...roomTopRows(ROOM.d));
   } }, label);
   const topCard = h("div", { class: "card room-card" },
-    h("div", { class: "room-card-h" }, h("b", {}, "پرمصرف‌های همین لحظه"), h("div", { class: "room-chips" }, chip("reps", "نماینده‌ها"), chip("users", "کاربران"))),
+    h("div", { class: "room-card-h" }, h("b", {}, "پرمصرف‌های الان"), h("div", { class: "room-chips" }, chip("reps", "نماینده‌ها"), chip("users", "کاربران"))),
     E.top);
   const go = h("button", { class: "room-go", onclick: () => { ROOM.users = null; mSet("roomusers"); } }, h("span", {}, "مدیریت همهٔ کاربران"), h("span", { "aria-hidden": "true" }, "←"));
   roomPaint(d, false);

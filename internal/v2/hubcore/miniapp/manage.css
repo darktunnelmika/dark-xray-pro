@@ -436,7 +436,8 @@ button.tile2m { cursor: pointer; } button.tile2m:active { transform: scale(.98);
 .room-s1 { stop-color: var(--ion); stop-opacity: .5; } .room-s2 { stop-color: var(--ion); stop-opacity: 0; }
 .room-line { fill: none; stroke: var(--ion); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 0 6px color-mix(in oklab, var(--ion) 60%, transparent)); }
 .room-tip { fill: #fff; }
-.room-axis { display: flex; justify-content: space-between; font-size: 11.5px; font-weight: 700; color: var(--muted); }
+.room-chart path { stroke: none; }
+.room-axis { display: flex; justify-content: space-between; direction: ltr; font-size: 11.5px; font-weight: 700; color: var(--muted); } /* as the chart runs: the past on the left, now on the right */
 .room-trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-block-start: 6px; border: 1px solid var(--card-line); border-radius: 18px; background: rgb(0 0 0 / .2); }
 .room-trio > div { display: grid; justify-items: center; gap: 1px; padding: 10px 4px; border-inline-start: 1px solid var(--card-line); min-inline-size: 0; }
 .room-trio > div:first-child { border: 0; }
@@ -471,7 +472,7 @@ button.tile2m { cursor: pointer; } button.tile2m:active { transform: scale(.98);
 button.room-top { cursor: pointer; }
 .room-top > i { display: grid; place-items: center; inline-size: 24px; block-size: 24px; border-radius: 8px; background: color-mix(in oklab, var(--ion) 18%, transparent); color: var(--ember); font-style: normal; font-size: 12px; font-weight: 800; flex: none; }
 .room-top-t { flex: 1; min-inline-size: 0; display: grid; }
-.room-top-t b { font-size: 13.5px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: start; } .room-top-t small { font-size: 11px; font-weight: 700; color: var(--muted); }
+.room-top-t b { font-size: 13.5px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; } .room-top-t small { font-size: 11px; font-weight: 700; color: var(--muted); }
 .room-top .room-sp b { font-size: 15px; }
 .room-none { margin: 6px 0 4px; text-align: center; }
 .room-go { display: flex; align-items: center; justify-content: space-between; gap: 10px; inline-size: 100%; min-block-size: 58px; padding-inline: 20px; border: 0; border-radius: 20px; background: var(--btn-bg); box-shadow: var(--btn-glow); color: var(--on-ion); font: inherit; font-size: 15.5px; font-weight: 800; cursor: pointer; }

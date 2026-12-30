@@ -397,6 +397,10 @@ func TestClientQueriesAreReviewed(t *testing.T) {
 		"hubcore/livestats.go":  2, // rep_id not "~": shops are not counted
 		"hubcore/hotcache.go":   1, // every routed inbound's clients for node configs: shops' clients are served too
 		"hubcore/growth.go":     5, // a group's resellers (never shops), or rep_id not "~": shops are not counted
+		// the owner's control room: clients and who is online by rep_id, and
+		// every client's rep_id: all worlds on purpose, a shop shown as its
+		// figures only (its clients are in no list: miniroom.go asks for rep_id not "~")
+		"hubcore/liverate.go": 3,
 	}
 	re := regexp.MustCompile(`(FROM|JOIN) clients\b`)
 	got := map[string]int{}
