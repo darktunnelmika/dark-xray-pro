@@ -9409,6 +9409,7 @@ function refStatsView(st) {
 // themeGrantCard: the owner gives a reseller an exclusive Mini App theme
 // (exclusivetheme.go) or takes it back. Only that store sees it.
 function themeGrantCard(r) {
+  const fa = lang === "fa", T = (a, b) => (fa ? a : b);
   const out = h("div", { class: "form" }, h("p", { class: "muted small" }, "…"));
   api("GET", "/api/v2/admin/theme-grants").then((d) => {
     const mine = ((d.grants || []).find((g) => g.rep === r.ID) || {}).theme || "";
@@ -9417,8 +9418,7 @@ function themeGrantCard(r) {
       (d.themes || []).map((x) => h("option", { value: x.id, selected: x.id === mine ? "" : null }, x.name + (holder(x.id) ? ` (${T("الان مال", "now")} ${holder(x.id).name || holder(x.id).rep})` : ""))));
     const err = h("div", { class: "error" });
     fill(out,
-      h("p", { class: "small muted" }, T("تم اختصاصی فقط برای همین نماینده است: در فهرست تم‌های بقیه دیده نمی‌شود و خودش هم نمی‌تواند آن را به کسی بدهد. با دادن تم، مینی‌اپ ربات او همان لحظه با این تم و لودینگ زنده‌اش باز می‌شود.",
-        "An exclusive theme belongs to this reseller alone: no other store sees it and the reseller cannot pass it on. Once given, its bot's Mini App opens with this theme and its living opening.")),
+      h("p", { class: "small muted" }, T("فقط برای همین نماینده؛ بقیه آن را نمی‌بینند.", "For this reseller only; no other store sees it.")),
       h("label", {}, h("span", {}, T("تم", "Theme")), sel), err,
       h("button", { class: "primary", onclick: async () => {
         err.textContent = "";
@@ -9437,7 +9437,7 @@ function repReferralCard(url) {
   const out = h("div", { class: "form" }, h("p", { class: "muted small" }, "…"));
   const card = h("div", { class: "card form" }, h("h2", {}, fa ? "👥 دعوت دوستان (رفرال)" : "👥 Invite friends (referrals)"), out);
   const load = () => api("GET", url).then((d) => {
-    if (!d.allowed) { fill(out, h("p", { class: "muted small" }, fa ? "دعوت دوستان برای این پنل فعال نیست." : "Invitations are not available for this panel.")); return; }
+    if (!d.allowed) { fill(out, h("p", { class: "muted small" }, fa ? "برای این پنل فعال نیست." : "Not available for this panel.")); return; }
     const p = d.policy || {};
     const num = (v, attrs = {}) => h("input", { type: "number", min: "0", value: String(v ?? 0), dir: "ltr", ...attrs });
     const on = h("input", { type: "checkbox", checked: !!p.enabled }), first = h("input", { type: "checkbox", checked: !!p.first_only });
@@ -9445,13 +9445,12 @@ function repReferralCard(url) {
     const err = h("div", { class: "error" });
     const lab = (l, el, hint) => h("label", {}, h("span", {}, l), el, hint ? h("small", { class: "muted" }, hint) : null);
     fill(out,
-      h("p", { class: "small muted" }, fa ? "مشتری‌های ربات شما با لینک اختصاصی‌شان دوستانشان را دعوت می‌کنند. پاداش به کیف پول تومانی دعوت‌کننده در همین ربات می‌رود و تخفیف و گیگ هدیه هم با شماست (گیگ هدیه مثل هر حجمی از اعتبارتان کم می‌شود)."
-        : "Your bot's customers invite friends with their own link. The reward goes to the inviter's toman wallet in your bot; the discount and any volume bonus are yours to give (the bonus is charged to your credit like any volume)."),
+      h("p", { class: "small muted" }, fa ? "پاداش به کیف پول دعوت‌کننده در ربات شما می‌رود؛ هزینهٔ پاداش، تخفیف و گیگ هدیه با شماست." : "Rewards go to the inviter's wallet in your bot; you bear rewards, discounts and bonus volume."),
       h("label", { class: "check" }, on, h("span", {}, fa ? "دعوت دوستان روشن باشد" : "Invitations on")),
-      h("div", { class: "two" }, lab(fa ? "پاداش: درصد از مبلغ خرید دوست" : "Reward: share of the friend's purchase (%)", pct), lab(fa ? "پاداش: مبلغ ثابت هر خرید (تومان)" : "Reward: fixed per purchase (toman)", fix)),
-      h("div", { class: "two" }, lab(fa ? "سقف پاداش هر خرید (تومان، ۰ = بدون سقف)" : "Cap per purchase (toman, 0 = none)", mx), h("label", { class: "check" }, first, h("span", {}, fa ? "پاداش فقط برای اولین خرید هر دوست" : "Reward only the friend's first purchase"))),
-      h("div", { class: "two" }, lab(fa ? "تخفیف دوست روی اولین خرید (٪)" : "Friend's discount on the first purchase (%)", inv),
-        d.sub_seller ? null : lab(fa ? "گیگ هدیه برای دعوت‌کننده (با اولین خرید هر دوست)" : "Bonus GB for the inviter (each friend's first purchase)", gb)),
+      h("div", { class: "two" }, lab(fa ? "درصد پاداش" : "Reward %", pct), lab(fa ? "پاداش ثابت (تومان)" : "Fixed reward (toman)", fix)),
+      h("div", { class: "two" }, lab(fa ? "سقف پاداش (تومان)" : "Reward cap (toman)", mx), h("label", { class: "check" }, first, h("span", {}, fa ? "فقط اولین خرید" : "First purchase only"))),
+      h("div", { class: "two" }, lab(fa ? "تخفیف دوست (٪)" : "Friend's discount %", inv),
+        d.sub_seller ? null : lab(fa ? "گیگ هدیه دعوت‌کننده" : "Inviter bonus GB", gb)),
       err,
       h("button", { class: "primary", onclick: async () => {
         err.textContent = "";
@@ -9460,7 +9459,6 @@ function repReferralCard(url) {
           toast(t("saved")); load();
         } catch (x) { err.textContent = x.message; }
       } }, t("save")),
-      d.bot ? h("p", { class: "small muted" }, fa ? `مشتری‌ها لینکشان را از دکمهٔ «👥 دعوت دوستان» در @${d.bot} می‌گیرند.` : `Customers get their link from "👥 Invite friends" in @${d.bot}.`) : null,
       h("h3", {}, fa ? "آمار" : "Figures"), refStatsView(d.stats));
   }).catch((e) => fill(out, h("p", { class: "error" }, e.message)));
   load();
@@ -9476,7 +9474,7 @@ function repReferralsOwner() {
     const allow = h("input", { type: "checkbox", checked: !!d.allowed, onchange: async () => { try { await api("PUT", "/api/v2/admin/rep-referrals", { allowed: allow.checked }); toast(t("saved")); } catch (x) { toast(x.message); allow.checked = !allow.checked; } } });
     const reps = d.reps || [];
     fill(box,
-      h("label", { class: "check" }, allow, h("span", {}, fa ? "نماینده‌ها در ربات خودشان دعوت دوستان داشته باشند (قوانین و هزینه با خودشان)" : "Resellers may run invitations in their own bots (their rules, their cost)")),
+      h("label", { class: "check" }, allow, h("span", {}, fa ? "رفرال در ربات نماینده‌ها مجاز است" : "Allow referrals in resellers' bots")),
       reps.length ? h("div", { class: "table-wrap" }, h("table", {},
         h("thead", {}, h("tr", {}, [fa ? "نماینده" : "Reseller", fa ? "وضعیت" : "State", fa ? "دعوت" : "Invited", fa ? "خرید" : "Bought", fa ? "پاداش (تومان)" : "Rewards (toman)", ""].map((x) => h("th", {}, x)))),
         h("tbody", {}, reps.map((r) => h("tr", {},
@@ -9484,7 +9482,7 @@ function repReferralsOwner() {
           h("td", {}, r.blocked ? (fa ? "⛔️ متوقف" : "⛔️ stopped") : r.enabled ? (fa ? "🟢 روشن" : "🟢 on") : (fa ? "خاموش" : "off")),
           h("td", {}, fmtNum(r.invited)), h("td", {}, fmtNum(r.bought)), h("td", {}, fmtNum(r.toman)),
           h("td", {}, h("button", { class: "ghost small", onclick: async () => { try { await api("PUT", `/api/v2/admin/reps/${encodeURIComponent(r.rep)}/referral`, { blocked: !r.blocked }); toast(t("saved")); load(); } catch (x) { toast(x.message); } } },
-            r.blocked ? (fa ? "اجازه دوباره" : "Allow") : (fa ? "توقف" : "Stop")))))))) : h("p", { class: "muted small" }, fa ? "هنوز نماینده‌ای دعوت دوستان را روشن نکرده." : "No reseller has turned invitations on yet."));
+            r.blocked ? (fa ? "اجازه دوباره" : "Allow") : (fa ? "توقف" : "Stop")))))))) : h("p", { class: "muted small" }, "—"));
   }).catch((e) => fill(box, h("p", { class: "error" }, e.message)));
   load();
   return box;
