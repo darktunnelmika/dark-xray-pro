@@ -284,7 +284,7 @@ func registerMiniApp(mux *http.ServeMux, s *Store) {
 		out := map[string]any{"user": u, "services": services, "orders": orders, "products": products,
 			"pay_text": s.Setting(r.Context(), "tg_pay_text"), "support": ss.SupportURL, "title": ss.Title, "announce": ss.Announce,
 			"stars": invoiceLinker != nil && seller == "", "wallet": 0, "bot": s.Setting(r.Context(), "tg_username"),
-			"toman": s.TomanBalance(r.Context(), seller, u.ID), "accent": ss.Accent, "logo": ss.Logo, "shop_text": s.ShopText(r.Context(), seller), "theme": s.Setting(r.Context(), "theme:"+seller),
+			"toman": s.TomanBalance(r.Context(), seller, u.ID), "accent": ss.Accent, "logo": ss.Logo, "shop_text": s.ShopText(r.Context(), seller), "theme": s.StoreTheme(r.Context(), seller),
 			"look": s.AppLookFor(r.Context(), seller)}
 		if seller == "" {
 			out["wallet"] = s.WalletBalance(r.Context(), u.ID)
@@ -733,7 +733,13 @@ func (s *Store) RepMiniAppURL(ctx context.Context, seller, subBase string) strin
 	if !s.MiniAppOn(ctx, seller) {
 		return ""
 	}
-	return s.MiniAppURL(ctx, subBase)
+	u := s.MiniAppURL(ctx, subBase)
+	if t := s.StoreTheme(ctx, seller); t != "" {
+		if _, ok := exclusiveTheme(t); ok {
+			u = themeMark(u, t) // its opening shows at once (miniapp/splash.js)
+		}
+	}
+	return u
 }
 
 func (s *Store) productOf(ctx context.Context, id, seller string) bool {

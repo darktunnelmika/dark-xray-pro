@@ -1926,7 +1926,8 @@ function applyLook(L) {
   if (L.theme) root.classList.add("th-" + L.theme);
   // The hub's own living theme is always dark.
   const um = lookPreview ? "" : userScheme(), mode = um || L.mode;
-  root.classList.toggle("light", L.theme !== "signature" && (mode === "light" || (mode !== "dark" && !!tg && tg.colorScheme === "light")));
+  // So is an exclusive store theme made for the night (exclusivetheme.go).
+  root.classList.toggle("light", L.theme !== "signature" && L.theme !== "arda" && (mode === "light" || (mode !== "dark" && !!tg && tg.colorScheme === "light")));
   liveBg.col = ""; liveBg.sync(L.theme === "signature" && !crOn());
   const st = root.style;
   for (const p of ["--ion", "--ion-2", "--on-ion"]) st.removeProperty(p);

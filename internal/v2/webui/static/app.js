@@ -8632,7 +8632,8 @@ async function viewReps() {
         isTop ? item("folder", T("جابه‌جایی به دستهٔ دیگر", "Move to another group"), () => groupForm(r)) : null]],
       [T("برند و ربات", "Brand and bot"), [
         item("bot", T("ربات و کارت", "Bot and card"), () => openModal(`${T("ربات و کارت", "Bot & card")} · ${who}`, h("div", { class: "form" }, repBotCard(`/api/v2/admin/reps/${id}/bot`), sellerCardCard(`/api/v2/shop/card?seller=${id}`)))),
-        item("image", T("برند و صفحهٔ اشتراک", "Brand and sub page"), () => openModal(`${T("برند و صفحهٔ اشتراک", "Brand & subscription page")} · ${who}`, repBrandCard(`/api/v2/admin/reps/${id}/brand`)))]],
+        item("image", T("برند و صفحهٔ اشتراک", "Brand and sub page"), () => openModal(`${T("برند و صفحهٔ اشتراک", "Brand & subscription page")} · ${who}`, repBrandCard(`/api/v2/admin/reps/${id}/brand`))),
+        fullOwner() ? item("image", T("تم اختصاصی مینی‌اپ 🔒", "Exclusive Mini App theme 🔒"), () => openModal(`${T("تم اختصاصی", "Exclusive theme")} · ${who}`, themeGrantCard(r))) : null]],
       [T("گزارش", "Reports"), [
         item("analytics", T("آمار و نمودارها", "Statistics"), () => { location.hash = `#/repstats?group=${encodeURIComponent(`rep:${r.ID}`)}`; }),
         item("activity", t("activity"), () => { location.hash = `#/activity?rep=${id}`; })]],
@@ -9403,6 +9404,29 @@ function refStatsView(st) {
       h("tbody", {}, st.top.map((v, i) => h("tr", {},
         h("td", {}, fmtNum(i + 1)), h("td", {}, h("span", {}, v.name || "—"), " ", h("span", { class: "small muted", dir: "ltr" }, String(v.chat))),
         h("td", {}, fmtNum(v.invited)), h("td", {}, fmtNum(v.bought)), h("td", {}, fmtNum(v.toman)), h("td", {}, v.bytes ? gb(v.bytes) : "—")))))) : null);
+}
+
+// themeGrantCard: the owner gives a reseller an exclusive Mini App theme
+// (exclusivetheme.go) or takes it back. Only that store sees it.
+function themeGrantCard(r) {
+  const out = h("div", { class: "form" }, h("p", { class: "muted small" }, "…"));
+  api("GET", "/api/v2/admin/theme-grants").then((d) => {
+    const mine = ((d.grants || []).find((g) => g.rep === r.ID) || {}).theme || "";
+    const holder = (id) => (d.grants || []).find((g) => g.theme === id && g.rep !== r.ID);
+    const sel = h("select", {}, h("option", { value: "" }, T("بدون تم اختصاصی", "No exclusive theme")),
+      (d.themes || []).map((x) => h("option", { value: x.id, selected: x.id === mine ? "" : null }, x.name + (holder(x.id) ? ` (${T("الان مال", "now")} ${holder(x.id).name || holder(x.id).rep})` : ""))));
+    const err = h("div", { class: "error" });
+    fill(out,
+      h("p", { class: "small muted" }, T("تم اختصاصی فقط برای همین نماینده است: در فهرست تم‌های بقیه دیده نمی‌شود و خودش هم نمی‌تواند آن را به کسی بدهد. با دادن تم، مینی‌اپ ربات او همان لحظه با این تم و لودینگ زنده‌اش باز می‌شود.",
+        "An exclusive theme belongs to this reseller alone: no other store sees it and the reseller cannot pass it on. Once given, its bot's Mini App opens with this theme and its living opening.")),
+      h("label", {}, h("span", {}, T("تم", "Theme")), sel), err,
+      h("button", { class: "primary", onclick: async () => {
+        err.textContent = "";
+        try { await api("PUT", `/api/v2/admin/reps/${encodeURIComponent(r.ID)}/theme`, { theme: sel.value }); toast(t("saved")); }
+        catch (x) { err.textContent = x.message; }
+      } }, t("save")));
+  }).catch((e) => fill(out, h("p", { class: "error" }, e.message)));
+  return out;
 }
 
 // repReferralCard: a reseller's invitations in its own bot — on or off, the

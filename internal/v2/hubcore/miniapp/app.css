@@ -586,6 +586,22 @@ html { overflow-anchor: auto; scrollbar-gutter: stable; }
   --tab-bg: rgb(255 255 255 / .9);
 }
 
+/* ArdaVPN — an exclusive theme (exclusivetheme.go): matte black, teal neon
+   from the store's ninja; always dark (applyLook) */
+.th-arda {
+  --ion: #22f0d2; --ion-2: #12b8c4; --ember: #22f0d2; --on-ion: #02110f;
+  --bg: #030809; --surface: #071214; --surface-2: #0b1b1d; --line: rgb(34 240 210 / .16);
+  --text: #dff7f3; --muted: #7fa3a0; --good: #22f0d2; --warn: #ffd166;
+  --page-bg: radial-gradient(80% 45% at 50% 0%, rgb(34 240 210 / .14), transparent 70%), radial-gradient(60% 35% at 50% 100%, rgb(18 184 196 / .1), transparent 70%);
+  --card-bg: linear-gradient(160deg, rgb(34 240 210 / .07), rgb(18 184 196 / .02)), #061113; --card-line: rgb(34 240 210 / .24);
+  --card-shadow: 0 0 0 1px rgb(34 240 210 / .05), 0 0 24px rgb(34 240 210 / .07) inset;
+  --btn-bg: linear-gradient(90deg, var(--ion), var(--ion-2)); --btn-glow: 0 0 22px color-mix(in oklab, var(--ion) 40%, transparent);
+  --hero-bg: linear-gradient(150deg, #0a2b2c 0%, #051416 55%, #030809 100%);
+  --hero-line: rgb(34 240 210 / .4); --hero-shadow: 0 0 34px rgb(34 240 210 / .18), inset 0 0 0 1px rgb(34 240 210 / .12);
+  --tab-bg: rgb(5 14 15 / .92);
+}
+:root.th-arda .sky-val b { text-shadow: 0 0 16px var(--ion), 0 0 2px #fff; }
+
 /* مینیمال — minimal: no glow, no gradient, big type and air */
 .th-minimal {
   --ion: #f4f4f5; --ion-2: #f4f4f5; --ember: #ff5a36; --on-ion: #0b0b0c;
@@ -1093,6 +1109,11 @@ body::after { content: ""; position: fixed; z-index: -1; pointer-events: none; l
 #splash canvas { inline-size: 210px; block-size: 210px; }
 #splash b { direction: ltr; font: 800 30px/1 ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: .5em; margin-inline-end: -.5em; color: #f7f2f0; animation: fade .5s .85s both; }
 #splash b i { font-style: normal; color: #ff2b44; }
+/* an exclusive theme's opening: its own picture, alive (splash.js living) */
+#splash.living { background: radial-gradient(circle at 50% 42%, #062224 0, #030809 70%); gap: 18px; transition: opacity .45s ease; }
+#splash.living canvas { inline-size: auto; block-size: auto; }
+#splash.living b.lv { font: 800 30px/1 system-ui, sans-serif; letter-spacing: .12em; margin: 0; color: #c9fff6; opacity: 0; transform: translateY(8px); animation: none; transition: opacity .5s, transform .5s, text-shadow .5s; }
+#splash.living b.lv.on { opacity: 1; transform: none; text-shadow: 0 0 6px #22f0d2, 0 0 18px #22f0d2, 0 0 36px #0aa; }
 
 /* ---------- the shop: two steps, two kinds, plans as tiles in a terminal window ---------- */
 .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; direction: ltr; unicode-bidi: isolate; display: inline-block; }

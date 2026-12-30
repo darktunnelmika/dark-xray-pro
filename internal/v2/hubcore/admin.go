@@ -1616,6 +1616,21 @@ func AdminHandlerWith(s *Store, adminToken, subBase string, ui http.Handler, ext
 		err := s.SetRepReferralsAllowed(r.Context(), in.Allowed)
 		reply(w, map[string]bool{"ok": err == nil}, err)
 	}))
+	// Exclusive Mini App themes (exclusivetheme.go): which there are, who
+	// holds one, and giving or taking one back.
+	mux.HandleFunc("GET /api/v2/admin/theme-grants", guard(func(w http.ResponseWriter, r *http.Request) {
+		reply(w, map[string]any{"themes": ExclusiveThemes(), "grants": s.ThemeGrants(r.Context())}, nil)
+	}))
+	mux.HandleFunc("PUT /api/v2/admin/reps/{id}/theme", guard(func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Theme string `json:"theme"`
+		}
+		if !decode(w, r, &in) {
+			return
+		}
+		err := s.GrantTheme(r.Context(), r.PathValue("id"), in.Theme)
+		reply(w, map[string]bool{"ok": err == nil}, err)
+	}))
 	mux.HandleFunc("PUT /api/v2/admin/reps/{id}/referral", guard(func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Blocked bool `json:"blocked"`

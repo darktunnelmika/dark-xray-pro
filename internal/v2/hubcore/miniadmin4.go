@@ -28,7 +28,7 @@ func registerMiniAdmin4(mux *http.ServeMux, s *Store,
 		ctx := r.Context()
 		sub := !m.Owner && s.IsSubSeller(ctx, m.Seller)
 		out := map[string]any{"welcome": s.Welcome(ctx, m.Seller), "shop_text": s.ShopText(ctx, m.Seller), "join": s.JoinPolicy(ctx, m.Seller),
-			"owner": m.Owner, "sub_seller": sub, "theme": s.Setting(ctx, "theme:"+m.Seller)}
+			"owner": m.Owner, "sub_seller": sub, "theme": s.StoreTheme(ctx, m.Seller)}
 		out["trial"] = s.TrialPolicyFor(ctx, m.Seller) // every panel runs its own free trial
 		if !m.Owner {
 			b := s.RepBrand(ctx, m.Seller)
@@ -64,7 +64,7 @@ func registerMiniAdmin4(mux *http.ServeMux, s *Store,
 		}
 		ctx := r.Context()
 		if in.Theme != nil {
-			if !validThemeFor(m.Seller, *in.Theme) {
+			if !s.themeAllowed(ctx, m.Seller, *in.Theme) {
 				http.Error(w, "تم نامعتبر است.", http.StatusBadRequest)
 				return
 			}
@@ -126,9 +126,12 @@ func registerMiniAdmin4(mux *http.ServeMux, s *Store,
 			return
 		}
 		ctx := r.Context()
-		out := map[string]any{"theme": s.Setting(ctx, "theme:"+m.Seller), "look": s.AppLookFor(ctx, m.Seller)}
+		out := map[string]any{"theme": s.StoreTheme(ctx, m.Seller), "look": s.AppLookFor(ctx, m.Seller)}
 		if m.Seller == "" {
 			out["hub_theme"] = HubTheme // the hub's own store has its own theme to choose
+		} else if g := s.GrantedTheme(ctx, m.Seller); g != "" {
+			t, _ := exclusiveTheme(g)
+			out["exclusive_theme"] = t // the theme the owner made for this store (exclusivetheme.go)
 		}
 		// For the preview: the shop's name, logo and colour, and whether its
 		// store sells panels (the «نمایندگی» button).
@@ -157,7 +160,7 @@ func registerMiniAdmin4(mux *http.ServeMux, s *Store,
 			return
 		}
 		ctx := r.Context()
-		if in.Theme != nil && !validThemeFor(m.Seller, *in.Theme) {
+		if in.Theme != nil && !s.themeAllowed(ctx, m.Seller, *in.Theme) {
 			http.Error(w, "تم نامعتبر است.", http.StatusBadRequest)
 			return
 		}
