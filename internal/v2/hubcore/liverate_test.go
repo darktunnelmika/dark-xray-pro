@@ -57,7 +57,8 @@ func TestRoomLive(t *testing.T) {
 	// A node that was cut off sends what it kept: not speed.
 	s.rateAdd("n1", 3, t0+50, []liveAdd{{"a1", 1 << 40}})
 
-	*now = time.Unix(t0+15, 0)
+	const settle = rateSettle * rateBucket // a slot counts once it has settled
+	*now = time.Unix(t0+15+settle, 0)
 	v, err := s.RoomLive(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -104,11 +105,11 @@ func TestRoomLive(t *testing.T) {
 	s2.rateAdd("n2", 1, t0+10, []liveAdd{{"me1", 1}})
 	s2.rateAdd("n2", 2, t0+22, []liveAdd{{"me1", 1200}})
 	s2.rateAdd("n2", 2, t0+22, []liveAdd{{"a1", 301}})
-	*now2 = time.Unix(t0+20, 0) // the slot of second 20 is not whole yet: two of the three count
+	*now2 = time.Unix(t0+20+settle, 0) // the slot of second 20 is not counted yet: two of the three are
 	if v, _ := s2.RoomLive(ctx); v.BPS != (400+400+100+100)/15 {
 		t.Fatalf("two slots of a spread report: %d", v.BPS)
 	}
-	*now2 = time.Unix(t0+25, 0)
+	*now2 = time.Unix(t0+25+settle, 0)
 	v, _ = s2.RoomLive(ctx)
 	if v.BPS != 1501/15 || v.Groups[len(v.Groups)-1].BPS != 80 || v.Groups[len(v.Groups)-2].BPS != 301/15 {
 		t.Fatalf("a spread report: %d %+v", v.BPS, v.Groups)
@@ -182,7 +183,7 @@ func TestRoomUsers(t *testing.T) {
 	t0 := now.Unix()
 	s.rateAdd("n1", 1, t0, []liveAdd{{"a1", 1}})
 	s.rateAdd("n1", 2, t0+5, []liveAdd{{"a1", 300}, {"me1", 3000}, {"t-u1", 90000}})
-	*now = time.Unix(t0+10, 0)
+	*now = time.Unix(t0+10+rateSettle*rateBucket, 0)
 	list, counts, err := s.RoomUsers(ctx, "", "", "")
 	if err != nil || len(list) != 3 || list[0].Name != "me1" || list[0].BPS != 200 || list[1].Name != "a1" || list[1].BPS != 20 || list[1].Seller != "ali" || list[1].SellerName != "Ali Shop" {
 		t.Fatalf("all %v %+v", err, list)

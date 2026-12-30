@@ -3,6 +3,9 @@
 // user, and every user that is the owner's to manage. Only the panel's owner
 // sees it (the hub refuses anyone else).
 //
+// The speed is an average of about fifteen seconds and runs ten to
+// twenty-five behind the wire (the nodes report every five).
+//
 // The live page asks every few seconds and changes the numbers in place: the
 // page is not drawn again, so nothing jumps under the finger.
 

@@ -17,8 +17,12 @@ import (
 // (rateAdd, from usageinbox.go) its bytes are added to a ring of
 // rateBucket-second slots in memory, by node and by client, at the time the
 // hub received it. Nothing here reads the usage tables: a speed is the sum
-// of the last rateWindow whole slots over their seconds, so "now" is an
-// average of about fifteen seconds and trails the wire by five to twenty.
+// of rateWindow whole slots over their seconds, so "now" is an average of
+// about fifteen seconds and trails the wire by ten to twenty-five. The
+// newest whole slot is left out (rateSettle): reports received in its last
+// second are still being stored when it ends, and with it the figure read
+// 10% under the ledger and swung by a quarter from one look to the next
+// (measured on the hub, 30 Dec 2026).
 //
 // A report covers the time since the node's report before it, so its bytes
 // are spread over the slots of that time; the first report of a node after
@@ -29,7 +33,8 @@ const (
 	rateBucket = 5  // seconds a slot holds
 	rateKeep   = 96 // slots kept: eight minutes
 	rateWindow = 3  // whole slots "now" is averaged over
-	rateEmails = 5  // newest slots that keep sums by client
+	rateSettle = 1  // newest whole slots left out: their reports are still being stored
+	rateEmails = 6  // newest slots that keep sums by client
 	rateStale  = 30 // seconds: a report covering more is not live
 	rateHist   = 60 // points of the chart: five minutes
 
@@ -319,7 +324,7 @@ func (s *Store) RoomLive(ctx context.Context) (RoomLive, error) {
 	own := s.rateOwners(ctx)
 
 	// The ring: the chart's slots, and the window's sums by node and client.
-	nowN := now.Unix() / rateBucket
+	nowN := now.Unix()/rateBucket - rateSettle
 	raw := make([]int64, rateHist+rateWindow-1)
 	byNode, byEmail := map[string]int64{}, map[string]int64{}
 	var winTotal int64
@@ -524,7 +529,7 @@ func (s *Store) roomPeak(ctx context.Context, now time.Time, bps int64, warm boo
 // roomSpeeds is each client's speed in the window (bytes a second), for the
 // control room's list of users.
 func (s *Store) roomSpeeds() map[string]int64 {
-	nowN := s.now().Unix() / rateBucket
+	nowN := s.now().Unix()/rateBucket - rateSettle
 	out := map[string]int64{}
 	r := &s.rate
 	r.mu.Lock()
