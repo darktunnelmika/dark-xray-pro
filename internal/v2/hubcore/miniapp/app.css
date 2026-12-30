@@ -1110,10 +1110,34 @@ body::after { content: ""; position: fixed; z-index: -1; pointer-events: none; l
 #splash b { direction: ltr; font: 800 30px/1 ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: .5em; margin-inline-end: -.5em; color: #f7f2f0; animation: fade .5s .85s both; }
 #splash b i { font-style: normal; color: #ff2b44; }
 /* an exclusive theme's opening: its own picture, alive (splash.js living) */
-#splash.living { background: radial-gradient(circle at 50% 42%, #062224 0, #030809 70%); gap: 18px; transition: opacity .45s ease; }
-#splash.living canvas { inline-size: auto; block-size: auto; }
-#splash.living b.lv { font: 800 30px/1 system-ui, sans-serif; letter-spacing: .12em; margin: 0; color: #c9fff6; opacity: 0; transform: translateY(8px); animation: none; transition: opacity .5s, transform .5s, text-shadow .5s; }
-#splash.living b.lv.on { opacity: 1; transform: none; text-shadow: 0 0 6px #22f0d2, 0 0 18px #22f0d2, 0 0 36px #0aa; }
+#splash.living { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; background: radial-gradient(70% 50% at 50% 45%, #052022 0, #020607 72%); transition: opacity .45s ease; }
+.lv-stage { position: relative; inline-size: min(82vw, 340px); aspect-ratio: 1; -webkit-mask-image: radial-gradient(circle at 50% 47%, #000 50%, transparent 71%); mask-image: radial-gradient(circle at 50% 47%, #000 50%, transparent 71%); }
+.lv-stage > * { position: absolute; }
+.lv-img, .lv-glow { inset: 0; inline-size: 100%; block-size: 100%; opacity: 0; }
+.lv-glow { mix-blend-mode: screen; }
+.lv-visor { border-radius: 50%; overflow: hidden; opacity: 0; mix-blend-mode: screen; background: radial-gradient(closest-side, rgb(34 240 210 / .85), rgb(34 240 210 / .25) 60%, transparent); filter: blur(2px); }
+.lv-scan { position: absolute; inset-block: 0; inline-size: 30%; inset-inline-start: 0; background: linear-gradient(90deg, transparent, rgb(235 255 252 / .95), transparent); transform: translateX(-120%); }
+.lv-mist { inset-inline: -20%; block-size: 34%; inset-block-end: -6%; background: radial-gradient(40% 60% at 30% 60%, rgb(34 240 210 / .22), transparent 70%), radial-gradient(35% 55% at 75% 55%, rgb(18 184 196 / .2), transparent 70%); opacity: 0; filter: blur(6px); }
+.lv-glint { inline-size: 13%; aspect-ratio: 1; translate: -50% -50%; scale: 0; background: #effffc; clip-path: polygon(50% 0, 56% 44%, 100% 50%, 56% 56%, 50% 100%, 44% 56%, 0 50%, 44% 44%); filter: drop-shadow(0 0 6px #22f0d2); }
+#splash.living b.lv { font: 800 30px/1 system-ui, sans-serif; letter-spacing: .14em; margin: 0; direction: ltr; color: #c9fff6; opacity: 0; transform: translateY(8px); animation: none; }
+#splash.living.go .lv-img { animation: lv-rise .9s cubic-bezier(.2, .8, .2, 1) both; }
+#splash.living.go .lv-glow { animation: lv-flick 1.2s .6s both; }
+#splash.living.go .lv-visor { animation: lv-visor .5s .5s both, lv-pulse 1.6s 1s ease-in-out infinite alternate; }
+#splash.living.go .lv-scan { animation: lv-scan .7s .85s cubic-bezier(.4, 0, .2, 1) both; }
+#splash.living.go .lv-mist { animation: lv-in .8s .3s both, lv-drift 7s ease-in-out infinite alternate; }
+#splash.living.go .m2 { animation-duration: .8s, 9s; animation-direction: normal, alternate-reverse; inset-block-end: 2%; }
+#splash.living.go .m3 { animation-duration: .8s, 11s; opacity: .7; inset-block-end: -12%; }
+#splash.living.go .lv-glint { animation: lv-glint .45s ease-out both; }
+#splash.living.go b.lv { animation: lv-name .6s 1.15s both; }
+@keyframes lv-rise { from { opacity: 0; transform: scale(1.12); filter: brightness(.3); } to { opacity: 1; transform: none; filter: none; } }
+@keyframes lv-flick { 0%, 12%, 30%, 52% { opacity: 0; } 6%, 22%, 40%, 70%, 100% { opacity: .42; } }
+@keyframes lv-visor { from { opacity: 0; transform: scaleX(.4); } to { opacity: 1; transform: none; } }
+@keyframes lv-pulse { from { opacity: .75; } to { opacity: 1; } }
+@keyframes lv-scan { from { transform: translateX(-120%); } to { transform: translateX(360%); } }
+@keyframes lv-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes lv-drift { from { transform: translateX(-6%); } to { transform: translateX(6%); } }
+@keyframes lv-glint { 0% { scale: 0; rotate: 0deg; } 50% { scale: 1; } 100% { scale: 0; rotate: 45deg; } }
+@keyframes lv-name { from { opacity: 0; transform: translateY(8px); text-shadow: none; } to { opacity: 1; transform: none; text-shadow: 0 0 6px #22f0d2, 0 0 18px #22f0d2, 0 0 38px #0aa; } }
 
 /* ---------- the shop: two steps, two kinds, plans as tiles in a terminal window ---------- */
 .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; direction: ltr; unicode-bidi: isolate; display: inline-block; }
@@ -1174,3 +1198,37 @@ body::after { content: ""; position: fixed; z-index: -1; pointer-events: none; l
 .pcalc-r { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 10px; padding: 9px 12px; border-radius: 13px; background: color-mix(in oklab, var(--good, #3ddc84) 9%, transparent); border: 1px solid color-mix(in oklab, var(--good, #3ddc84) 26%, transparent); font-size: 13px; }
 .pcalc-r b { font-weight: 800; } .pcalc-r small { grid-column: 1 / -1; font-size: 11px; color: var(--muted); } .pcalc-r.neg { background: none; border-color: var(--line); color: var(--muted); }
 .pcalc input { padding: 11px 12px; border-radius: 13px; border: 1px solid var(--line); background: var(--surface-2); }
+
+/* ---------- ArdaVPN's home (th-arda): the ninja watches over the page, the
+   hero breathes teal, the call to action shines, the bars pulse ---------- */
+:root.th-arda body::before { background: linear-gradient(180deg, rgb(2 6 7 / .3) 0, rgb(2 6 7 / .75) 32%, var(--bg) 58%), url(arda.webp) 50% -30px / min(150vw, 700px) no-repeat, var(--page-bg); }
+:root.th-arda body { background-image: radial-gradient(rgb(34 240 210 / .07) 1px, transparent 1.4px); }
+:root.th-arda body::after { content: ""; position: fixed; z-index: -1; pointer-events: none; inset-inline: -30%; inset-block-end: -10vh; block-size: 40vh; border: 0; inline-size: auto; margin: 0; left: auto; top: auto; border-radius: 0;
+  background: radial-gradient(40% 50% at 25% 70%, rgb(34 240 210 / .1), transparent 70%), radial-gradient(35% 45% at 75% 65%, rgb(18 184 196 / .09), transparent 70%); filter: blur(8px); animation: ar-drift 16s ease-in-out infinite alternate; }
+:root.th-arda .av { background: #031012; color: var(--ion); border: 1px solid rgb(34 240 210 / .5); box-shadow: 0 0 14px rgb(34 240 210 / .35), inset 0 0 10px rgb(34 240 210 / .15); text-shadow: 0 0 8px var(--ion); }
+:root.th-arda .hello-t h1 { text-shadow: 0 0 14px rgb(34 240 210 / .35); }
+:root.th-arda .announce { position: relative; overflow: hidden; background: rgb(6 22 24 / .8); border-color: rgb(34 240 210 / .28); }
+:root.th-arda .announce::after { content: ""; position: absolute; inset-block: 0; inline-size: 35%; inset-inline-start: -40%; background: linear-gradient(100deg, transparent, rgb(34 240 210 / .14), transparent); animation: ar-sweep 5.5s ease-in-out infinite; }
+:root.th-arda .hero2 { background: linear-gradient(90deg, rgb(3 10 11 / .72), rgb(5 20 22 / .95) 58%), url(arda.webp) -14% 28% / 60% no-repeat, linear-gradient(150deg, #0a2b2c 0%, #051416 55%, #030809 100%); }
+:root.th-arda .hero2::before { content: ""; position: absolute; z-index: -1; inset: -60%; background: conic-gradient(from 0deg, transparent 0 60%, rgb(34 240 210 / .2) 76%, transparent 90%); animation: ar-spin 10s linear infinite; }
+:root.th-arda .hero2::after { content: ""; position: absolute; z-index: -1; inset-inline: 0; block-size: 40%; inset-block-start: -40%; background: linear-gradient(180deg, transparent, rgb(34 240 210 / .07), transparent); animation: ar-scan 4.5s ease-in-out infinite; }
+:root.th-arda .hero2 .ring { position: relative; }
+:root.th-arda .hero2 .ring .val { stroke: var(--ion); filter: drop-shadow(0 0 8px var(--ion)); }
+:root.th-arda .hero2 .ring::before { content: ""; position: absolute; inset: 8%; border-radius: 50%; border: 1px dashed rgb(34 240 210 / .28); animation: ar-spin 26s linear infinite reverse; }
+:root.th-arda .sky-val b, :root.th-arda .hero2 .ring b { text-shadow: 0 0 14px var(--ion), 0 0 2px #fff; }
+:root.th-arda .btn.primary { position: relative; overflow: hidden; box-shadow: 0 0 0 1px rgb(34 240 210 / .4), 0 0 24px rgb(34 240 210 / .35); }
+:root.th-arda .btn.primary::after { content: ""; position: absolute; inset-block: 0; inline-size: 40%; inset-inline-start: -50%; background: linear-gradient(100deg, transparent, rgb(255 255 255 / .5), transparent); animation: ar-sheen 3.4s ease-in-out infinite; }
+:root.th-arda .tile2-bars i.on { animation: ar-breathe 2.4s ease-in-out infinite; transform-origin: bottom; box-shadow: 0 0 10px rgb(34 240 210 / .45); }
+:root.th-arda .tile2, :root.th-arda .qa2-b { border-color: rgb(34 240 210 / .2); }
+:root.th-arda .qa2-b { position: relative; overflow: hidden; }
+:root.th-arda .qa2-b::before { content: ""; position: absolute; inset-inline: 22%; inset-block-start: 0; block-size: 2px; border-radius: 2px; background: var(--ion); box-shadow: 0 0 12px var(--ion); opacity: .8; }
+:root.th-arda .qa2-b svg { filter: drop-shadow(0 0 6px rgb(34 240 210 / .6)); }
+:root.th-arda .section-title::before { box-shadow: 0 0 10px var(--ion); }
+:root.th-arda .tabs { border-color: rgb(34 240 210 / .25); box-shadow: 0 16px 40px rgb(0 0 0 / .5), 0 0 22px rgb(34 240 210 / .12); }
+@keyframes ar-spin { to { transform: rotate(1turn); } }
+@keyframes ar-scan { 0%, 15% { transform: translateY(0); } 85%, 100% { transform: translateY(350%); } }
+@keyframes ar-sheen { 0%, 55% { transform: translateX(0); } 100% { transform: translateX(380%); } }
+@keyframes ar-sweep { 0%, 50% { transform: translateX(0); } 100% { transform: translateX(420%); } }
+@keyframes ar-breathe { 0%, 100% { transform: scaleY(1); } 50% { transform: scaleY(.82); } }
+@keyframes ar-drift { from { transform: translateX(-5%); } to { transform: translateX(5%); } }
+@media (prefers-reduced-motion: reduce) { :root.th-arda .hero2::before, :root.th-arda .hero2::after, :root.th-arda .hero2 .ring::before, :root.th-arda .btn.primary::after, :root.th-arda .announce::after, :root.th-arda .tile2-bars i.on, :root.th-arda body::after { animation: none; } }
