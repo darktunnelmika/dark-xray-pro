@@ -185,6 +185,9 @@ func TestTunnelMonitorBackpack(t *testing.T) {
 		time.Now().UTC().Format(time.RFC3339Nano))), 0o644)
 	writeBP("server-9000-kharej", "203.0.113.9:9000", false, 5*time.Second)
 	writeBP("gone", "203.0.113.8:1", true, time.Hour) // its service no longer writes
+	// A kernel GRE tunnel: its interface is pinged instead, never listed from metrics.
+	_ = os.WriteFile(filepath.Join(bp, "bpk-nl85.metrics.json"), []byte(fmt.Sprintf(
+		`{"name":"bpk-nl85","transport":"kernel-gre","taken":%q,"uptime":"51m30s"}`, time.Now().UTC().Format(time.RFC3339Nano))), 0o644)
 	bpp := `[
  {"name":"fanland","service":"active","enabled":true,"health":"up","live":{"peer":"192.0.2.68:2086","snapshot":{"state":"running","connected":true,"carriers":4},"history":[{"rtt":90},{"rtt":96.9}]}},
  {"name":"broken","service":"active","enabled":true,"live":{"peer":"198.51.100.4:2086","snapshot":{"connected":false,"carriers":0}}},

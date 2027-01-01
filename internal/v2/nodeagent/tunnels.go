@@ -437,6 +437,13 @@ func (m *TunnelMonitor) discoverBackpack(ctx context.Context) []wire.Tunnel {
 			if time.Since(st.Taken) > 3*time.Minute {
 				continue // left behind by a tunnel that no longer runs
 			}
+			if strings.HasPrefix(st.Transport, "kernel") {
+				// A kernel tunnel (GRE and the like) has a real interface,
+				// which is found and pinged below; its metrics carry no
+				// "connected", so listing it here too would show the same
+				// tunnel twice, once down.
+				continue
+			}
 			name := st.Name
 			if name == "" {
 				name = strings.TrimSuffix(filepath.Base(f), ".metrics.json")
