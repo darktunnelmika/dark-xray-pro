@@ -18,6 +18,12 @@
 #   PORT=2087
 #   EDGE_IP=213.176.127.129       this server's public address, where resellers point
 #                                 their A record (its own way out may show another)
+#   ACME_PROXY=http://10.77.64.2:3128  optional: an HTTP proxy for Let's Encrypt only,
+#                                 when this box's own way out cuts TLS (the filter in
+#                                 Iran lets the challenge in but drops the certificate
+#                                 download): a proxy on the HUB reached through the
+#                                 tunnel. Used for new certificates and, through a
+#                                 certbot.service drop-in this script keeps, renewals.
 set -u
 exec 9>/run/dark-subedge.lock
 flock -n 9 || exit 0
@@ -36,6 +42,22 @@ report() { # domain ok error cert_until removed
     '{domain:$d, ok:$ok, error:$e, cert_until:$c, removed:$r}')" >/dev/null
   echo "$2|$3" > "$STATE/$1.last"; date +%s > "$STATE/$1.sent"
 }
+
+# acme: certbot through ACME_PROXY when set (and nothing else: the HUB and
+# the DNS lookups go their own way)
+acme() {
+  if [ -n "${ACME_PROXY:-}" ]; then HTTPS_PROXY="$ACME_PROXY" https_proxy="$ACME_PROXY" certbot "$@"; else certbot "$@"; fi
+}
+# renewals run from certbot.timer, not from here: keep its drop-in in step
+# with ACME_PROXY
+renew_proxy() {
+  local f=/etc/systemd/system/certbot.service.d/dark-acme-proxy.conf want=""
+  [ -n "${ACME_PROXY:-}" ] && want=$(printf '[Service]\nEnvironment=HTTPS_PROXY=%s\nEnvironment=https_proxy=%s\n' "$ACME_PROXY" "$ACME_PROXY")
+  [ "$(cat "$f" 2>/dev/null)" = "$want" ] && return
+  if [ -n "$want" ]; then mkdir -p "${f%/*}"; printf '%s\n' "$want" > "$f"; else rm -f "$f"; fi
+  systemctl daemon-reload 2>/dev/null
+}
+renew_proxy
 
 MYIP=${EDGE_IP:-}
 [[ "$MYIP" =~ ^[0-9]+(\.[0-9]+){3}$ ]] || { log "EDGE_IP is not set in /etc/dark-subedge.env"; exit 1; }
@@ -77,7 +99,7 @@ setup() {
   # a new domain, or one coming back after a while whose certificate is
   # (nearly) out of date: get one
   if [ ! -f "/etc/letsencrypt/live/$d/fullchain.pem" ] || ! openssl x509 -checkend 604800 -noout -in "/etc/letsencrypt/live/$d/fullchain.pem" >/dev/null 2>&1; then
-    if ! out=$(certbot certonly --standalone --non-interactive --agree-tos --register-unsafely-without-email --preferred-challenges http \
+    if ! out=$(acme certonly --standalone --non-interactive --agree-tos --register-unsafely-without-email --preferred-challenges http \
         --cert-name "$d" -d "$d" 2>&1); then
       e=$(echo "$out" | grep -iE "detail|error|too many|unauthorized|timeout" | head -2 | tr '\n' ' ' | cut -c1-250)
       report "$d" false "certificate: ${e:-the certificate authority refused}"; log "$d: certbot failed: $e"; return
@@ -116,7 +138,7 @@ teardown() {
   local d=$1
   rm -f "/etc/nginx/sites-enabled/rd-$d" "/etc/nginx/sites-available/rd-$d"
   nginx -t >/dev/null 2>&1 && systemctl reload nginx
-  certbot delete --non-interactive --cert-name "$d" >/dev/null 2>&1
+  acme delete --non-interactive --cert-name "$d" >/dev/null 2>&1
   rm -f "$STATE/$d.last" "$STATE/$d.sent"
   report "$d" true "" 0 true; log "$d: removed"
 }
